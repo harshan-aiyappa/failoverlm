@@ -89,8 +89,8 @@ a gateway any app can use.
 | Slice | What | Status |
 |---|---|---|
 | S0 | Skeleton, CI, the fake provider | Done (PR #1, 8 Dec 2026) |
-| S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | In progress: code and overhead number done; review and lesson questions left |
-| S2 | Before the first token: routes, timers, error classes, circuit breaker | — |
+| S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | Done (PR #2, 8 Dec 2026) |
+| S2 | Before the first token: routes, timers, error classes, circuit breaker | In progress |
 | S3 | Mid-stream failover | — |
 | S4 | Cost ledger and budgets | — |
 | S5 | Prompt registry and output checks | — |
