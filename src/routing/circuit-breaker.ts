@@ -69,16 +69,52 @@ export interface CircuitBreaker {
 }
 
 export function createCircuitBreaker(options: Partial<BreakerOptions> = {}): CircuitBreaker {
-  void { ...DEFAULT_BREAKER_OPTIONS, ...options };
+  const o = { ...DEFAULT_BREAKER_OPTIONS, ...options };
+  let calls: { at: number; failed: boolean }[] = [];
+  let isOpen = false;
+  let openUntil = 0;
+  let coolDown = o.coolDownMs;
+  let probeOut = false;
+
+  function open(now: number): void {
+    isOpen = true;
+    openUntil = now + coolDown * (0.8 + 0.4 * o.random());
+    probeOut = false;
+  }
+
+  function state(now: number): BreakerState {
+    if (!isOpen) return "closed";
+    return now < openUntil ? "open" : "half_open";
+  }
+
   return {
-    allow() {
-      throw new Error("not implemented yet (exercise 2)");
+    state,
+    allow(now) {
+      const current = state(now);
+      if (current === "closed") return true;
+      if (current === "open" || probeOut) return false;
+      probeOut = true;
+      return true;
     },
-    record() {
-      throw new Error("not implemented yet (exercise 2)");
-    },
-    state() {
-      throw new Error("not implemented yet (exercise 2)");
+    record(now, outcome) {
+      const current = state(now);
+      if (current === "open") return;
+      if (current === "half_open") {
+        if (outcome === "success") {
+          isOpen = false;
+          calls = [];
+          coolDown = o.coolDownMs;
+          probeOut = false;
+        } else {
+          coolDown = Math.min(coolDown * 2, o.maxCoolDownMs);
+          open(now);
+        }
+        return;
+      }
+      calls.push({ at: now, failed: outcome === "failure" });
+      calls = calls.filter((call) => now - call.at < o.windowMs);
+      const failures = calls.filter((call) => call.failed).length;
+      if (calls.length >= o.minCalls && failures / calls.length >= o.failureRate) open(now);
     },
   };
 }
