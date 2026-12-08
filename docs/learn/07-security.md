@@ -59,11 +59,11 @@ point of the test; it fails the day someone wires a model's answer into an autho
 
 ```text
 provider sees : Hi, I'm Priya Sharma. My login email <EMAIL_1> stopped working ... Call me on <PHONE_1>.
-kept locally  : {<EMAIL_1>: priya.sharma@example.com, <PHONE_1>: +91 98450 12345}
+kept locally  : {<EMAIL_1>: priya.sharma@example.com, <PHONE_1>: +91 XXXXX XXXXX}
 ```
 
 *Measured* on a synthetic ticket: the email and the phone number were replaced; **the name went
-through**. Regular expressions handle structured data (emails, phone numbers, card numbers with a
+through**. (The run used a made-up mobile number; it is masked above in case it belongs to someone.) Regular expressions handle structured data (emails, phone numbers, card numbers with a
 Luhn check, PAN and Aadhaar formats with their checksums). Names and addresses need entity
 recognition, such as Microsoft's Presidio.
 

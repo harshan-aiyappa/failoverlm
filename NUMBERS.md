@@ -36,12 +36,16 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 | Metric | Target | Measured | Date | How it's measured |
 |---|---|---|---|---|
-| Latency the gateway adds, p50 / p95 | ≤ 15 ms / ≤ 40 ms | — | — | Gateway span minus provider span; for streams, extra time to first token and per chunk |
+| Latency the gateway adds, p50 / p95 | ≤ 15 ms / ≤ 40 ms | First token +1.8 / +3.7 ms; whole answer +0.0 / +5.3 ms (noise floor at p95: 1.4 / 4.3 ms) | 2026-12-08 | `npm run measure:overhead`: 200 pairs after 20 warm-up, each pair one request straight to the fake provider and one through the gateway (its own process), alternating order; worst of two runs. One request at a time, loopback, Apple M4, Node 24.14.1. `--self-check` gives the noise floor. Under load: S7 |
 | Task types served through one interface | ≥ 3 | — | — | Summarise, extract to JSON, classify |
 | Recorded requests with full metadata | ≥ 100 | — | — | Rows with model, prompt version, tokens, latency, cost, trace ID |
 | Cost-versus-quality chart across routed models | 1 chart | — | — | Test set scored per model, with confidence intervals; cost from the ledger |
 
 ## Changes to targets
+
+- **2026-12-08 (S1):** overhead measured black-box instead of "gateway span minus provider span":
+  paired requests with and without the gateway, as a client feels it. Spans arrive in S7. The target
+  itself is unchanged.
 
 - **2026-12-08:** gateway overhead confirmed at p95 ≤ 40 ms, stricter than the 80 ms in the original
   project plan; an atomic budget reservation measured 0.2–0.35 ms (`docs/learn/05`), so 40 ms is

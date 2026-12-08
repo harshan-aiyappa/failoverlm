@@ -51,7 +51,7 @@ reviews want one audited path to every model; and more workloads mix cloud and l
 
 Providers for v1: free models on OpenRouter, a local model through Ollama, and one more free hosted
 API with its own dialect, so it runs at ₹0. A fake provider that fails on command drives every
-reliability test. Paid providers (Claude, OpenAI, Gemini) plug into the same interface later.
+reliability test. Paid providers (Claude, OpenAI, Gemini) plug into the same interface; they get tested later with a small, capped spend.
 
 **v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a dashboard.
 
@@ -88,8 +88,8 @@ a gateway any app can use.
 
 | Slice | What | Status |
 |---|---|---|
-| S0 | Skeleton, CI, the fake provider | In progress |
-| S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | — |
+| S0 | Skeleton, CI, the fake provider | Done (PR #1, 8 Dec 2026) |
+| S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | In progress: code and overhead number done; review and lesson questions left |
 | S2 | Before the first token: routes, timers, error classes, circuit breaker | — |
 | S3 | Mid-stream failover | — |
 | S4 | Cost ledger and budgets | — |
@@ -106,9 +106,15 @@ Needs Node 24 (it runs TypeScript directly, no build step).
 
 ```bash
 npm install
-npm run check        # type check, lint, tests
-npm run fake         # the fake provider on http://127.0.0.1:8787/v1, for trying things by hand
+npm run check              # type check, lint, tests
+npm run fake               # the fake provider on http://127.0.0.1:8787/v1, for trying things by hand
+npm run gateway            # the gateway on http://127.0.0.1:8080, routes from config/failoverlm.example.json
+npm run measure:overhead   # the latency the gateway adds (--self-check: the harness's own noise floor)
 ```
+
+Copy `.env.example` to `.env` for provider keys. Any OpenAI client works against the gateway by
+changing its base URL to `http://127.0.0.1:8080/v1` and using a route name (`default`, `hosted-free`,
+`test`) as the model.
 
 ## Repo map
 
@@ -126,3 +132,7 @@ npm run fake         # the fake provider on http://127.0.0.1:8787/v1, for trying
 | # | Decision | Status |
 |---|---|---|
 | [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime: TypeScript, a library plus a thin service | Accepted |
+
+## Licence
+
+[Apache 2.0](LICENSE).

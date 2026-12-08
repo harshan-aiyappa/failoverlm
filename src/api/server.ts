@@ -1,0 +1,131 @@
+/**
+ * The gateway's HTTP layer: request ids, size limits, validation, route lookup,
+ * OpenAI-style errors and one log line per request. What happens to a valid
+ * chat request is the ChatHandler's job, so this layer can be tested without a
+ * provider, and the chat pipeline without HTTP.
+ */
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { resolveRoute, routeNames } from "../config.ts";
+import type { GatewayConfig, ResolvedRoute } from "../config.ts";
+import type { Logger } from "../log.ts";
+import { parseChatRequest } from "./chat-request.ts";
+import type { ChatRequest } from "./chat-request.ts";
+
+export interface ChatContext {
+  requestId: string;
+  request: ChatRequest;
+  route: ResolvedRoute;
+  res: ServerResponse;
+  /** Aborts when the client disconnects. */
+  signal: AbortSignal;
+  log: Logger;
+}
+
+export type ChatHandler = (context: ChatContext) => Promise<void>;
+
+export interface GatewayServerOptions {
+  config: GatewayConfig;
+  chat: ChatHandler;
+  log: Logger;
+}
+
+const CHAT_PATH = "/v1/chat/completions";
+const MAX_BODY_BYTES = 1_000_000;
+const CLIENT_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+export function createGatewayServer({ config, chat, log }: GatewayServerOptions): Server {
+  return createServer((req, res) => {
+    const started = performance.now();
+    const header = req.headers["x-request-id"];
+    const requestId = typeof header === "string" && CLIENT_REQUEST_ID.test(header) ? header : randomUUID();
+    res.setHeader("x-request-id", requestId);
+
+    const path = new URL(req.url ?? "/", "http://gateway").pathname;
+    let routeName: string | undefined;
+    res.on("close", () => {
+      log("request", {
+        requestId,
+        method: req.method,
+        path,
+        route: routeName,
+        status: res.statusCode,
+        durationMs: Math.round(performance.now() - started),
+        completed: res.writableFinished,
+      });
+    });
+
+    handle().catch((error: unknown) => {
+      log("error", { requestId, error: error instanceof Error ? error.name : "unknown" });
+      if (!res.headersSent) sendError(res, 500, "server_error", "internal error");
+      else res.destroy();
+    });
+
+    async function handle(): Promise<void> {
+      if (path === "/health") {
+        if (req.method !== "GET") return sendError(res, 405, "invalid_request_error", "use GET");
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ status: "ok" }));
+        return;
+      }
+      if (path !== CHAT_PATH) return sendError(res, 404, "invalid_request_error", `no route for ${path}`);
+      if (req.method !== "POST") return sendError(res, 405, "invalid_request_error", "use POST");
+
+      const raw = await readBody(req);
+      if (raw === undefined) return sendError(res, 413, "invalid_request_error", `body is larger than ${MAX_BODY_BYTES} bytes`);
+      let json: unknown;
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        return sendError(res, 400, "invalid_request_error", "body is not valid JSON");
+      }
+
+      const parsed = parseChatRequest(json);
+      if (!parsed.ok) return sendError(res, 400, "invalid_request_error", parsed.message, parsed.param);
+
+      const route = resolveRoute(config, parsed.request.model);
+      if (route === undefined) {
+        return sendError(
+          res,
+          404,
+          "invalid_request_error",
+          `unknown route "${parsed.request.model}"; configured routes: ${routeNames(config).join(", ")}`,
+          "model",
+          "model_not_found",
+        );
+      }
+      routeName = route.name;
+
+      const clientGone = new AbortController();
+      res.on("close", () => {
+        if (!res.writableFinished) clientGone.abort();
+      });
+      await chat({ requestId, request: parsed.request, route, res, signal: clientGone.signal, log });
+    }
+  });
+}
+
+export function sendError(
+  res: ServerResponse,
+  status: number,
+  type: string,
+  message: string,
+  param?: string,
+  code?: string,
+): void {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify({ error: { message, type, param: param ?? null, code: code ?? null } }));
+}
+
+async function readBody(req: IncomingMessage): Promise<string | undefined> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const part of req) {
+    const buffer = part as Buffer;
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) return undefined;
+    parts.push(buffer);
+  }
+  return Buffer.concat(parts).toString("utf8");
+}

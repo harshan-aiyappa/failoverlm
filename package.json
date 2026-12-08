@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "An LLM gateway that survives provider outages, even in the middle of an answer.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -13,7 +13,9 @@
     "lint": "eslint .",
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm run lint && npm test",
-    "fake": "node scripts/fake-provider.ts"
+    "fake": "node scripts/fake-provider.ts",
+    "gateway": "node scripts/gateway.ts",
+    "measure:overhead": "node scripts/measure-overhead.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -21,5 +23,8 @@
     "eslint": "^10.16.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.75.0"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }
