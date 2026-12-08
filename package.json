@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm run lint && npm test",
-    "fake": "node scripts/fake-provider.ts"
+    "fake": "node scripts/fake-provider.ts",
+    "measure:overhead": "node scripts/measure-overhead.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
