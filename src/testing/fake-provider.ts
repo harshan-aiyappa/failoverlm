@@ -45,6 +45,8 @@ export interface Scenario {
   failMode?: FailMode;
   /** finish_reason on the last chunk. Default "stop". */
   finishReason?: FinishReason;
+  /** Leave usage out even when the request asks for it, as some providers do. */
+  omitUsage?: boolean;
 }
 
 export interface ChatMessage {
@@ -97,7 +99,7 @@ export const SCENARIO_HEADER = "x-fake-scenario";
 
 const FAIL_MODES: readonly string[] = ["error-event", "end-early", "reset", "stall"];
 const FINISH_REASONS: readonly string[] = ["stop", "length", "content_filter"];
-const SCENARIO_FIELDS = new Map<string, "string" | "number">([
+const SCENARIO_FIELDS = new Map<string, "string" | "number" | "boolean">([
   ["text", "string"],
   ["status", "number"],
   ["retryAfterSeconds", "number"],
@@ -107,6 +109,7 @@ const SCENARIO_FIELDS = new Map<string, "string" | "number">([
   ["failAfterTokens", "number"],
   ["failMode", "string"],
   ["finishReason", "string"],
+  ["omitUsage", "boolean"],
 ]);
 
 const SSE_HEADERS = {
@@ -358,7 +361,7 @@ async function streamAnswer(reply: Reply): Promise<void> {
   }
 
   write(chunk([{ index: 0, delta: {}, finish_reason: scenario.finishReason ?? "stop" }]));
-  if (body.stream_options?.include_usage === true) {
+  if (body.stream_options?.include_usage === true && scenario.omitUsage !== true) {
     write(chunk([], { usage: usage(body, tokens.length) }));
   }
   write("data: [DONE]\n\n");
