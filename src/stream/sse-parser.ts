@@ -55,6 +55,11 @@ export function createStreamParser(): StreamParser {
   }
 
   function handleEvent(payload: string, events: StreamEvent[]): void {
+    if (sawDone) {
+      sawError = true;
+      events.push({ type: "error", message: "data after [DONE]" });
+      return;
+    }
     if (payload === "[DONE]") {
       sawDone = true;
       return;

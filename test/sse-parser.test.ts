@@ -165,6 +165,15 @@ describe("stream parser", () => {
       });
     });
 
+    it("treats anything after [DONE] as an error, so [DONE] then a finish is not clean", () => {
+      const { events, endedCleanly } = run(delta("Hi") + DONE + finish());
+      assert.deepEqual(events, [
+        { type: "delta", text: "Hi" },
+        { type: "error", message: "data after [DONE]" },
+      ]);
+      assert.equal(endedCleanly, false);
+    });
+
     it("reports data that isn't JSON as an error, and is not clean", () => {
       const { events, endedCleanly } = run(delta("Hi") + "data: {not json}\n\n" + finish() + DONE);
       assert.equal(events.filter((event) => event.type === "error").length, 1);
