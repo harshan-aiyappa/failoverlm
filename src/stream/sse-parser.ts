@@ -26,13 +26,80 @@ export interface StreamParser {
   end(): { endedCleanly: boolean };
 }
 
+/** The parts of an OpenAI-style chunk the parser reads. All optional: never trust a provider's shape. */
+interface Chunk {
+  choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[];
+  usage?: { prompt_tokens: number; completion_tokens: number };
+  error?: { message?: unknown };
+}
+
 export function createStreamParser(): StreamParser {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let data: string[] = [];
+  let sawFinish = false;
+  let sawDone = false;
+  let sawError = false;
+
+  function readLine(line: string, events: StreamEvent[]): void {
+    if (line === "") {
+      if (data.length > 0) handleEvent(data.join("\n"), events);
+      data = [];
+      return;
+    }
+    if (line.startsWith(":")) return;
+    if (line.startsWith("data:")) {
+      const value = line.slice("data:".length);
+      data.push(value.startsWith(" ") ? value.slice(1) : value);
+    }
+  }
+
+  function handleEvent(payload: string, events: StreamEvent[]): void {
+    if (payload === "[DONE]") {
+      sawDone = true;
+      return;
+    }
+    let chunk: Chunk;
+    try {
+      chunk = JSON.parse(payload) as Chunk;
+    } catch {
+      sawError = true;
+      events.push({ type: "error", message: "event data is not JSON" });
+      return;
+    }
+    const choice = chunk.choices?.[0];
+    // An error object, or finish_reason "error" without one, is an error event, never a finish.
+    if (chunk.error !== undefined || choice?.finish_reason === "error") {
+      sawError = true;
+      const message = chunk.error?.message;
+      events.push({ type: "error", message: typeof message === "string" ? message : "provider error" });
+      return;
+    }
+    const text = choice?.delta?.content;
+    if (typeof text === "string" && text !== "") events.push({ type: "delta", text });
+    if (typeof choice?.finish_reason === "string") {
+      sawFinish = true;
+      events.push({ type: "finish", reason: choice.finish_reason });
+    }
+    if (chunk.usage) {
+      events.push({ type: "usage", inputTokens: chunk.usage.prompt_tokens, outputTokens: chunk.usage.completion_tokens });
+    }
+  }
+
   return {
-    push() {
-      throw new Error("not implemented yet (exercise 1)");
+    push(chunk) {
+      const events: StreamEvent[] = [];
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const raw of lines) {
+        readLine(raw.endsWith("\r") ? raw.slice(0, -1) : raw, events);
+      }
+      return events;
     },
     end() {
-      throw new Error("not implemented yet (exercise 1)");
+      // Anything still in `buffer` or `data` is an event cut off part way: dropped, never guessed at.
+      return { endedCleanly: sawFinish && sawDone && !sawError };
     },
   };
 }
