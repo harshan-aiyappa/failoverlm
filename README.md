@@ -1,0 +1,97 @@
+# FailoverLM
+
+**An LLM gateway that survives provider outages, even in the middle of an answer.**
+
+One API in front of several model providers and a local model. It decides which model answers,
+what happens when one fails, what each request costs, and who is allowed to spend what.
+
+> **Status: design phase (December 2026).** No code yet, on purpose. The problem, the targets and
+> the decisions are written down first, then built in small measured slices. Progress is logged in
+> [`NUMBERS.md`](NUMBERS.md) and [`docs/decisions/`](docs/decisions/).
+
+---
+
+## The problem
+
+Teams now call three or four model providers directly from their apps. That breaks in ways a
+normal API doesn't:
+
+- **Providers fail partially.** Rate limits (429), overloaded and 5xx errors, a first token that
+  takes 20 seconds, a stream that goes silent halfway, and HTTP 200 with an empty answer.
+- **Bills surprise people.** A prompt change doubles input tokens; reasoning models spend hidden
+  tokens you still pay for; nobody can say which customer or feature spent the money.
+- **Models get retired** on short notice, and new versions answer differently.
+- **Every provider speaks a different dialect:** request shape, stream format, tool calls, finish
+  reasons, error codes.
+- **Nobody enforces the rules.** Keys sit in every app, no budget stops spend, no audit trail.
+
+**The case this repo works from:** a SaaS helpdesk startup calls OpenAI and Gemini directly. One
+provider outage takes its AI features down for an afternoon. A prompt change quietly doubles the
+bill. A model it depends on is announced for retirement. It needs one place where model calls are
+routed, failed over, priced and capped.
+
+**Why it grows:** agents make 10–30 model calls per task, so small per-call failure rates compound;
+models and prices change monthly; AI spend is now tracked per customer and per feature; security
+reviews want one audited path to every model; and more workloads mix cloud and local models.
+
+## What it does (v1 scope)
+
+| Piece | What it's for |
+|---|---|
+| **One API** | Apps call one endpoint; FailoverLM speaks each provider's dialect |
+| **Router** | Config-driven rules: task type → model, by cost, speed and quality |
+| **Fallback chain** | Primary → secondary → local model → a degraded but honest answer |
+| **Mid-stream failover** | A stream that dies halfway continues on another provider, without charging twice |
+| **Timeouts and circuit breaker** | Separate limits for first token, gaps between tokens and the whole call; stop calling a provider that keeps failing |
+| **Budgets** | Per customer and per feature, checked *before* spending, so a cap actually stops spend |
+| **Cost record** | Every request priced and attributed: day, customer, feature, model, prompt version |
+| **Prompt registry** | Prompts are versioned files, not strings in code; every request records which version ran |
+| **Output checks** | Empty, cut-off or schema-invalid answers count as failures; one repair attempt, then fail loudly |
+| **Tracing** | One request ID through every hop (OpenTelemetry) |
+
+Providers for v1: free models on OpenRouter plus a local model through Ollama, so it runs at ₹0.
+Paid providers (Claude, OpenAI, Gemini) plug into the same interface later.
+
+## What "done" means
+
+v1 is done when every line here is measured in [`NUMBERS.md`](NUMBERS.md):
+
+- A provider killed **before** the first token: zero failed requests.
+- A provider killed **mid-stream**: the answer completes on another provider, and nobody is charged twice.
+- A budget cap stops spend: no request starts once a customer's budget is used up.
+- Cost per request is queryable by day, customer and feature.
+- At least three task types (for example summarise, extract to JSON, classify) through one interface.
+- A prompt with two versions whose behaviour can be compared side by side.
+- 100+ recorded requests with full metadata, kept as seed data for evaluation.
+- A cost-versus-quality chart across the models it routes to.
+
+## Why build this when LiteLLM, Portkey and OpenRouter exist
+
+In production I'd start on one of them. They already give one API across providers, retries,
+fallback lists and budgets. FailoverLM is the part I'd add on top, and the part that's hardest to
+see in their docs: **what happens when a stream dies halfway**, with exactly-once cost accounting
+and measurements to prove it. Before the first code, [`docs/decisions/`](docs/decisions/) records
+what each existing tool actually does, checked against its own documentation.
+
+## Prior work this grows from
+
+The Ask AI assistant on my portfolio ([harshan-aiyappa.vercel.app](https://harshan-aiyappa.vercel.app))
+already runs a small version of this for one site: a model chain, a shared daily budget, a cut-off
+for streams that go quiet, output guards, a public eval page, and telemetry that caught a silent
+failure (every answer came back empty while the HTTP status said 200). FailoverLM turns that into
+a gateway any app can use.
+
+## Repo map
+
+| Path | What |
+|---|---|
+| [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
+| [`docs/architecture.md`](docs/architecture.md) | Components and request lifecycle (draft) |
+| [`docs/decisions/`](docs/decisions/) | Architecture decision records |
+| [`NUMBERS.md`](NUMBERS.md) | Targets and measured results, dated |
+
+## Decisions
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime | Proposed |
