@@ -9,11 +9,12 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 | Metric | Target | Measured | Date | How it's measured |
 |---|---|---|---|---|
-| Failed requests when a provider dies before the first token | 0 | — | — | Fault injector kills the primary on N requests |
-| Failed requests when a provider dies mid-stream | 0 | — | — | Fault injector cuts the stream after K tokens |
+| Failed requests when a provider dies before the first token | 0 | — | — | Fake provider fails the primary on N requests |
+| Failed requests when a provider dies mid-stream | 0 | — | — | Fake provider cuts the stream after K tokens |
 | Requests charged twice after a mid-stream failover | 0 | — | — | Cost record vs provider usage, per request ID |
 | Time to detect a stalled stream | ≤ 8 s (*proposed*) | — | — | Injected silence; time from last token to failover |
-| Requests sent to a provider while its circuit is open | 0 | — | — | Breaker state vs outbound call log |
+| Requests sent to a provider while its circuit is open | 0 | — | — | Breaker state vs the fake provider's request log |
+| Clean joins when continuing on a prefill-capable model | ≥ 95% (*proposed*) | — | — | Join test set: cut points × model pairs, checked by rules plus a spot check |
 
 ## Cost and budgets
 
@@ -22,12 +23,27 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 | Requests with cost, customer and feature recorded | 100% | — | — | Count of rows missing any of the three |
 | Requests started after a customer's budget is used up | 0 | — | — | Concurrent burst against a small cap |
 | Overspend past a cap (requests already in flight) | ≤ 1 request's max cost (*proposed*) | — | — | Same burst; ledger total vs cap |
+| The cap still holds at 10× normal token volume | 0 requests past the cap, 0 double charges | — | — | The burst test at 10× volume |
+
+## Security
+
+| Metric | Target | Measured | Date | How it's measured |
+|---|---|---|---|---|
+| Adversarial inputs that change the route, the budget reservation or the system prompt | 0 of 30 | — | — | Each case's decisions compared with a clean baseline |
+| Planted email or phone number reaching a provider | 0 | — | — | The fake provider's record of every outbound request |
 
 ## Overhead and quality
 
 | Metric | Target | Measured | Date | How it's measured |
 |---|---|---|---|---|
-| Latency the gateway adds, p50 / p95 | ≤ 15 ms / ≤ 40 ms (*proposed*) | — | — | Gateway span minus provider span |
+| Latency the gateway adds, p50 / p95 | ≤ 15 ms / ≤ 40 ms | — | — | Gateway span minus provider span; for streams, extra time to first token and per chunk |
 | Task types served through one interface | ≥ 3 | — | — | Summarise, extract to JSON, classify |
 | Recorded requests with full metadata | ≥ 100 | — | — | Rows with model, prompt version, tokens, latency, cost, trace ID |
-| Cost-versus-quality chart across routed models | 1 chart | — | — | Golden set scored per model, cost from the ledger |
+| Cost-versus-quality chart across routed models | 1 chart | — | — | Test set scored per model, with confidence intervals; cost from the ledger |
+
+## Changes to targets
+
+- **2026-12-08:** gateway overhead confirmed at p95 ≤ 40 ms, stricter than the 80 ms in the original
+  project plan; an atomic budget reservation measured 0.2–0.35 ms (`docs/learn/05`), so 40 ms is
+  realistic. Added from the project plan: the adversarial set, the planted personal data, the cap at
+  10× volume. Added from `docs/learn/04`: the clean-join rate.
