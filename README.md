@@ -126,3 +126,7 @@ npm run fake         # the fake provider on http://127.0.0.1:8787/v1, for trying
 | # | Decision | Status |
 |---|---|---|
 | [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime: TypeScript, a library plus a thin service | Accepted |
+
+## Licence
+
+[Apache 2.0](LICENSE).
