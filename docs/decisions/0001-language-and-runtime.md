@@ -40,4 +40,4 @@ providers quickly, a LiteLLM proxy can sit *behind* it as one more provider.
 
 ## Decision
 
-Waiting for Harshan. To be settled in design note 05 (design decisions) before the first slice.
+Waiting for Harshan. It's gate G1 in `docs/learn/09-build-plan.md` and is settled before the first slice.
