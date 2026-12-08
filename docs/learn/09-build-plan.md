@@ -16,6 +16,12 @@ and land in `NUMBERS.md`, plus the decisions that must close before the first li
 **Decided 8 Dec 2026:** G1 TypeScript (ADR 0001 accepted) · G2 as proposed below · G3 6 hours a
 week · G4 public at the kickoff post · G5 per slice.
 
+**Budget (8 Dec 2026): 0.** Everything in v1 runs on open-source tools and free tiers. One purchase is on
+the table, decided when it's needed, not before: **$10 of OpenRouter credits, one-off**. It lifts the
+free-model limit from 50 to 1,000 requests a day (the credits themselves aren't spent on free models), and
+would later cover a small, capped test of a paid provider. Trigger: the 50-a-day limit blocks S2's
+real-provider tests or S7's 100+ recorded requests.
+
 ### G2: reconciling the plan
 
 | Topic | Catalogue and career plan (Nov) | This repo (Dec) | Proposal |

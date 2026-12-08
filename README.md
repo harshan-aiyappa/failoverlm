@@ -51,7 +51,7 @@ reviews want one audited path to every model; and more workloads mix cloud and l
 
 Providers for v1: free models on OpenRouter, a local model through Ollama, and one more free hosted
 API with its own dialect, so it runs at ₹0. A fake provider that fails on command drives every
-reliability test. Paid providers (Claude, OpenAI, Gemini) plug into the same interface later.
+reliability test. Paid providers (Claude, OpenAI, Gemini) plug into the same interface; they get tested later with a small, capped spend.
 
 **v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a dashboard.
 
@@ -88,7 +88,7 @@ a gateway any app can use.
 
 | Slice | What | Status |
 |---|---|---|
-| S0 | Skeleton, CI, the fake provider | In progress |
+| S0 | Skeleton, CI, the fake provider | Done (PR #1, 8 Dec 2026) |
 | S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | — |
 | S2 | Before the first token: routes, timers, error classes, circuit breaker | — |
 | S3 | Mid-stream failover | — |
