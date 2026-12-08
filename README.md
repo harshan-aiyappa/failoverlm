@@ -5,9 +5,9 @@
 One API in front of several model providers and a local model. It decides which model answers,
 what happens when one fails, what each request costs, and who is allowed to spend what.
 
-> **Status: design phase (December 2026).** No code yet, on purpose. The problem, the targets and
-> the decisions are written down first, then built in small measured slices. Progress is logged in
-> [`NUMBERS.md`](NUMBERS.md) and [`docs/decisions/`](docs/decisions/).
+> **Status: building (December 2026).** The problem, the targets and the decisions were written
+> down first ([`docs/learn/`](docs/learn/)); now it's built in small measured slices. Progress is
+> logged in [`NUMBERS.md`](NUMBERS.md), [`docs/decisions/`](docs/decisions/) and the build status below.
 
 ---
 
@@ -49,8 +49,11 @@ reviews want one audited path to every model; and more workloads mix cloud and l
 | **Output checks** | Empty, cut-off or schema-invalid answers count as failures; one repair attempt, then fail loudly |
 | **Tracing** | One request ID through every hop (OpenTelemetry) |
 
-Providers for v1: free models on OpenRouter plus a local model through Ollama, so it runs at ₹0.
-Paid providers (Claude, OpenAI, Gemini) plug into the same interface later.
+Providers for v1: free models on OpenRouter, a local model through Ollama, and one more free hosted
+API with its own dialect, so it runs at ₹0. A fake provider that fails on command drives every
+reliability test. Paid providers (Claude, OpenAI, Gemini) plug into the same interface later.
+
+**v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a dashboard.
 
 ## What "done" means
 
@@ -81,10 +84,38 @@ for streams that go quiet, output guards, a public eval page, and telemetry that
 failure (every answer came back empty while the HTTP status said 200). FailoverLM turns that into
 a gateway any app can use.
 
+## Build status
+
+| Slice | What | Status |
+|---|---|---|
+| S0 | Skeleton, CI, the fake provider | In progress |
+| S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | — |
+| S2 | Before the first token: routes, timers, error classes, circuit breaker | — |
+| S3 | Mid-stream failover | — |
+| S4 | Cost ledger and budgets | — |
+| S5 | Prompt registry and output checks | — |
+| S6 | Security: keys, redaction, adversarial tests | — |
+| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | — |
+| S8 | Ship: measured README, final architecture, decisions | — |
+
+The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md).
+
+## Development
+
+Needs Node 24 (it runs TypeScript directly, no build step).
+
+```bash
+npm install
+npm run check        # type check, lint, tests
+npm run fake         # the fake provider on http://127.0.0.1:8787/v1, for trying things by hand
+```
+
 ## Repo map
 
 | Path | What |
 |---|---|
+| [`src/`](src/) | The gateway; `src/testing/` holds the fake provider |
+| [`test/`](test/) | Tests, run with Node's built-in test runner |
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
 | [`docs/architecture.md`](docs/architecture.md) | Components and request lifecycle (draft) |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records |
@@ -94,4 +125,4 @@ a gateway any app can use.
 
 | # | Decision | Status |
 |---|---|---|
-| [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime | Proposed |
+| [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime: TypeScript, a library plus a thin service | Accepted |

@@ -1,6 +1,6 @@
 # ADR 0001: Language and runtime
 
-- **Status:** Proposed, 2026-12-07. Not decided yet.
+- **Status:** Accepted, 2026-12-08 (proposed 2026-12-07).
 - **Decides:** what FailoverLM is written in, and whether it's a library, a service, or both.
 
 ## Context
@@ -40,4 +40,18 @@ providers quickly, a LiteLLM proxy can sit *behind* it as one more provider.
 
 ## Decision
 
-Waiting for Harshan. It's gate G1 in `docs/learn/09-build-plan.md` and is settled before the first slice.
+**A: TypeScript, a library plus a thin HTTP service.** Decided 2026-12-08 at gate G1
+(`docs/learn/09-build-plan.md`).
+
+How it runs:
+
+- **Node 24.** It runs TypeScript files directly by stripping types, so tests and scripts need no
+  build step. The code uses only syntax that can be stripped (`erasableSyntaxOnly`): no enums, no
+  namespaces, no constructor parameter properties.
+- **TypeScript 6.0 for type checking,** not 7.0. TypeScript 7 (the new native compiler) was
+  released, but typescript-eslint supports TypeScript up to 6.0 only. Revisit when it supports 7.
+- **A build step for publishing** (compiled JavaScript plus type declarations) comes when the
+  library is published, not before.
+- **Consequences:** two provider adapters are written by hand (OpenRouter and Ollama, then one more
+  free hosted API). Name detection for redaction (Presidio is Python) waits for a sidecar; v1
+  redacts with patterns.

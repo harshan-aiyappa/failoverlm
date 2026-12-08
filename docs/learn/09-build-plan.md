@@ -13,6 +13,9 @@ and land in `NUMBERS.md`, plus the decisions that must close before the first li
 | **G4 · Visibility** | Make the repo public at the kickoff post? | **Yes.** Every file so far is public-safe and scanned, and a kickoff post should link to the repo |
 | **G5 · Questions** | Answers to the lesson questions | Per slice, not all at once: each slice opens with its lesson's questions |
 
+**Decided 8 Dec 2026:** G1 TypeScript (ADR 0001 accepted) · G2 as proposed below · G3 6 hours a
+week · G4 public at the kickoff post · G5 per slice.
+
 ### G2: reconciling the plan
 
 | Topic | Catalogue and career plan (Nov) | This repo (Dec) | Proposal |
@@ -53,7 +56,24 @@ hard part, with its measured numbers), a ship post after S8.
 
 My hours by slice: S1 3–4 · S2 3 · S3 4–5 · S4 3–4 · S5 3 · S6 2–3 · S7 2–3 · S8 4, plus about an
 hour of review per slice. That's roughly **30–35 hours.** At 6 hours a week, about six weeks, so
-shipping in late January 2027. The real calendar waits for G3.
+shipping in late January 2027.
+
+### Calendar (6 hours a week, set 8 Dec 2026)
+
+| Week | Slices | Milestone |
+|---|---|---|
+| 8–13 Dec | S0 review; Lesson 1–2 questions; start S1 | Kickoff post, repo public |
+| 14–20 Dec | S1, start S2 | |
+| 21–27 Dec | S2, start S3 | Holiday week: may slip |
+| 28 Dec – 3 Jan | S3 | Midpoint post (the hard part, measured) |
+| 4–10 Jan | S4, start S5 | |
+| 11–17 Jan | S5, S6 | |
+| 18–24 Jan | S7, start S8 | |
+| 25–31 Jan | S8 | **Ship by Sun 31 Jan 2027**; ship post |
+
+Six weeks of work in eight calendar weeks: two weeks of slack for the holidays. The overrun rule in
+the career plan (50% over the window → cut to the gate and ship) puts the hard stop at **early
+March 2027**.
 
 ## Rules during the build
 
