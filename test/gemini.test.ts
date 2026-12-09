@@ -21,7 +21,7 @@ import { buildGeminiCall, createGeminiParser } from "../src/providers/gemini.ts"
 import { CONTINUE_INSTRUCTION } from "../src/routing/continuation.ts";
 import { createHealth } from "../src/routing/health.ts";
 import type { StreamEvent } from "../src/stream/sse-parser.ts";
-import { DEFAULT_TEXT, startFakeProvider } from "../src/testing/fake-provider.ts";
+import { BAD_USAGE, DEFAULT_TEXT, startFakeProvider } from "../src/testing/fake-provider.ts";
 import type { FailMode, FakeProvider } from "../src/testing/fake-provider.ts";
 import { createMemoryBudgetStore, createMemoryLedger } from "../src/testing/memory-money.ts";
 import type { MemoryLedger } from "../src/testing/memory-money.ts";
@@ -248,6 +248,33 @@ describe("gemini dialect: reading the stream", () => {
     assert.deepEqual(run(text("Hi") + `data: {"candidates":[{"content":{"parts":[{"text":" there"}]}}]}`).events, [{ type: "delta", text: "Hi" }]);
     assert.deepEqual(run(done("STOP", { promptTokenCount: -1, candidatesTokenCount: 1.5 })).events, [{ type: "finish", reason: "stop" }]);
   });
+
+  it("drops usage it can't trust: no prompt count, or any count sent that isn't whole and 0 or more", () => {
+    const untrusted: Record<string, unknown>[] = [
+      { candidatesTokenCount: 5, totalTokenCount: 17 }, // no prompt count: reading it as 0 would under-bill
+      { totalTokenCount: 17 },
+      { promptTokenCount: null, candidatesTokenCount: 5 },
+      { promptTokenCount: "12", candidatesTokenCount: 5 },
+      { promptTokenCount: 12, candidatesTokenCount: -1 },
+      { promptTokenCount: 12, candidatesTokenCount: 5, thoughtsTokenCount: 2.5 },
+      { promptTokenCount: 12, candidatesTokenCount: 5, toolUsePromptTokenCount: "3" },
+      { promptTokenCount: 2 ** 53, candidatesTokenCount: 5 },
+    ];
+    for (const usage of untrusted) {
+      const { events, endedCleanly } = run(text("Hi.") + done("STOP", usage));
+      assert.deepEqual(events, [{ type: "delta", text: "Hi." }, { type: "finish", reason: "stop" }], JSON.stringify(usage));
+      assert.equal(endedCleanly, true, JSON.stringify(usage));
+    }
+  });
+
+  it("reports JSON that isn't an object (null, a number, an array) as an error instead of throwing", () => {
+    for (const data of ["null", "5", "[1]"]) {
+      assert.deepEqual(run(text("Hi") + `data: ${data}\n\n` + done("STOP", USAGE)).events, [
+        { type: "delta", text: "Hi" },
+        { type: "error", message: "event data is not a JSON object" },
+      ], data);
+    }
+  });
 });
 
 describe("gemini dialect: config", () => {
@@ -357,6 +384,24 @@ describe("gemini dialect: through the gateway, against the fake", () => {
     assert.deepEqual(streamContractProblems(events), []);
     assert.equal(lastTrace().outcome, "ok");
   };
+
+  it("never bills from usage it can't trust, in either dialect: the answer arrives whole, its usage is estimated", async () => {
+    for (const [route, model] of [["open-then-gemini", "o-primary"], ["gemini-only", "g-primary"]] as const) {
+      for (const badUsage of BAD_USAGE) {
+        fake.script(model, { badUsage });
+        const { res, events } = await streamed(route);
+        assertComplete(res, events, DEFAULT_TEXT);
+      }
+    }
+    assert.equal(ledger.rows.length, 2 * BAD_USAGE.length);
+    for (const row of ledger.rows) {
+      assert.equal(row.usageSource, "estimated", `${row.model}`);
+      assert.ok(Number.isSafeInteger(row.inputTokens) && row.inputTokens > 0, `${row.model} input ${row.inputTokens}`);
+      assert.ok(Number.isSafeInteger(row.outputTokens) && row.outputTokens > 0, `${row.model} output ${row.outputTokens}`);
+      assert.equal(row.detail, "stop", "dropped at the parser: settle never saw a bad count");
+    }
+    assert.deepEqual(log.entries.filter((entry) => entry.event === "error" || entry.event === "usage_unpriceable"), []);
+  });
 
   it("answers from a gemini target in the caller's OpenAI shape, and records the provider's count", async () => {
     const { res, events } = await streamed("gemini-only");

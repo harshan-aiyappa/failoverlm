@@ -28,6 +28,7 @@
 import type { ChatMessage, ChatRequest } from "../api/chat-request.ts";
 import type { Env, ResolvedTarget } from "../config.ts";
 import type { StreamEvent, StreamParser } from "../stream/sse-parser.ts";
+import { isTokenCount } from "../usage.ts";
 import type { UpstreamCall } from "./openai-compatible.ts";
 
 interface Content {
@@ -114,7 +115,7 @@ interface Chunk {
     toolUsePromptTokenCount?: unknown;
     candidatesTokenCount?: unknown;
     thoughtsTokenCount?: unknown;
-  };
+  } | null;
   error?: { message?: unknown; status?: unknown };
 }
 
@@ -141,13 +142,19 @@ export function createGeminiParser(): StreamParser {
 
   function handleEvent(payload: string, events: StreamEvent[]): void {
     if (sawError) return; // nothing after an error counts
-    let chunk: Chunk;
+    let parsed: unknown;
     try {
-      chunk = JSON.parse(payload) as Chunk;
+      parsed = JSON.parse(payload);
     } catch {
       fail(events, "event data is not JSON");
       return;
     }
+    // `data: null` or `data: 5` is valid JSON but not a response; reading fields off null would throw.
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      fail(events, "event data is not a JSON object");
+      return;
+    }
+    const chunk = parsed as Chunk;
     if (chunk.error !== undefined) {
       const { message, status } = chunk.error;
       fail(events, typeof message === "string" ? message : typeof status === "string" ? status : "provider error");
@@ -212,18 +219,19 @@ export function createGeminiParser(): StreamParser {
   };
 }
 
-/** Input and billed output from usageMetadata, or undefined if it carries no counts. */
+/**
+ * Input and billed output from usageMetadata, or undefined when it can't be trusted, so the gateway
+ * estimates instead and says so. The prompt count must be there: every request has a prompt, and
+ * reading a missing one as 0 would under-bill. The other counts may be left out (Gemini omits
+ * candidatesTokenCount for an empty answer, and the rest when unused), but one that is sent and isn't a
+ * whole number, 0 or more, makes the whole report untrusted, as in the OpenAI dialect.
+ */
 function usageOf(metadata: Chunk["usageMetadata"]): { inputTokens: number; outputTokens: number } | undefined {
   if (metadata === undefined || metadata === null || typeof metadata !== "object") return undefined;
-  const prompt = count(metadata.promptTokenCount);
-  const candidates = count(metadata.candidatesTokenCount);
-  if (prompt === undefined && candidates === undefined) return undefined;
-  return {
-    inputTokens: (prompt ?? 0) + (count(metadata.toolUsePromptTokenCount) ?? 0),
-    outputTokens: (candidates ?? 0) + (count(metadata.thoughtsTokenCount) ?? 0),
-  };
-}
-
-function count(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+  const prompt = metadata.promptTokenCount;
+  if (!isTokenCount(prompt)) return undefined;
+  const optional = [metadata.candidatesTokenCount, metadata.toolUsePromptTokenCount, metadata.thoughtsTokenCount];
+  if (optional.some((value) => value !== undefined && !isTokenCount(value))) return undefined;
+  const [candidates = 0, toolUse = 0, thoughts = 0] = optional as (number | undefined)[];
+  return { inputTokens: prompt + toolUse, outputTokens: candidates + thoughts };
 }
