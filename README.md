@@ -93,7 +93,7 @@ a gateway any app can use.
 | S2 | Before the first token: routes, timers, error classes, circuit breaker | Built (PR #3–#5, 9 Dec 2026); closes at checkpoint 1 |
 | S3 | Mid-stream failover | Built except exercise 3 (the join cleaner); closes at checkpoint 1 |
 | S4 | Cost ledger and budgets | Built except exercise 4 (crash-safe holds in Lua); closes at checkpoint 2 |
-| S5 | Prompt registry and output checks | — |
+| S5 | Prompt registry and output checks | Built except exercise 5 (the output-check pipeline); closes at checkpoint 2 |
 | S6 | Security: keys, redaction, adversarial tests | — |
 | S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | — |
 | S8 | Ship: measured README, final architecture, decisions | — |
@@ -119,6 +119,9 @@ docker compose up -d       # Valkey and Postgres for budgets and the ledger (loo
 npm run gateway -- --config config/failoverlm.budgets.example.json   # the gateway with budgets on
 npm run measure:money      # S4's numbers: bursts against a cap, double charges, attribution, the crash leak
 npm run money:rebuild      # reset today's budget counters from the ledger (--dry-run to look first)
+
+npm run eval:prompts       # S5: prompt versions on the labelled tickets, through the gateway, on local mistral (minutes)
+npm run prompts:lock       # release new prompt versions (freezes them by hash; --check to list drafts)
 ```
 
 Without Docker, the tests that need Valkey or Postgres are skipped with a reason; CI runs them
@@ -134,12 +137,28 @@ With budgets on, a request says who pays with `x-failoverlm-tenant` and `x-failo
 headers (until tenant keys arrive in S6; without them it's charged to `default` / `unspecified`). A
 spent budget is HTTP 402 with code `budget_exhausted` and the reset time, never a 429.
 
+Registered prompts (in `prompts/`, one file per version) run through `POST /v1/prompts/run`, for
+summarising, extracting to JSON and classifying alike:
+
+```bash
+curl -s http://127.0.0.1:8080/v1/prompts/run -H 'content-type: application/json' -d '{
+  "prompt": "ticket-triage", "route": "default",
+  "variables": { "ticket_text": "I was charged twice for March. Please refund the duplicate." } }'
+```
+
+The reply's `output` is the checked value (parsed JSON, or text); `checks` says whether a cheap fix
+or the one repair was needed. Output that still fails its checks is a 502 that lists why, never a
+200. `"prompt": "ticket-triage@2"` runs exactly version 2; without a version, the config's pin
+decides.
+
 ## Repo map
 
 | Path | What |
 |---|---|
 | [`src/`](src/) | The gateway; `src/testing/` holds the fake provider |
 | [`test/`](test/) | Tests, run with Node's built-in test runner |
+| [`prompts/`](prompts/) | Registered prompts, one YAML file per version, frozen once released (`prompts.lock.json`) |
+| [`evals/`](evals/) | Labelled test sets that prompt versions and models are compared on |
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
 | [`docs/architecture.md`](docs/architecture.md) | Components and request lifecycle (draft) |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records |
@@ -153,6 +172,7 @@ spent budget is HTTP 402 with code `budget_exhausted` and the reset time, never 
 | [0002](docs/decisions/0002-breaker-state-in-process.md) | Breaker state in each process; budgets in Redis | Proposed |
 | [0003](docs/decisions/0003-mid-stream-continuation.md) | Continuing a broken answer on another model | Proposed |
 | [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Proposed |
+| [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Proposed |
 
 ## Licence
 

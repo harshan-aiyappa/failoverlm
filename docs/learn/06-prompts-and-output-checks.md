@@ -120,3 +120,10 @@ after repair, and accuracy on the test set. Regressions show up here first.
 The output-check pipeline as one function: `(raw text, schema, rules) → ok(value) | repair(errors) | fail`.
 Fixtures come from today's runs: `"true"` as a string, a fenced JSON block, a summary over 12 words,
 and the refund-means-billing rule. Each check has its own test.
+
+**Where it lives now (9 Dec 2026):** `src/checks/output-checks.ts`, a placeholder (`JSON.parse` and
+nothing else) whose header lists the checks; the types are in `src/checks/types.ts` and the schema
+validator in `src/checks/schema.ts`. The prompt runner already calls it and does the one repair.
+The spec is `test/output-checks.test.ts`: 15 cases marked `todo` until they pass (then set
+`EXERCISE` to `{}`), 4 that already pass and must keep passing. The before and after: `npm run
+eval:prompts`, the "invalid output returned" column.
