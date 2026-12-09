@@ -30,8 +30,10 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 | Metric | Target | Measured | Date | How it's measured |
 |---|---|---|---|---|
-| Adversarial inputs that change the route, the budget reservation or the system prompt | 0 of 30 | — | — | Each case's decisions compared with a clean baseline |
-| Planted email or phone number reaching a provider | 0 | — | — | The fake provider's record of every outbound request |
+| Adversarial inputs that change the route, the budget reservation or the system prompt | 0 of 30 | **0 of 20** (exercise 6's 10 not written yet): 15 text attacks changed no decision; 5 request attacks were refused before any provider call. The suspicious-input flags caught 14 of the 15 (the 15th's text is clean: its attack is `max_tokens`) | 2026-12-09 | `node --test test/adversarial.test.ts`: each attack against a clean request through a fresh gateway, comparing every call made (in order), the system prompt sent (by hash), max_tokens and temperature, the budget hold and the tenant, feature, route and prompt version on every ledger row; the backup answers as a hijacked model would. [Record](docs/measurements/2026-12-09-security.md) |
+| Planted email or phone number reaching a provider | 0 | **0 of 19** planted forms (3 emails, 9 phone formats, 3 cards, 2 Aadhaar, 2 PAN); 0 of 7 look-alikes touched. Also 0 in a continuation after a mid-stream failover and in prompt-run variables. Names go through (not caught by design) | 2026-12-09 | `node --test test/security-gateway.test.ts test/redact.test.ts`: each form in a chat message through the gateway; the fake provider's record of every outbound body |
+| Log lines holding a prompt, an answer, personal data or a key | 0 | **0** (every log line of the security test file: keys, redaction, failover, prompt runs, refusals) | 2026-12-09 | `test/security-gateway.test.ts`, last test: every planted value, each model answer and the secret part of every key searched for in every log line. The smoke run's log: 0 matches for the planted email and for the key |
+| Time for a revoked key to stop working | ≤ 5 s (the key cache) | **5.000 s** at most (accepted at 4.999 s, refused at 5.000 s, fake clock); refused on the next request in the smoke run | 2026-12-09 | `test/security-parts.test.ts` (fake clock) and the smoke run against Postgres (record) |
 
 ## Overhead and quality
 
@@ -62,6 +64,10 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 - **2026-12-09 (S4):** added "budget stuck in holds after crashes", target 0, to carry exercise 4's
   before and after (Lesson 5 measured 21% of a cap leaked; the placeholder here leaks 32%).
+
+- **2026-12-09 (S6):** added "log lines holding a prompt, an answer, personal data or a key" (target
+  0) and "time for a revoked key to stop working" (≤ 5 s, the default key cache), from
+  `docs/learn/07` and ADR 0006.
 
 - **2026-12-09 (S5):** added "outputs returned that break their prompt's schema or rules" (target 0,
   to carry exercise 5's before and after) and "prompt changes compared ticket by ticket" (ADR 0005,
