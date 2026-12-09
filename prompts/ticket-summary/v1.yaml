@@ -1,0 +1,19 @@
+id: ticket-summary
+version: 1
+owner: harshan
+task: summarise
+params: { temperature: 0, max_tokens: 120 }
+output:
+  format: text
+rules:
+  - kind: maxWords
+    max: 40
+    message: the summary must be at most 40 words
+system: >-
+  You summarise customer support tickets for the agent who will handle them. Write one or two plain
+  sentences: what happened, and what the customer wants. No greeting, no preface, no bullet points,
+  at most 40 words. Write in English whatever language the ticket is in.
+user: |-
+  Ticket: """{{ticket_text}}"""
+variables: [ticket_text]
+changelog: First version.

@@ -20,5 +20,10 @@
       ]
     },
     "test": { "targets": [{ "provider": "fake", "model": "fake" }, { "provider": "fake", "model": "fake-backup" }] }
+  },
+  "prompts": {
+    "ticket-triage": { "version": 1 },
+    "ticket-summary": { "version": 1 },
+    "ticket-sentiment": { "version": 1 }
   }
 }

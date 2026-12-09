@@ -20,7 +20,8 @@
     "measure:midstream": "node scripts/measure-midstream.ts",
     "measure:joins": "node scripts/measure-joins.ts",
     "measure:money": "node scripts/measure-money.ts",
-    "money:rebuild": "node scripts/money-rebuild.ts"
+    "money:rebuild": "node scripts/money-rebuild.ts",
+    "prompts:lock": "node scripts/prompts-lock.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -31,8 +32,10 @@
     "typescript-eslint": "^8.75.0"
   },
   "dependencies": {
+    "ajv": "^8.20.0",
     "iovalkey": "^0.4.0",
     "pg": "^8.23.1",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   }
 }
