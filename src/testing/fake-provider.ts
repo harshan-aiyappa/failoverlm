@@ -242,7 +242,7 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
       signal,
       id: `chatcmpl-fake-${nextId++}`,
       created: Math.floor(Date.now() / 1000),
-      tokens: tokenize(answerText(scenario, body)),
+      ...withinMaxTokens(tokenize(answerText(scenario, body)), body.max_tokens),
     };
 
     if (scenario.status !== undefined && scenario.status !== 200) {
@@ -296,6 +296,8 @@ interface Reply {
   id: string;
   created: number;
   tokens: string[];
+  /** The answer was cut at the request's max_tokens, as a real provider does. */
+  cutAtMaxTokens: boolean;
 }
 
 async function streamAnswer(reply: Reply): Promise<void> {
@@ -369,7 +371,7 @@ async function streamAnswer(reply: Reply): Promise<void> {
     }
   }
 
-  write(chunk([{ index: 0, delta: {}, finish_reason: scenario.finishReason ?? "stop" }]));
+  write(chunk([{ index: 0, delta: {}, finish_reason: reply.cutAtMaxTokens ? "length" : (scenario.finishReason ?? "stop") }]));
   if (body.stream_options?.include_usage === true && scenario.omitUsage !== true) {
     write(chunk([], { usage: usage(body, tokens.length) }));
   }
@@ -411,7 +413,7 @@ async function answerOnce(reply: Reply): Promise<void> {
         {
           index: 0,
           message: { role: "assistant", content: tokens.join("") },
-          finish_reason: scenario.finishReason ?? "stop",
+          finish_reason: reply.cutAtMaxTokens ? "length" : (scenario.finishReason ?? "stop"),
         },
       ],
       usage: usage(body, tokens.length),
@@ -428,6 +430,14 @@ function answerText(scenario: Scenario, body: ChatRequest): string {
   const partial = last?.role === "assistant" ? last : last?.role === "user" && messages.at(-2)?.role === "assistant" ? messages.at(-2) : undefined;
   const seen = typeof partial?.content === "string" ? partial.content : "";
   return seen !== "" && text.startsWith(seen) ? text.slice(seen.length) : text;
+}
+
+/** A real provider never sends more than max_tokens: it stops there with finish_reason "length". */
+function withinMaxTokens(tokens: string[], maxTokens: unknown): { tokens: string[]; cutAtMaxTokens: boolean } {
+  if (typeof maxTokens !== "number" || !Number.isInteger(maxTokens) || maxTokens < 1 || tokens.length <= maxTokens) {
+    return { tokens, cutAtMaxTokens: false };
+  }
+  return { tokens: tokens.slice(0, maxTokens), cutAtMaxTokens: true };
 }
 
 function failurePoint(scenario: Scenario): number | undefined {

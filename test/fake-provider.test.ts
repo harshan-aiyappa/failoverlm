@@ -85,6 +85,19 @@ describe("fake provider", () => {
       const chunks = chunksOf(parseSse(await (await chat({ model: "m", stream: true })).text()));
       assert.equal((chunks.at(-1)?.choices as { finish_reason: string }[])[0]?.finish_reason, "length");
     });
+
+    it("stops at max_tokens with finish_reason length, as a real provider does", async () => {
+      const streamed = parseSse(await (await chat({ model: "m", stream: true, max_tokens: 3, stream_options: { include_usage: true } })).text());
+      assert.equal(textOf(streamed), "The quick brown");
+      const chunks = chunksOf(streamed);
+      assert.equal((chunks.at(-2)?.choices as { finish_reason: string }[])[0]?.finish_reason, "length");
+      assert.equal((chunks.at(-1)?.usage as { completion_tokens: number }).completion_tokens, 3);
+
+      const once = (await (await chat({ model: "m", max_tokens: 3 })).json()) as { choices: { message: { content: string }; finish_reason: string }[] };
+      assert.deepEqual([once.choices[0]?.message.content, once.choices[0]?.finish_reason], ["The quick brown", "length"]);
+      const roomy = chunksOf(parseSse(await (await chat({ model: "m", stream: true, max_tokens: 10 })).text()));
+      assert.equal((roomy.at(-1)?.choices as { finish_reason: string }[])[0]?.finish_reason, "stop");
+    });
   });
 
   describe("errors before the stream starts", () => {

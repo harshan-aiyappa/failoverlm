@@ -12,11 +12,14 @@ import type { GatewayConfig, ResolvedRoute } from "../config.ts";
 import type { Logger } from "../log.ts";
 import { parseChatRequest } from "./chat-request.ts";
 import type { ChatRequest } from "./chat-request.ts";
+import type { Payer } from "../money/money.ts";
 
 export interface ChatContext {
   requestId: string;
   request: ChatRequest;
   route: ResolvedRoute;
+  /** Who pays: from the tenant and feature headers until tenant keys arrive (S6). */
+  payer: Payer;
   res: ServerResponse;
   /** Aborts when the client disconnects. */
   signal: AbortSignal;
@@ -34,6 +37,10 @@ export interface GatewayServerOptions {
 const CHAT_PATH = "/v1/chat/completions";
 const MAX_BODY_BYTES = 1_000_000;
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
+/** Until S6's tenant keys, a request says who pays. Without the headers it's charged to default / unspecified. */
+export const TENANT_HEADER = "x-failoverlm-tenant";
+export const FEATURE_HEADER = "x-failoverlm-feature";
+const PAYER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 export function createGatewayServer({ config, chat, log }: GatewayServerOptions): Server {
   return createServer((req, res) => {
@@ -97,13 +104,33 @@ export function createGatewayServer({ config, chat, log }: GatewayServerOptions)
       }
       routeName = route.name;
 
+      const payer = payerOf(req);
+      if (typeof payer === "string") return sendError(res, 400, "invalid_request_error", payer, undefined, "invalid_payer");
+      if (config.money !== undefined && !Object.hasOwn(config.money.tenants, payer.tenant)) {
+        return sendError(res, 403, "permission_error", `tenant "${payer.tenant}" has no budget configured`, undefined, "unknown_tenant");
+      }
+
       const clientGone = new AbortController();
       res.on("close", () => {
         if (!res.writableFinished) clientGone.abort();
       });
-      await chat({ requestId, request: parsed.request, route, res, signal: clientGone.signal, log });
+      await chat({ requestId, request: parsed.request, route, payer, res, signal: clientGone.signal, log });
     }
   });
+}
+
+/** The payer named by the headers, or what's wrong with them. */
+function payerOf(req: IncomingMessage): Payer | string {
+  const read = (name: string, fallback: string): string | undefined => {
+    const value = req.headers[name];
+    if (value === undefined) return fallback;
+    return typeof value === "string" && PAYER_NAME.test(value) ? value : undefined;
+  };
+  const tenant = read(TENANT_HEADER, "default");
+  const feature = read(FEATURE_HEADER, "unspecified");
+  if (tenant === undefined) return `${TENANT_HEADER} must be one name: lower-case letters, digits, _ and -`;
+  if (feature === undefined) return `${FEATURE_HEADER} must be one name: lower-case letters, digits, _ and -`;
+  return { tenant, feature };
 }
 
 export function sendError(

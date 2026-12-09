@@ -30,6 +30,17 @@
  *   otherwise estimated and marked); the client's usage is their sum.
  * - Running out of the deadline, or the client leaving, ends the answer: no
  *   failover for those.
+ *
+ * Money (S4, docs/decisions/0004), when budgets are configured:
+ * - Upstream max_tokens is never more than the route's maxOutputTokens, so the
+ *   worst case is known before the call.
+ * - Every attempt reserves its worst case first. A target the budget can't
+ *   cover is skipped like an open circuit; if that leaves nobody, the client
+ *   gets 402 budget_exhausted (or, part way through an answer, the answer ends
+ *   there with a budget_exhausted error).
+ * - An attempt that fails before its first text releases its hold. One that
+ *   answered is written to the ledger and settled: before the next target is
+ *   tried after a break, otherwise after the client has its answer.
  */
 import type { ServerResponse } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -38,6 +49,7 @@ import type { ChatHandler } from "./api/server.ts";
 import { sendError } from "./api/server.ts";
 import type { Env, ResolvedTarget } from "./config.ts";
 import type { LogFields } from "./log.ts";
+import type { Hold, Money } from "./money/money.ts";
 import { startAttempt } from "./routing/attempt.ts";
 import type { OpenStream } from "./routing/attempt.ts";
 import type { CircuitBreaker } from "./routing/circuit-breaker.ts";
@@ -72,6 +84,8 @@ export interface ChatHandlerOptions {
   cleanJoin?: (seen: string, next: string) => JoinResult;
   /** How often the client gets a keep-alive while the next target starts after a failover. Default 3 s. */
   keepAliveMs?: number;
+  /** Budgets and the ledger. Without it nothing is reserved or recorded. */
+  money?: Money;
 }
 
 /** Ways an answer can break after its first text arrived. */
@@ -88,7 +102,9 @@ export type Outcome =
   | "upstream_status"
   | "first_token_timeout"
   | "upstream_empty_answer"
-  | "no_target_available";
+  | "no_target_available"
+  | "budget_exhausted"
+  | "budget_store_unavailable";
 
 /** Backoff before the one retry of a transient 5xx: random(0, min(cap, base × 2^0)). */
 const RETRY_BASE_MS = 250;
@@ -111,7 +127,9 @@ const SSE_HEADERS = {
 type Tried =
   | { target: ResolvedTarget; failure: AttemptFailure; code: string; retried: boolean }
   | { target: ResolvedTarget; skipped: "circuit_open" }
-  | { target: ResolvedTarget; skipped: "rate_limited"; until: number };
+  | { target: ResolvedTarget; skipped: "rate_limited"; until: number }
+  | { target: ResolvedTarget; skipped: "budget"; scope: string; resetsAt: number }
+  | { target: ResolvedTarget; skipped: "budget_store_unavailable" };
 
 /** A target whose stream has started: its first answer text is in `stream.first`. */
 interface Answering {
@@ -121,6 +139,8 @@ interface Answering {
   stream: OpenStream;
   breaker: CircuitBreaker;
   probe: boolean;
+  /** Its budget hold, when budgets are on. */
+  hold: Hold | undefined;
 }
 
 type Walk = ({ status: "answering" } & Answering) | { status: "exhausted"; deadlineHit: boolean } | { status: "client_closed"; target: ResolvedTarget };
@@ -133,13 +153,15 @@ type Pumped = { usage: Usage; received: number } & (
 );
 
 export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
-  const { env, fetch: send = fetch, random = Math.random, cleanJoin = defaultCleanJoin } = options;
+  const { env, fetch: send = fetch, random = Math.random, cleanJoin = defaultCleanJoin, money } = options;
   const keepAliveMs = options.keepAliveMs ?? DEFAULT_KEEP_ALIVE_MS;
   const health = options.health ?? createHealth();
   const budget = options.retryBudget ?? createRetryBudget();
 
   return async (context) => {
-    const { request, route, res, signal } = context;
+    const { route, res, signal, payer } = context;
+    // The route's output cap bounds every call, so a budget hold is a real worst case.
+    const request = { ...context.request, max_tokens: Math.min(context.request.max_tokens ?? route.maxOutputTokens, route.maxOutputTokens) };
     const started = performance.now();
     const deadline = started + route.deadlineMs;
     const elapsed = () => Math.round(performance.now() - started);
@@ -213,12 +235,36 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             deadlineHit = true;
             break chain;
           }
-          const probe = breaker.state(performance.now()) === "half_open";
-          if (!breaker.allow(performance.now())) {
+          const skipOpenCircuit = () => {
             if (retry === 0) {
               tried.push({ target, skipped: "circuit_open" });
               logAttempt("attempt", target, "skipped_circuit_open");
             }
+          };
+          // Looking doesn't use up a half-open breaker's probe, so an open circuit is skipped before reserving anything.
+          if (breaker.state(performance.now()) === "open") {
+            skipOpenCircuit();
+            break;
+          }
+          let hold: Hold | undefined;
+          if (money !== undefined) {
+            const reservation = await money.reserve({ ...payer, requestId: context.requestId, attemptNo: attempts + 1, route, target, sent });
+            if (reservation.status === "denied") {
+              tried.push({ target, skipped: "budget", scope: reservation.scope, resetsAt: reservation.resetsAt });
+              logAttempt("attempt", target, "skipped_budget");
+              break;
+            }
+            if (reservation.status === "unavailable") {
+              tried.push({ target, skipped: "budget_store_unavailable" });
+              logAttempt("attempt", target, "skipped_budget_store_unavailable");
+              break;
+            }
+            hold = reservation.hold;
+          }
+          const probe = breaker.state(performance.now()) === "half_open";
+          if (!breaker.allow(performance.now())) {
+            await hold?.release(); // another request took the half-open probe
+            skipOpenCircuit();
             break;
           }
 
@@ -236,6 +282,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           });
           const attemptMs = Math.round(performance.now() - attemptStarted);
 
+          if (start.status !== "answering") await hold?.release(); // no answer, no cost
           if (start.status === "client_closed") {
             report(target, breaker, probe, "neutral", start.responded ? "success" : "failure");
             logAttempt("attempt", target, "client_closed", { ms: attemptMs, probe });
@@ -243,7 +290,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           }
           if (start.status === "answering") {
             logAttempt("attempt", target, "answering", { ms: attemptMs, probe });
-            return { status: "answering", target, sent, stream: start.stream, breaker, probe };
+            return { status: "answering", target, sent, stream: start.stream, breaker, probe, hold };
           }
 
           const { failure } = start;
@@ -434,6 +481,30 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       return sendError(res, 502, "upstream_error", message, undefined, outcome);
     };
 
+    /**
+     * The answer broke and the budget can't pay for anyone to continue it: it
+     * ends where it broke, with budget_exhausted (or budget_store_unavailable),
+     * so the caller can tell it from a provider failure.
+     */
+    const endForBudget = (brokeWith: AnswerBreak, stop: Tried & { skipped: string }, target: ResolvedTarget, held: string, continuationTried: Tried[]) => {
+      emit(held);
+      const exhausted = stop.skipped === "budget";
+      const code: Outcome = exhausted ? "budget_exhausted" : "budget_store_unavailable";
+      trace(code, target, { ...fields(), brokeWith });
+      const message =
+        `${FAILURE_MESSAGES[brokeWith]}, and ` +
+        (exhausted && "scope" in stop
+          ? `the budget for ${stop.scope} can't pay to continue it (it resets at ${new Date(stop.resetsAt).toISOString()})`
+          : "the budget store is unreachable, so nothing more can be spent") +
+        `: ${describeTried(continuationTried)}`;
+      if (streaming && res.headersSent) {
+        res.end(encoder.error(message, code));
+        return;
+      }
+      if (exhausted && "resetsAt" in stop) res.setHeader("retry-after", String(secondsUntil(stop.resetsAt)));
+      return sendError(res, exhausted ? 402 : 503, exhausted ? "budget_error" : "server_error", message, undefined, code);
+    };
+
     /** The answer is complete: flush the held-back word and finish. */
     const finish = (target: ResolvedTarget, finishReason: string) => {
       emit(holdBack.flush());
@@ -453,7 +524,13 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     for (;;) {
       const result = await pump(current, joinSeen);
       usages.push(result.usage);
-      const { target, breaker, probe } = current;
+      const { target, breaker, probe, hold } = current;
+      const settle = () =>
+        hold?.settle({
+          usage: result.usage,
+          outcome: result.kind === "finished" ? "ok" : result.kind,
+          detail: result.kind === "finished" ? result.finishReason : result.kind === "broken" ? result.outcome : "client_closed",
+        });
       logAttempt("attempt_end", target, result.kind === "broken" ? result.outcome : result.kind, {
         chars: result.received,
         inputTokens: result.usage.inputTokens,
@@ -463,12 +540,16 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
 
       if (result.kind === "client_closed") {
         report(target, breaker, probe, "neutral", "success");
-        return trace("client_closed", target, fields());
+        trace("client_closed", target, fields());
+        return await settle();
       }
       if (result.kind === "finished") {
         report(target, breaker, probe, "success", "success");
-        return finish(target, result.finishReason);
+        finish(target, result.finishReason); // the client has its answer before the money is written
+        return await settle();
       }
+      // Settled before anything else is reserved: this attempt's hold mustn't block its own continuation.
+      await settle();
 
       // Running out of the caller's time isn't the target's fault; everything else is.
       report(target, breaker, probe, result.outcome === "deadline_exceeded" ? "neutral" : "failure", "success");
@@ -492,7 +573,10 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       if (next.status === "client_closed") return trace("client_closed", next.target, fields());
       if (next.status === "exhausted") {
         if (signal.aborted) return trace("client_closed", target, fields());
-        return fail(result.outcome, target, held, tried.slice(triedBefore));
+        const continuationTried = tried.slice(triedBefore);
+        const budgetStop = continuationTried.find((entry) => "skipped" in entry && (entry.skipped === "budget" || entry.skipped === "budget_store_unavailable"));
+        if (budgetStop !== undefined && "skipped" in budgetStop) return endForBudget(result.outcome, budgetStop, target, held, continuationTried);
+        return fail(result.outcome, target, held, continuationTried);
       }
 
       const info: FailoverInfo = {
@@ -535,10 +619,21 @@ function describeTried(tried: readonly Tried[]): string {
   return tried
     .map((entry) => {
       const name = targetKey(entry.target);
-      if ("skipped" in entry) return `${name} skipped (${entry.skipped === "circuit_open" ? "circuit open" : "provider rate-limited"})`;
+      if ("skipped" in entry) return `${name} skipped (${SKIP_REASONS[entry.skipped]})`;
       return `${name} ${describeFailure(entry.failure)}${entry.retried ? " (retry)" : ""}`;
     })
     .join("; ");
+}
+
+const SKIP_REASONS: Record<(Tried & { skipped: string })["skipped"], string> = {
+  circuit_open: "circuit open",
+  rate_limited: "provider rate-limited",
+  budget: "over budget",
+  budget_store_unavailable: "budget store unreachable",
+};
+
+function secondsUntil(ms: number): number {
+  return Math.max(1, Math.ceil((ms - Date.now()) / 1000));
 }
 
 /** The honest error when no target answered: why, and everything that was tried. */
@@ -555,6 +650,25 @@ function chainError(tried: Tried[], attempts: number, stoppedByDeadline: boolean
       type: "invalid_request_error",
       code: "upstream_rejected_request",
       message: `the provider rejected the request, so no other target was tried: ${list}`,
+    };
+  }
+  // The gateway chose not to call: the caller's remedy is budget, not waiting for a provider.
+  const overBudget = tried.find((entry) => "skipped" in entry && entry.skipped === "budget");
+  if (overBudget !== undefined && "resetsAt" in overBudget) {
+    return {
+      status: 402,
+      type: "budget_error",
+      code: "budget_exhausted",
+      message: `the budget for ${overBudget.scope} is used up; it resets at ${new Date(overBudget.resetsAt).toISOString()}: ${list}`,
+      retryAfterSeconds: secondsUntil(overBudget.resetsAt),
+    };
+  }
+  if (tried.some((entry) => "skipped" in entry && entry.skipped === "budget_store_unavailable")) {
+    return {
+      status: 503,
+      type: "server_error",
+      code: "budget_store_unavailable",
+      message: `the budget store is unreachable, and this gateway has spent its allowance for that: ${list}`,
     };
   }
   const rateLimited = (entry: Tried) =>
