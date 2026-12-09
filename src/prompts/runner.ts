@@ -12,7 +12,10 @@
  * - The repair is its own chat request, `<request id>.repair`, so the ledger
  *   shows what the repair cost.
  * - Upstream errors (402, 429, 502, 504…) reach the caller as the chat
- *   handler wrote them.
+ *   handler wrote them, and the request's outcome is the chat handler's
+ *   (budget_exhausted, deadline_exceeded…), so the SLI counts the real reason.
+ * - Traced (S7): a failoverlm.prompt_run span holds each call's attempt spans
+ *   and a failoverlm.checks span per check.
  */
 import type { ChatMessage, ChatRequest } from "../api/chat-request.ts";
 import { captureResponse } from "../api/capture.ts";
@@ -25,6 +28,8 @@ import { checkOutput as defaultCheck } from "../checks/output-checks.ts";
 import type { CheckResult, ModelOutput, OutputSpec } from "../checks/types.ts";
 import type { Prompt } from "./registry.ts";
 import { promptKey, renderPrompt } from "./registry.ts";
+import { asAttributes, endSpan, meters, startSpan } from "../telemetry.ts";
+import type { Traced } from "../telemetry.ts";
 
 export interface PromptRunContext {
   requestId: string;
@@ -37,6 +42,8 @@ export interface PromptRunContext {
   res: ResponseSink;
   signal: AbortSignal;
   log: Logger;
+  /** The parent for this run's span, and where it says how the request ended (S7). */
+  traced?: Traced;
 }
 
 export type PromptRunHandler = (context: PromptRunContext) => Promise<void>;
@@ -63,14 +70,22 @@ interface Completion {
   failovers: unknown[];
 }
 
-type Called = { ok: true; completion: Completion } | { ok: false; status: number; headers: Record<string, string>; body: string };
+type Called =
+  | { ok: true; completion: Completion }
+  | { ok: false; status: number; headers: Record<string, string>; body: string; outcome: string | undefined };
 
 export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerOptions): PromptRunHandler {
   return async (context) => {
     const { prompt, route, res, log } = context;
     const started = performance.now();
     const key = promptKey(prompt);
-    const trace = (outcome: string, fields: Record<string, string | number | boolean | undefined> = {}) =>
+    const span = startSpan(
+      "failoverlm.prompt_run",
+      { "failoverlm.prompt.id": prompt.id, "failoverlm.prompt.version": prompt.version, "failoverlm.prompt.selected_by": context.selectedBy, "failoverlm.route": route.name },
+      context.traced?.span,
+    );
+    /** Called once, as the run ends: the log line, the metric, the span and the outcome for the server. */
+    const trace = (outcome: string, fields: Record<string, string | number | boolean | undefined> = {}, requestOutcome = outcome) => {
       log("prompt_run", {
         requestId: context.requestId,
         prompt: key,
@@ -80,6 +95,10 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
         ms: Math.round(performance.now() - started),
         ...fields,
       });
+      if (context.traced !== undefined) context.traced.outcome = requestOutcome;
+      meters().promptRuns.add(1, { prompt: key, route: route.name, outcome });
+      endSpan(span, outcome, asAttributes(fields));
+    };
 
     const rendered = renderPrompt(prompt, context.variables);
     if (!rendered.ok) {
@@ -96,6 +115,7 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
     };
     const call = async (messages: ChatMessage[], requestId: string): Promise<Called> => {
       const sink = captureResponse();
+      const traced: Traced = { span };
       await chat({
         requestId,
         request: { ...base, messages },
@@ -107,21 +127,32 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
         res: sink,
         signal: context.signal,
         log,
+        traced,
       });
       const { status, headers, body } = sink.captured();
-      if (status !== 200) return { ok: false, status, headers, body };
+      if (status !== 200) return { ok: false, status, headers, body, outcome: traced.outcome };
       return { ok: true, completion: completionOf(body) };
     };
     const relay = (failed: Extract<Called, { ok: false }>, repairs: number) => {
       if (failed.status === 0) return trace("client_closed", { repairs }); // the client left: nothing to send
-      trace("upstream_error", { repairs, status: failed.status });
+      trace("upstream_error", { repairs, status: failed.status, chatOutcome: failed.outcome }, failed.outcome ?? "upstream_error");
       res.writeHead(failed.status, { ...failed.headers, "content-type": failed.headers["content-type"] ?? "application/json" });
       res.end(failed.body);
     };
 
+    const checked = (completion: Completion): CheckResult => {
+      const checks = startSpan("failoverlm.checks", { "failoverlm.prompt.id": prompt.id, "failoverlm.prompt.version": prompt.version }, span);
+      const verdict = check({ text: completion.text, finishReason: completion.finishReason }, prompt.spec);
+      // Counts only: error texts can quote the model's output.
+      checks.setAttributes({ "failoverlm.checks.result": verdict.status, "failoverlm.checks.errors": verdict.status === "ok" ? 0 : verdict.errors.length });
+      if (verdict.status === "ok") checks.setAttribute("failoverlm.checks.cheap_fix", verdict.cheapFix);
+      checks.end();
+      return verdict;
+    };
+
     const first = await call(rendered.messages, context.requestId);
     if (!first.ok) return relay(first, 0);
-    let result = check({ text: first.completion.text, finishReason: first.completion.finishReason }, prompt.spec);
+    let result = checked(first.completion);
     const completions = [first.completion];
 
     if (result.status === "repair") {
@@ -134,7 +165,7 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
       const second = await call(messages, `${context.requestId}.repair`);
       if (!second.ok) return relay(second, 1);
       completions.push(second.completion);
-      result = check({ text: second.completion.text, finishReason: second.completion.finishReason }, prompt.spec);
+      result = checked(second.completion);
     }
 
     const repairs = completions.length - 1;

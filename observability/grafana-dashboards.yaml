@@ -1,0 +1,11 @@
+# Mounted into the observability container (docker-compose.yml) beside the
+# image's own providers: loads FailoverLM's dashboard on start.
+apiVersion: 1
+
+providers:
+  - name: FailoverLM
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /otel-lgtm/failoverlm-dashboards
+      foldersFromFilesStructure: false

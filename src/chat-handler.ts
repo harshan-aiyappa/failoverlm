@@ -76,6 +76,8 @@ import type { JoinResult } from "./stream/join-cleaner.ts";
 import { createSseEncoder } from "./stream/sse-encoder.ts";
 import type { FailoverInfo } from "./stream/sse-encoder.ts";
 import type { StreamEvent } from "./stream/sse-parser.ts";
+import { asAttributes, endSpan, meters, startAttemptSpan, traceIdOf } from "./telemetry.ts";
+import type { Span } from "./telemetry.ts";
 import type { Usage } from "./usage.ts";
 import { estimateTokens, settleUsage } from "./usage.ts";
 
@@ -151,6 +153,8 @@ interface Answering {
   probe: boolean;
   /** Its budget hold, when budgets are on. */
   hold: Hold | undefined;
+  /** Its attempt span, open until its stream ends (S7). */
+  span: Span;
 }
 
 type Walk = ({ status: "answering" } & Answering) | { status: "exhausted"; deadlineHit: boolean } | { status: "client_closed"; target: ResolvedTarget };
@@ -175,6 +179,10 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     const messages = redactor === undefined ? context.request.messages : context.request.messages.map((message) => ({ ...message, content: redactor.redact(message.content) }));
     const untrusted = context.untrustedText ?? context.request.messages.filter((message) => message.role === "user").map((message) => message.content);
     const suspicious = [...new Set(untrusted.flatMap(suspicionsIn))];
+    for (const flag of suspicious) meters().suspicious.add(1, { route: route.name, flag });
+    const parent = context.traced?.span;
+    /** Every ledger row of this request points at its trace. */
+    const traceId = traceIdOf(parent);
     // The route's output cap bounds every call, so a budget hold is a real worst case.
     const request = { ...context.request, messages, max_tokens: Math.min(context.request.max_tokens ?? route.maxOutputTokens, route.maxOutputTokens) };
     const started = performance.now();
@@ -187,7 +195,10 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     const failed = new Set<string>();
     budget.onRequest();
 
-    const trace = (outcome: Outcome, target: ResolvedTarget | undefined, fields: LogFields = {}) =>
+    /** Called once, as the request ends: the log line, and the outcome and a summary for the span above. */
+    const trace = (outcome: Outcome, target: ResolvedTarget | undefined, fields: LogFields = {}) => {
+      if (context.traced !== undefined) context.traced.outcome = outcome;
+      parent?.addEvent("failoverlm.chat", asAttributes({ outcome, attempts, model: target?.model, ...securityFields(), ...fields }));
       context.log("chat", {
         requestId: context.requestId,
         route: route.name,
@@ -201,6 +212,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         ...securityFields(),
         ...fields,
       });
+    };
     /** Counts and flag names only: never the values or the mapping. */
     const securityFields = (): LogFields => {
       const redacted = redactor === undefined ? 0 : Object.values(redactor.counts()).reduce((sum, count) => sum + count, 0);
@@ -212,7 +224,13 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         suspicious: suspicious.length > 0 ? suspicious.join(",") : undefined,
       };
     };
-    const logAttempt = (event: "attempt" | "attempt_end", target: ResolvedTarget, result: string, fields: LogFields = {}) =>
+    const logAttempt = (event: "attempt" | "attempt_end", target: ResolvedTarget, result: string, fields: LogFields = {}) => {
+      // Each call is counted once, when it ends, by how it ended (an answer that broke mid-stream is that
+      // call's failure), and each skipped target once: the per-target error and skip rates.
+      if (!(event === "attempt" && result === "answering")) {
+        meters().attempts.add(1, { route: route.name, provider: target.providerName, model: target.model, result: result === "finished" ? "ok" : result });
+      }
+      if (result.startsWith("skipped_")) parent?.addEvent("failoverlm.skipped", { "failoverlm.target": targetKey(target), "failoverlm.reason": result.slice("skipped_".length) });
       context.log(event, {
         requestId: context.requestId,
         route: route.name,
@@ -221,6 +239,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         result,
         ...fields,
       });
+    };
     /** Reports a call the breaker let through. Neutral results are only reported for a probe, which must be resolved. */
     const report = (target: ResolvedTarget, breaker: CircuitBreaker, probe: boolean, result: "success" | "failure" | "neutral", probeVerdict: "success" | "failure") => {
       const outcome = result !== "neutral" ? result : probe ? probeVerdict : undefined;
@@ -229,7 +248,10 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       const before = breaker.state(now);
       breaker.record(now, outcome);
       const after = breaker.state(now);
-      if (after !== before) context.log("breaker", { provider: target.providerName, model: target.model, from: before, to: after });
+      if (after === before) return;
+      context.log("breaker", { provider: target.providerName, model: target.model, from: before, to: after });
+      meters().breaker.add(1, { provider: target.providerName, model: target.model, from: before, to: after });
+      parent?.addEvent("failoverlm.breaker", { "failoverlm.target": targetKey(target), "failoverlm.from": before, "failoverlm.to": after });
     };
 
     /**
@@ -285,6 +307,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
               sent,
               ...(context.prompt !== undefined ? { prompt: context.prompt } : {}),
               ...(suspicious.length > 0 ? { suspicious } : {}),
+              ...(traceId !== undefined ? { traceId } : {}),
             });
             if (reservation.status === "denied") {
               tried.push({ target, skipped: "budget", scope: reservation.scope, resetsAt: reservation.resetsAt });
@@ -306,6 +329,15 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           }
 
           attempts += 1;
+          const span = startAttemptSpan(parent, {
+            provider: target.providerName,
+            model: target.model,
+            attemptNo: attempts,
+            route: route.name,
+            afterFailover: continuing,
+            probe,
+            maxTokens: sent.max_tokens,
+          });
           const limit = Math.min(target.provider.firstTokenTimeoutMs, Math.floor(left));
           const attemptStarted = performance.now();
           const start = await startAttempt({
@@ -323,11 +355,14 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           if (start.status === "client_closed") {
             report(target, breaker, probe, "neutral", start.responded ? "success" : "failure");
             logAttempt("attempt", target, "client_closed", { ms: attemptMs, probe });
+            endSpan(span, "client_closed");
             return { status: "client_closed", target };
           }
           if (start.status === "answering") {
             logAttempt("attempt", target, "answering", { ms: attemptMs, probe });
-            return { status: "answering", target, sent, stream: start.stream, breaker, probe, hold };
+            meters().ttft.record(attemptMs, { route: route.name, provider: target.providerName, model: target.model, after_failover: continuing });
+            span.setAttribute("failoverlm.ttft_ms", attemptMs);
+            return { status: "answering", target, sent, stream: start.stream, breaker, probe, hold, span };
           }
 
           const { failure } = start;
@@ -338,6 +373,11 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             ms: attemptMs,
             probe,
             upstreamStatus: failure.kind === "status" ? failure.status : undefined,
+          });
+          endSpan(span, failureClass.code, {
+            "error.type": failureClass.code,
+            "failoverlm.ms": attemptMs,
+            ...(failure.kind === "status" ? { "http.response.status_code": failure.status } : {}),
           });
           tried.push({ target, failure, code: failureClass.code, retried: retry > 0 });
           failed.add(targetKey(target));
@@ -378,6 +418,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     // ---- The answer: from here on, text may already be with the client. ----
 
     const ttftMs = elapsed();
+    if (first.target !== route.targets[0]) meters().fallbacks.add(1, { route: route.name });
     const encoder = createSseEncoder({ id: `chatcmpl-${context.requestId}`, model: first.target.model, created: Math.floor(Date.now() / 1000) });
     const holdBack = createHoldBack();
     /**
@@ -447,12 +488,15 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         emit(holdBack.push(join.text));
       };
       const gapTimer = setTimeout(() => upstream.cut("token_gap_timeout"), target.provider.tokenGapTimeoutMs);
+      const gapLabels = { route: route.name, provider: target.providerName, model: target.model };
       const deadlineTimer = setTimeout(() => upstream.cut("deadline"), Math.max(0, deadline - performance.now()));
       const handle = (event: StreamEvent) => {
         switch (event.type) {
-          case "delta":
+          case "delta": {
             gapTimer.refresh();
-            lastTextAt = performance.now();
+            const now = performance.now();
+            if (received !== "") meters().tokenGap.record(now - lastTextAt, gapLabels);
+            lastTextAt = now;
             received += event.text;
             if (joinPending) {
               opening += event.text;
@@ -461,6 +505,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
               emit(holdBack.push(event.text));
             }
             break;
+          }
           case "finish":
             finishReason = event.reason;
             break;
@@ -591,6 +636,15 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         outputTokens: result.usage.outputTokens,
         usageEstimated: result.usage.estimated,
       });
+      const where = { route: route.name, provider: target.providerName, model: target.model };
+      meters().tokens.add(result.usage.inputTokens, { ...where, "gen_ai.token.type": "input" });
+      meters().tokens.add(result.usage.outputTokens, { ...where, "gen_ai.token.type": "output" });
+      endSpan(current.span, result.kind === "finished" ? "ok" : result.kind === "broken" ? result.outcome : "client_closed", {
+        "gen_ai.usage.input_tokens": result.usage.inputTokens,
+        "gen_ai.usage.output_tokens": result.usage.outputTokens,
+        ...(result.kind === "finished" ? { "gen_ai.response.finish_reasons": [result.finishReason] } : {}),
+        ...asAttributes({ chars: result.received, usageEstimated: result.usage.estimated, silentMs: result.kind === "broken" ? result.silentMs : undefined }),
+      });
 
       if (result.kind === "client_closed") {
         report(target, breaker, probe, "neutral", "success");
@@ -642,6 +696,8 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       };
       failovers.push(info);
       context.log("failover", { requestId: context.requestId, route: route.name, ...info, silentMs: result.silentMs, atMs: elapsed() });
+      meters().failovers.add(1, { route: route.name, reason: info.reason, method: info.method });
+      next.span.setAttributes(asAttributes({ continuation: info.method, failoverReason: info.reason, seenChars: info.seenChars, from: info.from }));
       if (streaming) write(encoder.failover(info, next.target.model));
       current = next;
       joinSeen = seen === "" ? undefined : seen;

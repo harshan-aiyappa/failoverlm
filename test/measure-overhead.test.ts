@@ -33,6 +33,29 @@ describe("overhead harness", () => {
     assert.deepEqual(report.added, { ttft: { p50: 3, p95: 3 }, total: { p50: 6, p95: 6 } });
   });
 
+  it("runs that many pairs at once under load, and still reports every pair", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const sampler = (sample: Sample) => async () => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      return sample;
+    };
+    const report = await measureOverhead({
+      baseline: sampler({ ttftMs: 10, totalMs: 20 }),
+      candidate: sampler({ ttftMs: 12, totalMs: 21 }),
+      pairs: 9,
+      warmup: 2,
+      concurrency: 3,
+    });
+    assert.equal(most, 3);
+    assert.deepEqual([report.pairs, report.concurrency], [9, 3]);
+    assert.deepEqual(report.added, { ttft: { p50: 2, p95: 2 }, total: { p50: 1, p95: 1 } });
+    await assert.rejects(measureOverhead({ baseline: sampler({ ttftMs: 1, totalMs: 1 }), candidate: sampler({ ttftMs: 1, totalMs: 1 }), pairs: 1, concurrency: 0 }), RangeError);
+  });
+
   describe("against the fake provider", () => {
     let fake: FakeProvider;
     before(async () => {

@@ -133,3 +133,17 @@ versions. Rules for using one:
 `docs/slo.md` for FailoverLM, as a design document rather than code: the SLI definition, the SLO
 target and why, the error budget, the burn-rate alerts, and the six panels of the first dashboard,
 each with the question it answers.
+
+**Where it lives now (9 Dec 2026):** `docs/slo.md` has only its headings: it's this exercise, and
+`test/slo-doc.test.ts` checks its shape (marked `todo` until it's written). The rest of this note
+is built. Spans and metrics in `src/telemetry.ts` (the SLI's good / bad / excluded
+rules are `sli()` there), threaded through `src/api/server.ts`, `src/prompts/runner.ts`,
+`src/chat-handler.ts` and `src/money/money.ts`; the SDK in `src/telemetry-sdk.ts`, on when
+`OTEL_EXPORTER_OTLP_ENDPOINT` is set; the local stack is `docker compose --profile observability up -d`,
+with the dashboard in `observability/dashboards/failoverlm.json` (Grafana on http://127.0.0.1:3300).
+`npm run measure:telemetry` sends 152 requests and checks them in the ledger, Tempo, Prometheus and
+the logs; ADR 0007 records the decisions. Two places the build differs from the sketch above: the
+guard and the ledger aren't spans (sub-millisecond, and the ledger write comes after the answer),
+and gateway overhead stays measured black-box, because a streamed attempt's span covers the
+client's reading too. The six panels the exercise asks for are yours to choose: the provisioned
+dashboard has more than six, and choosing which ones answer a question is the exercise.

@@ -4,7 +4,7 @@ import type { ChatRequest } from "../src/api/chat-request.ts";
 import type { ResolvedTarget } from "../src/config.ts";
 import { buildUpstreamCall } from "../src/providers/openai-compatible.ts";
 
-const TIMERS = { firstTokenTimeoutMs: 10_000, tokenGapTimeoutMs: 10_000 };
+const TIMERS = { dialect: "openai", firstTokenTimeoutMs: 10_000, tokenGapTimeoutMs: 10_000 } as const;
 const ollama: ResolvedTarget = {
   providerName: "ollama",
   provider: { baseUrl: "http://localhost:11434/v1/", ...TIMERS },

@@ -1,0 +1,45 @@
+# ADR 0008: Provider dialects behind one seam, and Gemini as the second
+
+- **Status:** Proposed, 2026-12-09. Built in S8 and tested against the fake provider's Gemini mode.
+  No real Gemini call yet: that needs a `GEMINI_API_KEY` (free tier). To be accepted or changed at
+  checkpoint 2.
+- **Decides:** where one provider's API stops and the gateway starts, and how the Gemini API is spoken.
+  The plan asked for "one more free hosted API with its own dialect" in v1 (`docs/learn/09-build-plan.md`, G2).
+
+## Context
+
+Until S8 every provider spoke one dialect: OpenRouter, Ollama's `/v1` and the fake are all OpenAI chat
+completions. The README's problem statement says every provider speaks a different dialect (request
+shape, stream format, finish reasons, usage, errors), and one dialect can't show that the gateway
+handles it. Of the free hosted APIs checked on 9 Dec 2026, Google's Gemini API still has a free tier and
+the most different shape: its own roles, a separate system instruction, the model in the URL, a stream
+with no end marker, 20-odd finish reasons, and thinking tokens counted apart from the answer.
+
+Google's terms for the free tier: "Do not submit sensitive, confidential, or personal information to the
+Unpaid Services", and free-tier prompts and answers may be used to improve Google's products and read by
+human reviewers. The paid tier says the opposite.
+
+## Decisions
+
+| # | Decision | Why | Given up |
+|---|---|---|---|
+| 1 | **A dialect is two functions: the request it builds and the stream parser it returns** (`src/providers/dialect.ts`). A provider names its dialect in config (`"dialect": "gemini"`; default `openai`). | Everything after the first byte (chain, timers, breakers, hold-back, continuation, money, telemetry) already works on normalised stream events, so it stays dialect-free, and a stream that breaks on one dialect can continue on another. | Features one dialect has and the other doesn't (tools, Gemini's own continuation token) need a wider seam when they come. |
+| 2 | **HTTP statuses are read the same way for every dialect.** | A 429 is a quota, a 5xx is the target's health, a 400 is the request, whatever the body says. | A dialect can't refine them by body. Gemini has, in the past, answered a bad key with a 400, which would stop the chain instead of moving on. The first real call checks this. |
+| 3 | **System messages become `systemInstruction`, in order; user and assistant become `user` and `model` turns; turns in a row from one side are merged.** A request of system messages only becomes one user turn. | The OpenAI shape allows system text anywhere; Gemini has one system instruction and needs at least one turn. | A system message in the middle of a conversation loses its position. |
+| 4 | **The key goes in the `x-goog-api-key` header, never the URL; the model goes in the path, escaped.** | URLs end up in logs and traces. | — |
+| 5 | **Finish reasons map onto the three callers know:** STOP → stop; MAX_TOKENS and CONTINUATION → length; SAFETY, RECITATION, LANGUAGE, BLOCKLIST, PROHIBITED_CONTENT, SPII and the image ones → content_filter. **Any other reason (OTHER, MALFORMED_RESPONSE, MISSING_THOUGHT_SIGNATURE, a value added later) is an error,** so an answer cut off that way after some text fails over like any other broken stream. A refused prompt (`promptFeedback.blockReason`, no candidates) is a content-filtered empty answer, and the chain moves on. | Callers already handle stop, length and content_filter. An unknown reason treated as a finish would pass a cut answer off as complete. | A reason Google adds later fails over until it's mapped. |
+| 6 | **The stream ends cleanly only on a mapped finish reason and no error before it.** | There's no `[DONE]` in this dialect; the body just ends. | — |
+| 7 | **Output tokens are the answer's plus the thinking (`candidatesTokenCount + thoughtsTokenCount`); input adds tool-use prompt tokens. The count is taken from the finish only.** A stream that breaks gets the gateway's labelled estimate, as in the OpenAI dialect. Thought parts are never sent to the caller. | Thinking is billed as output: leaving it out would understate cost (the README's "reasoning models spend hidden tokens you still pay for"). A running count from part way through would be presented as exact when it isn't. | A broken Gemini stream's thinking isn't in its estimate. Whether `maxOutputTokens` bounds thinking isn't stated in the reference, so a hold (which reserves `max_tokens` of output) may be short for a thinking model; checked with the first real calls. |
+| 8 | **Prefill on a gemini target is refused at startup; it continues by instruction.** | Google's reference doesn't say a closing model turn is continued, and ADR 0003 sets prefill only where it's been checked. | Gemini joins need the join cleaner (exercise 3). |
+| 9 | **Free tier, synthetic data only.** Gemini routes keep `personalData: "redact"` (the default), and nothing employer-derived or personal is sent to the free tier. | Google's free-tier terms (above). | Real-traffic numbers on Gemini wait for a paid key, which isn't in the budget (0). |
+| 10 | **The fake provider speaks the Gemini dialect on `/v1beta`, with every failure scenario,** and a scenario field for thinking tokens. | Every reliability number is measured through the fake; a second dialect without it would be untested where it matters. | The fake's Gemini is built from the same reading of the reference as the adapter: it proves the gateway is consistent with that reading, not that the reading is right. A recorded real stream (a todo in `test/stream-contract.test.ts`) closes that gap. |
+
+## Consequences
+
+- `config/failoverlm.gemini.example.json`: a `gemini-free` route, Gemini first and local mistral behind it.
+  Needs `GEMINI_API_KEY` (AI Studio, free); the model name is checked against AI Studio's free tier at the time.
+- Unknowns to check with the first real calls: the status a bad key gets (decision 2), whether `usageMetadata`
+  comes on every event or only the last (either is handled), how errors arrive inside a stream, whether
+  `maxOutputTokens` bounds thinking (decision 7), and the temperature range (Google's pages disagree: 0–2 or 0–1).
+- Newer Gemini models ignore `temperature` and `top_p`, and Google says they will refuse them later. The gateway
+  forwards only what the caller sent; if they start returning 400, that becomes a per-model rule in config.

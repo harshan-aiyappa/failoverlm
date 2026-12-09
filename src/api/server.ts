@@ -9,6 +9,10 @@
  * read. The key decides the tenant (the tenant header may only repeat it),
  * which routes it may use, and its rate. Nothing in the body can change those.
  *
+ * Each chat or prompt request is one trace (S7): this layer's server span is
+ * its root, and it counts the request for the SLI when the response closes,
+ * with the outcome the handler reported (src/telemetry.ts).
+ *
  *   POST /v1/chat/completions   OpenAI-compatible chat, streamed or not
  *   POST /v1/prompts/run        a registered prompt, checked (S5)
  *   GET  /health
@@ -27,6 +31,9 @@ import { selectPrompt } from "../prompts/registry.ts";
 import type { PromptRunHandler } from "../prompts/runner.ts";
 import type { KeyAuth, TenantKey } from "../security/keys.ts";
 import type { RateLimiter } from "../security/rate-limit.ts";
+import { SpanKind } from "@opentelemetry/api";
+import { endSpan, meters, sli, startSpan, statusOutcome, traceIdOf } from "../telemetry.ts";
+import type { Traced } from "../telemetry.ts";
 import { parsePromptRun } from "./prompt-request.ts";
 
 /**
@@ -60,6 +67,8 @@ export interface ChatContext {
   /** Aborts when the client disconnects. */
   signal: AbortSignal;
   log: Logger;
+  /** The parent for this handler's spans, and where it says how the request ended (S7). */
+  traced?: Traced;
 }
 
 export type ChatHandler = (context: ChatContext) => Promise<void>;
@@ -103,7 +112,11 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
     const path = new URL(req.url ?? "/", "http://gateway").pathname;
     let routeName: string | undefined;
     let key: TenantKey | undefined;
+    /** Set once the request is a chat or a prompt run: health checks and unknown paths aren't traced. */
+    let traced: (Traced & { kind: "chat" | "prompt" }) | undefined;
     res.on("close", () => {
+      const durationMs = performance.now() - started;
+      const traceId = traceIdOf(traced?.span);
       log("request", {
         requestId,
         method: req.method,
@@ -111,9 +124,17 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
         route: routeName,
         ...(key !== undefined ? { key: key.prefix } : {}),
         status: res.statusCode,
-        durationMs: Math.round(performance.now() - started),
+        durationMs: Math.round(durationMs),
         completed: res.writableFinished,
+        ...(traceId !== undefined ? { traceId } : {}),
       });
+      if (traced === undefined) return;
+      // A client that left mid-answer is client_closed, whatever the handler had got to.
+      const outcome = res.writableFinished ? (traced.outcome ?? statusOutcome(res.statusCode, true)) : "client_closed";
+      const labels = { route: routeName ?? "none", kind: traced.kind, sli: sli(outcome) };
+      meters().requests.add(1, { ...labels, outcome });
+      meters().duration.record(durationMs, labels);
+      endSpan(traced.span, outcome, { "http.response.status_code": res.statusCode, "failoverlm.sli": labels.sli });
     });
 
     handle().catch((error: unknown) => {
@@ -132,6 +153,9 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
       const kind = path === CHAT_PATH ? "chat" : path === PROMPT_PATH && prompts !== undefined ? "prompt" : undefined;
       if (kind === undefined) return sendError(res, 404, "invalid_request_error", `no route for ${path}`);
       if (req.method !== "POST") return sendError(res, 405, "invalid_request_error", "use POST");
+      const span = startSpan(`POST ${path}`, { "http.request.method": "POST", "url.path": path, "failoverlm.request_id": requestId }, undefined, SpanKind.SERVER);
+      const own: Traced & { kind: "chat" | "prompt" } = { span, kind };
+      traced = own;
 
       // The key first: a caller without one never gets its body read.
       if (auth !== undefined) {
@@ -141,6 +165,7 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
           return sendError(res, check.status, check.status === 401 ? "invalid_request_error" : "server_error", check.message, undefined, check.code);
         }
         key = check.key;
+        span.setAttribute("failoverlm.key_prefix", key.prefix);
       }
 
       const raw = await readBody(req);
@@ -159,7 +184,8 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
         const route = resolveRoute(config, parsed.request.model);
         if (route === undefined) return unknownRoute(parsed.request.model, "model");
         routeName = route.name;
-        dispatch = (payer, signal) => chat({ requestId, request: parsed.request, route, payer, res, signal, log });
+        span.setAttributes({ "failoverlm.route": route.name, "gen_ai.request.model": parsed.request.model, "failoverlm.stream": parsed.request.stream === true });
+        dispatch = (payer, signal) => chat({ requestId, request: parsed.request, route, payer, res, signal, log, traced: own });
       } else {
         const parsed = parsePromptRun(json);
         if (!parsed.ok) return sendError(res, 400, "invalid_request_error", parsed.message, parsed.param);
@@ -167,6 +193,7 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
         const route = resolveRoute(config, request.route);
         if (route === undefined) return unknownRoute(request.route, "route");
         routeName = route.name;
+        span.setAttribute("failoverlm.route", route.name);
         const registered = prompts as NonNullable<typeof prompts>;
         const selected = selectPrompt(registered.registry, config.prompts, request.promptId, request.version, registered);
         if (!selected.ok) return sendError(res, 404, "invalid_request_error", selected.message, "prompt", "prompt_not_found");
@@ -181,6 +208,7 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
             res,
             signal,
             log,
+            traced: own,
           });
       }
 
@@ -202,6 +230,7 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
           return sendError(res, 429, "rate_limit_error", `this key may send ${key.ratePerMinute} requests a minute`, undefined, "rate_limited");
         }
       }
+      span.setAttributes({ "failoverlm.tenant": payer.tenant, "failoverlm.feature": payer.feature });
       if (config.money !== undefined && !Object.hasOwn(config.money.tenants, payer.tenant)) {
         return sendError(res, 403, "permission_error", `tenant "${payer.tenant}" has no budget configured`, undefined, "unknown_tenant");
       }

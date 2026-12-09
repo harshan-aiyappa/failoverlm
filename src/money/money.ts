@@ -26,6 +26,7 @@ import type { BudgetStore } from "./budget-store.ts";
 import { nextUtcMidnight, scopesFor, utcDay } from "./budget-store.ts";
 import type { AttemptOutcome, AttemptRow, Ledger } from "./ledger.ts";
 import { costMicros } from "./prices.ts";
+import { meters } from "../telemetry.ts";
 
 /** Who pays for a request. */
 export interface Payer {
@@ -46,6 +47,8 @@ export interface AttemptToReserve extends Payer {
   prompt?: { id: string; version: number };
   /** Suspicious-input flags on the request (S6), recorded for review. */
   suspicious?: readonly string[];
+  /** The request's trace (S7), so a ledger row leads to its spans. */
+  traceId?: string;
 }
 
 export interface AttemptResult {
@@ -118,6 +121,8 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
         offlineMicros = 0;
         if (!result.ok) {
           log("budget_denied", { ...where, scope: result.refusedBy.label, holdMicros: micros });
+          // "tenant acme" → tenant: the metric says which kind of cap refused, the ledger and logs say whose.
+          meters().budgetDenials.add(1, { route: route.name, scope: result.refusedBy.label.split(" ")[0] ?? "unknown" });
           return { status: "denied", scope: result.refusedBy.label, resetsAt: nextUtcMidnight(startedAt) };
         }
       } catch (error) {
@@ -170,6 +175,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               ...(attempt.prompt !== undefined ? { promptId: attempt.prompt.id, promptVersion: attempt.prompt.version } : {}),
               ...(attempt.keyId !== undefined ? { keyId: attempt.keyId } : {}),
               ...(attempt.suspicious !== undefined && attempt.suspicious.length > 0 ? { suspicious: attempt.suspicious } : {}),
+              ...(attempt.traceId !== undefined ? { traceId: attempt.traceId } : {}),
               inputTokens: usage.inputTokens,
               outputTokens: usage.outputTokens,
               usageSource: usage.estimated ? "estimated" : "exact",
@@ -191,7 +197,10 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               // Plain values only: the row has no prompt or answer text in it.
               log("ledger_write_failed", { error: errorName(error), ...flatten(row) });
             }
-            await settleCounters(config.budgetBasis === "shadow" ? shadow : cost, "settle");
+            const counted = config.budgetBasis === "shadow" ? shadow : cost;
+            // Spend velocity on the budget's basis. No tenant label: per-tenant spend is the ledger's job.
+            meters().cost.add(counted, { route: route.name, provider: target.providerName, model: target.model, basis: config.budgetBasis });
+            await settleCounters(counted, "settle");
           },
         },
       };

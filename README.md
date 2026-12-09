@@ -5,9 +5,10 @@
 One API in front of several model providers and a local model. It decides which model answers,
 what happens when one fails, what each request costs, and who is allowed to spend what.
 
-> **Status: building (December 2026).** The problem, the targets and the decisions were written
-> down first ([`docs/learn/`](docs/learn/)); now it's built in small measured slices. Progress is
-> logged in [`NUMBERS.md`](NUMBERS.md), [`docs/decisions/`](docs/decisions/) and the build status below.
+> **Status: v1 built (9 December 2026), shipping by 31 January 2027.** Every "done" line below is
+> measured. Before it ships: five parts I'm writing by hand (the build status lists them), the decision
+> records accepted or changed at two checkpoints, and a first real call to Gemini. The problem, the targets
+> and the decisions were written down first ([`docs/learn/`](docs/learn/)), then built in measured slices.
 
 ---
 
@@ -48,26 +49,41 @@ reviews want one audited path to every model; and more workloads mix cloud and l
 | **Prompt registry** | Prompts are versioned files, not strings in code; every request records which version ran |
 | **Output checks** | Empty, cut-off or schema-invalid answers count as failures; one repair attempt, then fail loudly |
 | **Keys and redaction** | A tenant key decides who pays, which routes and how fast; personal data is replaced before any provider sees it; logs never hold content |
-| **Tracing** | One request ID through every hop (OpenTelemetry) |
+| **Tracing and metrics** | One trace per request, a span per provider call, every request counted good, bad or excluded; the trace ID on every cost row (OpenTelemetry, a local Grafana) |
 
-Providers for v1: free models on OpenRouter, a local model through Ollama, and one more free hosted
-API with its own dialect, so it runs at ₹0. A fake provider that fails on command drives every
-reliability test. Paid providers (Claude, OpenAI, Gemini) plug into the same interface; they get tested later with a small, capped spend.
+Providers for v1, at ₹0: free models on OpenRouter, local models through Ollama, and Google's Gemini API
+(free tier), which speaks its own dialect. A fake provider that fails on command, in either dialect, drives
+every reliability test. The Gemini dialect is tested against the fake's reading of Google's reference; a
+real call waits for a free key ([ADR 0008](docs/decisions/0008-provider-dialects.md)). Paid providers
+(Claude, OpenAI) plug into the same interface; they get tested later with a small, capped spend.
 
 **v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a dashboard.
 
-## What "done" means
+## What "done" means, and what was measured
 
-v1 is done when every line here is measured in [`NUMBERS.md`](NUMBERS.md):
+v1 is done when every line here is measured. All eight are; the details and methods are in
+[`NUMBERS.md`](NUMBERS.md), against the fake provider unless it says otherwise.
 
-- A provider killed **before** the first token: zero failed requests.
-- A provider killed **mid-stream**: the answer completes on another provider, and nobody is charged twice.
-- A budget cap stops spend: no request starts once a customer's budget is used up.
-- Cost per request is queryable by day, customer and feature.
-- At least three task types (for example summarise, extract to JSON, classify) through one interface.
-- A prompt with two versions whose behaviour can be compared side by side.
-- 100+ recorded requests with full metadata, kept as seed data for evaluation.
-- A cost-versus-quality chart across the models it routes to.
+| Done when | Measured (9 Dec 2026) |
+|---|---|
+| A provider killed **before** the first token: zero failed requests | **0 of 2,700** failed, across 9 ways of failing |
+| A provider killed **mid-stream**: the answer completes on another provider, and nobody is charged twice | **0 of 2,400** failed, across 4 ways of breaking; **0 of 2,400** when the break and the continuation are in different dialects; **0 of 300** charged twice |
+| A budget cap stops spend: no request starts once a customer's budget is used up | **0 of 50** started after the cap; **$0** over the cap in four bursts of up to 1,500 requests |
+| Cost per request is queryable by day, customer and feature | **504 of 504** answered requests have ledger rows with customer, feature and cost; each row also carries its trace ID |
+| At least three task types through one interface | **3** (summarise, extract to JSON, classify), 240 runs on local mistral |
+| A prompt with two versions compared side by side | **3 of 3** prompt changes compared ticket by ticket, with exact McNemar tests |
+| 100+ recorded requests with full metadata | **150** requests through the real gateway on three local models; **161 of 161** rows complete |
+| A cost-versus-quality chart across the models it routes to | Below: three local models, on 40 labelled tickets |
+
+And what the gateway costs in latency (target: p95 ≤ 40 ms): **+7.9 / +10.4 ms** at the first token (p50 / p95),
+one request at a time with telemetry on, and **+6.8 / +12.6 ms** at about 950 streamed requests a second
+through one process.
+
+![Cost against quality for ticket triage: mistral 32 of 40 right, llama3 31 of 40, deepseek-coder 6.7B 17 of 40, at $0.05–$0.07 per 1,000 runs](docs/measurements/2026-12-09-cost-quality.svg)
+
+All three fields right on 40 synthetic tickets, with 95% intervals; cost at one reference price, so cost
+differences are token differences. mistral is in-sample (the prompt was written on it). Numbers on these
+three local models only; [the record](docs/measurements/2026-12-09-telemetry.md) has the rest.
 
 ## Why build this when LiteLLM, Portkey and OpenRouter exist
 
@@ -96,8 +112,8 @@ a gateway any app can use.
 | S4 | Cost ledger and budgets | Built except exercise 4 (crash-safe holds in Lua); closes at checkpoint 2 |
 | S5 | Prompt registry and output checks | Built except exercise 5 (the output-check pipeline); closes at checkpoint 2 |
 | S6 | Security: keys, redaction, adversarial tests | Built except exercise 6 (the first 10 adversarial cases); closes at checkpoint 2 |
-| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | — |
-| S8 | Ship: measured README, final architecture, decisions | — |
+| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Built except exercise 7 (`docs/slo.md`); closes at checkpoint 2 |
+| S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (9 Dec 2026); the ship post and the decisions close at checkpoint 2 |
 
 The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices are
 built first and closed at two learning checkpoints, after S3 and after S8.
@@ -111,9 +127,9 @@ npm install
 npm run check              # type check, lint, tests
 npm run fake               # the fake provider on http://127.0.0.1:8787/v1, for trying things by hand
 npm run gateway            # the gateway on http://127.0.0.1:8080, routes from config/failoverlm.example.json
-npm run measure:overhead   # the latency the gateway adds (--self-check: the harness's own noise floor)
+npm run measure:overhead   # the latency the gateway adds (--self-check: the harness's own noise floor; --concurrency 200: under load)
 npm run measure:failover   # S2's numbers: failed requests when the primary dies before the first token, calls to an open circuit
-npm run measure:midstream  # S3's numbers: failed requests when the primary dies mid-stream, time to detect a stall
+npm run measure:midstream  # S3's numbers: failed requests when the primary dies mid-stream, time to detect a stall (--cross-dialect: across dialects)
 npm run measure:joins      # S3's clean-join rate, with real models through Ollama (local, takes minutes)
 
 docker compose up -d       # Valkey and Postgres for budgets and the ledger (loopback only)
@@ -126,6 +142,12 @@ npm run prompts:lock       # release new prompt versions (freezes them by hash; 
 
 npm run gateway -- --config config/failoverlm.secure.example.json   # S6: budgets, tenant keys, an egress allow list
 npm run keys -- create --tenant demo --routes test --rate 60          # a tenant key, shown once (list, revoke <prefix>)
+
+npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini first, local mistral behind it (needs GEMINI_API_KEY)
+
+docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway    # traces and metrics on; Grafana at http://127.0.0.1:3300
+npm run measure:telemetry  # S7's numbers: 120 prompt runs on three local models + failing chats, checked in the ledger, Tempo, Prometheus and the logs
 ```
 
 Without Docker, the tests that need Valkey or Postgres are skipped with a reason; CI runs them
@@ -169,9 +191,11 @@ decides.
 | [`test/`](test/) | Tests, run with Node's built-in test runner |
 | [`prompts/`](prompts/) | Registered prompts, one YAML file per version, frozen once released (`prompts.lock.json`) |
 | [`evals/`](evals/) | Labelled test sets that prompt versions and models are compared on |
+| [`observability/`](observability/) | The Grafana dashboard, provisioned into the local stack |
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
-| [`docs/architecture.md`](docs/architecture.md) | Components and request lifecycle (draft) |
-| [`docs/decisions/`](docs/decisions/) | Architecture decision records |
+| [`docs/architecture.md`](docs/architecture.md) | Components, request lifecycle, failure modes, measured limits |
+| [`docs/decisions/`](docs/decisions/) | Architecture decision records, and [where each one stands](docs/decisions/README.md) |
+| [`docs/measurements/`](docs/measurements/) | Dated records behind the numbers: each run, its method and what it shows |
 | [`NUMBERS.md`](NUMBERS.md) | Targets and measured results, dated |
 
 ## Decisions
@@ -184,6 +208,8 @@ decides.
 | [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Proposed |
 | [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Proposed |
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Proposed |
+| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Proposed |
+| [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Proposed |
 
 ## Licence
 
