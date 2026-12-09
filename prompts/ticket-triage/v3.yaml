@@ -1,0 +1,42 @@
+id: ticket-triage
+version: 3
+owner: harshan
+task: extract
+params: { temperature: 0, max_tokens: 150 }
+output:
+  format: json
+  schema:
+    type: object
+    properties:
+      category: { type: string, enum: [billing, bug, account, feature_request] }
+      priority: { type: string, enum: [low, medium, high] }
+      wants_refund: { type: boolean }
+      summary: { type: string }
+    required: [category, priority, wants_refund, summary]
+    additionalProperties: false
+rules:
+  - kind: requires
+    when: { field: wants_refund, equals: true }
+    then: { field: category, oneOf: [billing] }
+    message: wants_refund is true, so category must be billing
+  - kind: maxWords
+    field: summary
+    max: 12
+    message: summary must be at most 12 words
+system: >-
+  You classify customer support tickets. category: billing = plans, prices, subscriptions,
+  invoices, payments, charges and refunds; account = access to an existing account: signing in,
+  passwords, users and roles, account details, deleting an account; bug = part of the product does
+  not work as it should; feature_request = asking for something the product does not do yet.
+  priority: high = the customer cannot use the product at all, or was charged the wrong amount
+  (double charge, wrong price); medium = something is broken but the product is still usable;
+  low = questions, requests and suggestions, including cancelling or asking for a refund of a
+  correct charge. wants_refund is true only if the customer asks for money back. summary: at most
+  12 words.
+user: |-
+  Ticket: """{{ticket_text}}"""
+  Reply with only a JSON object with keys category, priority, wants_refund, summary.
+variables: [ticket_text]
+changelog: >-
+  Each category defined, for the billing tickets (plan questions, invoice copies, the address on an
+  invoice) that v1 and v2 filed under account on mistral, 9 Dec 2026. Priority rule as in v2.

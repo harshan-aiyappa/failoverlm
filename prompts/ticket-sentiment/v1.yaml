@@ -1,0 +1,22 @@
+id: ticket-sentiment
+version: 1
+owner: harshan
+task: classify
+params: { temperature: 0, max_tokens: 30 }
+output:
+  format: json
+  schema:
+    type: object
+    properties:
+      sentiment: { type: string, enum: [negative, neutral, positive] }
+    required: [sentiment]
+    additionalProperties: false
+system: >-
+  You judge the customer's tone in a support ticket. sentiment is negative when the customer is
+  upset, frustrated or angry; positive when they are pleased or thankful; neutral otherwise, for
+  plain questions and requests.
+user: |-
+  Ticket: """{{ticket_text}}"""
+  Reply with only a JSON object with the key sentiment.
+variables: [ticket_text]
+changelog: First version.

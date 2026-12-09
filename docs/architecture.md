@@ -26,8 +26,8 @@
 | Fallback chain | Try in order; timeouts; skip providers with an open circuit | S2 (`src/chat-handler.ts`, `src/routing/`); ADR 0002 |
 | Mid-stream resume | Continue a broken stream on the next provider | S3 (`src/chat-handler.ts`, `src/routing/continuation.ts`, `src/stream/hold-back.ts`, `src/stream/join-cleaner.ts`); ADR 0003 |
 | Provider adapters | Translate requests, streams, errors and usage per provider | — |
-| Prompt registry | Prompts as versioned files, referenced by ID and version | — |
-| Output checks | Treat empty, cut-off or invalid output as a failure | — |
+| Prompt registry | Prompts as versioned files, referenced by ID and version | S5 (`src/prompts/registry.ts`, `prompts/`); ADR 0005 |
+| Output checks | Treat empty, cut-off or invalid output as a failure; one repair | S5 (`src/checks/`, `src/prompts/runner.ts`); ADR 0005 |
 | Cost ledger | Price every attempt; attribute to tenant, feature (prompt version in S5) | S4 (`src/money/ledger.ts`, `src/money/prices.ts`); ADR 0004 |
 | Budgets | Reserve before every attempt, settle after; a cap stops spend | S4 (`src/money/money.ts`, `src/money/budget-store.ts`, `src/money/lua/`); ADR 0004 |
 | Tracing | Request ID and spans across gateway and provider calls | — |
@@ -39,6 +39,13 @@ case is reserved (estimated input + 10%, and all of its `max_tokens`, never more
 `maxOutputTokens`) → first provider streams → output checks pass (S5) → the caller has its answer →
 the attempt's ledger row is written, then its hold settled at the real cost → response carries
 model, tokens and usage (cost, prompt version and trace ID in later slices).
+
+**A prompt run (S5):** caller → `POST /v1/prompts/run` names a prompt (pinned version, a canary
+share, or an exact `id@N`), a route and variables → the prompt is rendered (static system text,
+then the user template) → it runs down the route's chain exactly like a chat request, not streamed
+→ the output checks (finished, empty, cheap fix, schema, rules) → on failure, one repair with the
+exact errors → the checked value, or an honest 502. Ledger rows carry the prompt's id and version.
+See ADR 0005 and `docs/learn/06-prompts-and-output-checks.md`.
 
 **Money on every path (S4):** each attempt reserves before it's sent. A target the budget can't
 cover is skipped like an open circuit; if nobody is left, the caller gets 402 `budget_exhausted`

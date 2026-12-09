@@ -107,6 +107,19 @@ const ConfigSchema = z.strictObject({
   prices: z.record(z.string().min(3), PriceSchema).default({}),
   /** Budgets and the cost ledger (S4). Without it, nothing is counted or capped. */
   money: MoneySchema.optional(),
+  /**
+   * Which version of each prompt is served when a request names the prompt without one (S5). A canary
+   * sends a share of those requests to another version; rolling back is changing the pin.
+   */
+  prompts: z
+    .record(
+      z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "prompt ids: lower-case letters, digits and -"),
+      z.strictObject({
+        version: z.number().int().min(1),
+        canary: z.strictObject({ version: z.number().int().min(1), share: z.number().gt(0).lt(1) }).optional(),
+      }),
+    )
+    .default({}),
 });
 
 /** Where the money slice's stores are, read from the environment (never from the file). */
@@ -117,6 +130,7 @@ export type GatewayConfig = z.infer<typeof ConfigSchema>;
 export type ProviderConfig = z.infer<typeof ProviderSchema>;
 export type Price = z.infer<typeof PriceSchema>;
 export type MoneyConfig = z.infer<typeof MoneySchema>;
+export type PromptPins = GatewayConfig["prompts"];
 export type Env = Readonly<Record<string, string | undefined>>;
 
 /** One link of a chain, with its provider looked up: everything needed to make the call. */

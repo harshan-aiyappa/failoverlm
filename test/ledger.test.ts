@@ -63,6 +63,23 @@ describe("the ledger in Postgres", { skip }, () => {
     assert.deepEqual(rows, [{ cost_micros: "30", day: "2026-12-09" }]);
   });
 
+  it("records the prompt id and version of a prompt run, and leaves them empty otherwise", async () => {
+    const run = row({ promptId: "ticket-triage", promptVersion: 2 });
+    await ledger.record(run);
+    const plain = row();
+    await ledger.record(plain);
+    const { rows } = await admin.query(`select attempt_id, prompt_id, prompt_version from ${SCHEMA}.attempts where attempt_id = any($1) order by prompt_id nulls last`, [
+      [run.attemptId, plain.attemptId],
+    ]);
+    assert.deepEqual(
+      rows.map((found: { prompt_id: string | null; prompt_version: number | null }) => [found.prompt_id, found.prompt_version]),
+      [
+        ["ticket-triage", 2],
+        [null, null],
+      ],
+    );
+  });
+
   it("refuses a row that would make money wrong: negative tokens or cost, unknown outcome", async () => {
     await assert.rejects(ledger.record(row({ outputTokens: -1 })));
     await assert.rejects(ledger.record(row({ costMicros: -5 })));

@@ -1,0 +1,26 @@
+id: ticket-sentiment
+version: 2
+owner: harshan
+task: classify
+params: { temperature: 0, max_tokens: 30 }
+output:
+  format: json
+  schema:
+    type: object
+    properties:
+      sentiment: { type: string, enum: [negative, neutral, positive] }
+    required: [sentiment]
+    additionalProperties: false
+system: >-
+  You judge the tone of the customer's words in a support ticket, not how bad their problem is.
+  negative: the words show frustration, anger or disappointment, or make demands. positive: the
+  customer thanks or praises. neutral: matter-of-fact reports, questions and requests, however
+  serious the problem; a calm report of a wrong charge or an outage is neutral. When a ticket both
+  thanks or praises and calmly reports a problem, it is positive.
+user: |-
+  Ticket: """{{ticket_text}}"""
+  Reply with only a JSON object with the key sentiment.
+variables: [ticket_text]
+changelog: >-
+  Says tone comes from the words, not the problem: v1 on mistral (9 Dec 2026) called 14 calm
+  problem reports negative.

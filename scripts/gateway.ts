@@ -3,6 +3,7 @@
  *
  *   npm run gateway                                  config/failoverlm.example.json
  *   npm run gateway -- --config path/to/config.json
+ *   npm run gateway -- --drafts                      also serve prompts not released yet
  *
  * Provider keys come from the environment; a .env file in the repo root is
  * loaded first if there is one. A bad config stops it before it listens.
@@ -10,6 +11,9 @@
  * With budgets on (`money` in the config, e.g. config/failoverlm.budgets.example.json),
  * it needs Valkey and Postgres (docker compose up -d) and won't start without
  * both; the ledger's tables are created on start if they're missing.
+ *
+ * Prompts are read from prompts/ (--prompts to change it). A released prompt
+ * whose file changed, or a pin to a version that isn't there, stops it.
  */
 import { existsSync } from "node:fs";
 import { once } from "node:events";
@@ -24,13 +28,19 @@ import { createValkeyBudgetStore } from "../src/money/budget-store.ts";
 import { createPostgresLedger } from "../src/money/ledger.ts";
 import { createMoney } from "../src/money/money.ts";
 import type { Money } from "../src/money/money.ts";
+import { PromptError, loadPrompts, pinProblems } from "../src/prompts/registry.ts";
+import { createPromptRunner } from "../src/prompts/runner.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const envFile = `${root}.env`;
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const { values } = parseArgs({
-  options: { config: { type: "string", default: `${root}config/failoverlm.example.json` } },
+  options: {
+    config: { type: "string", default: `${root}config/failoverlm.example.json` },
+    prompts: { type: "string", default: `${root}prompts/` },
+    drafts: { type: "boolean", default: false },
+  },
 });
 const configPath = values.config;
 
@@ -75,11 +85,33 @@ if (config.money !== undefined) {
   money = createMoney({ config: config.money, store, ledger, log });
 }
 
-const server = createGatewayServer({ config, log, chat: createChatHandler({ env: process.env, money }) });
+let registry;
+try {
+  registry = await loadPrompts(values.prompts);
+} catch (error) {
+  if (error instanceof PromptError) {
+    console.error(error.message);
+    process.exit(1);
+  }
+  throw error;
+}
+const pins = pinProblems(registry, config.prompts, values.drafts);
+if (pins.length > 0) {
+  console.error(`Config ${configPath} pins prompts that can't be served:\n${pins.map((problem) => `  - ${problem}`).join("\n")}`);
+  process.exit(1);
+}
+
+const chat = createChatHandler({ env: process.env, money });
+const server = createGatewayServer({
+  config,
+  log,
+  chat,
+  prompts: { registry, run: createPromptRunner({ chat }), drafts: values.drafts },
+});
 server.listen(config.server.port, config.server.host);
 await once(server, "listening");
 const { port } = server.address() as AddressInfo;
-log("listening", { url: `http://${config.server.host}:${port}`, routes: Object.keys(config.routes).join(", "), budgets: money !== undefined });
+log("listening", { url: `http://${config.server.host}:${port}`, routes: Object.keys(config.routes).join(", "), budgets: money !== undefined, prompts: registry.all().filter((prompt) => prompt.released || values.drafts).length });
 
 const stop = (signal: string): void => {
   log("stopping", { signal });

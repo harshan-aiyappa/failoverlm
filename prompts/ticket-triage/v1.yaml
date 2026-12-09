@@ -1,0 +1,36 @@
+id: ticket-triage
+version: 1
+owner: harshan
+task: extract
+params: { temperature: 0, max_tokens: 150 }
+output:
+  format: json
+  schema:
+    type: object
+    properties:
+      category: { type: string, enum: [billing, bug, account, feature_request] }
+      priority: { type: string, enum: [low, medium, high] }
+      wants_refund: { type: boolean }
+      summary: { type: string }
+    required: [category, priority, wants_refund, summary]
+    additionalProperties: false
+rules:
+  - kind: requires
+    when: { field: wants_refund, equals: true }
+    then: { field: category, oneOf: [billing] }
+    message: wants_refund is true, so category must be billing
+  - kind: maxWords
+    field: summary
+    max: 12
+    message: summary must be at most 12 words
+system: >-
+  You classify customer support tickets. Rules: category is one of billing, bug, account,
+  feature_request. priority: high = the customer cannot use the product at all, or was charged
+  incorrectly; medium = something is broken but the product is still usable; low = questions,
+  requests and suggestions. wants_refund is true only if the customer asks for money back.
+  summary: at most 12 words.
+user: |-
+  Ticket: """{{ticket_text}}"""
+  Reply with only a JSON object with keys category, priority, wants_refund, summary.
+variables: [ticket_text]
+changelog: First version, as measured in docs/learn/06 (11 of 12 right on mistral).

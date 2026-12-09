@@ -37,5 +37,10 @@
       "default": { "dailyMicros": 100000 },
       "demo": { "dailyMicros": 20000, "features": { "summarise": { "dailyMicros": 5000 } } }
     }
+  },
+  "prompts": {
+    "ticket-triage": { "version": 1 },
+    "ticket-summary": { "version": 1 },
+    "ticket-sentiment": { "version": 1, "canary": { "version": 2, "share": 0.1 } }
   }
 }

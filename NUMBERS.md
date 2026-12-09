@@ -38,7 +38,9 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 | Metric | Target | Measured | Date | How it's measured |
 |---|---|---|---|---|
 | Latency the gateway adds, p50 / p95 | ≤ 15 ms / ≤ 40 ms | First token +7.1 / +9.1 ms; whole answer +0.9 / +5.8 ms (noise floor at p95: 1.2 / 3.1 ms). S1 was +1.8 / +3.7 ms first token: since S3 the unfinished last word is held back, which costs one token gap (5 ms on the fake; about 45–50 ms on mistral locally). With budgets on (S4), each attempt adds one Valkey round trip before it's sent: 0.17 / 0.20 ms (`measure:money`, 1,000 reserves, loopback); the ledger write and settle come after the answer | 2026-12-09 | `npm run measure:overhead`: 200 pairs after 20 warm-up, each pair one request straight to the fake provider and one through the gateway (its own process), alternating order; worst of two runs. One request at a time, loopback, Apple M4, Node 24.14.1. `--self-check` gives the noise floor. Under load: S7 |
-| Task types served through one interface | ≥ 3 | — | — | Summarise, extract to JSON, classify |
+| Task types served through one interface | ≥ 3 | **3** (summarise, extract to JSON, classify): 240 runs, 0 upstream errors | 2026-12-09 | `npm run eval:prompts`: ticket-summary, ticket-triage (3 versions) and ticket-sentiment (2 versions) on 40 labelled tickets through `POST /v1/prompts/run`, local mistral, temperature 0. [Record](docs/measurements/2026-12-09-prompts-mistral.md) |
+| Outputs returned that break their prompt's schema or rules | 0 | **2 of 240** with the placeholder checks, before exercise 5 (a refund filed as `account`; a bare string where an object was due). After exercise 5: not measured yet | 2026-12-09 | Same run: every 200 judged again by the eval script, independently of the gateway's checks (the prompt's schema with ajv, the triage rules, summaries ≤ 40 words) |
+| Prompt changes compared ticket by ticket before a pin moves | every change | **3 of 3**: triage v1→v2 +1/−0 (p = 1.0), v2→v3 +3/−3 (p = 1.0), sentiment v1→v2 +8/−2 (p = 0.11). None is proof at 40 tickets | 2026-12-09 | Same run: tickets right with only one version, exact McNemar test; accuracy with 95% Wilson intervals. v3 and sentiment v2 were written against this set (in-sample) |
 | Recorded requests with full metadata | ≥ 100 | — | — | Rows with model, prompt version, tokens, latency, cost, trace ID |
 | Cost-versus-quality chart across routed models | 1 chart | — | — | Test set scored per model, with confidence intervals; cost from the ledger |
 
@@ -60,6 +62,10 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 - **2026-12-09 (S4):** added "budget stuck in holds after crashes", target 0, to carry exercise 4's
   before and after (Lesson 5 measured 21% of a cap leaked; the placeholder here leaks 32%).
+
+- **2026-12-09 (S5):** added "outputs returned that break their prompt's schema or rules" (target 0,
+  to carry exercise 5's before and after) and "prompt changes compared ticket by ticket" (ADR 0005,
+  decision 10).
 
 - **2026-12-09 (S3):** the first-token overhead now includes the hold-back of the unfinished word
   (ADR 0003), one token gap on every answer. On the fake that's 5 ms; on a real model it's its own
