@@ -20,6 +20,7 @@
     "measure:midstream": "node scripts/measure-midstream.ts",
     "measure:joins": "node scripts/measure-joins.ts",
     "measure:money": "node scripts/measure-money.ts",
+    "measure:telemetry": "node scripts/measure-telemetry.ts",
     "money:rebuild": "node scripts/money-rebuild.ts",
     "keys": "node scripts/keys.ts",
     "prompts:lock": "node scripts/prompts-lock.ts",
