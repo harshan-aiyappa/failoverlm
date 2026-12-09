@@ -28,6 +28,7 @@ import { parseArgs } from "node:util";
 import { createGatewayServer } from "../src/api/server.ts";
 import { createChatHandler } from "../src/chat-handler.ts";
 import { parseConfig } from "../src/config.ts";
+import { createHealth } from "../src/routing/health.ts";
 import { cleanJoin } from "../src/stream/join-cleaner.ts";
 import { startFakeProvider, tokenize } from "../src/testing/fake-provider.ts";
 import { estimateTokens } from "../src/usage.ts";
@@ -105,7 +106,13 @@ const config = parseConfig(
   },
   {},
 );
-const gateway = createGatewayServer({ config, log: () => undefined, chat: createChatHandler({ env: {} }) });
+// Breakers never trip here: the source dies on purpose every time, and a breaker that opened would
+// send requests straight to the continuing model, which measures the breaker, not the join.
+const gateway = createGatewayServer({
+  config,
+  log: () => undefined,
+  chat: createChatHandler({ env: {}, health: createHealth({ minCalls: Number.MAX_SAFE_INTEGER }) }),
+});
 gateway.listen(0, "127.0.0.1");
 await once(gateway, "listening");
 const url = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}/v1/chat/completions`;
@@ -129,6 +136,7 @@ for (const model of MODELS) {
       const tokens = tokenize(answer);
       for (const cut of CUTS) {
         const after = Math.max(2, Math.round(tokens.length * cut));
+        fake.reset(); // no scenario left over from an earlier case
         fake.script("source", { text: answer, failAfterTokens: after, failMode: "error-event", tokenDelayMs: 2 });
         const res = await fetch(url, {
           method: "POST",

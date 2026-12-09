@@ -91,7 +91,7 @@ a gateway any app can use.
 | S0 | Skeleton, CI, the fake provider | Done (PR #1, 8 Dec 2026) |
 | S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | Done (PR #2, 8 Dec 2026) |
 | S2 | Before the first token: routes, timers, error classes, circuit breaker | Built (PR #3–#5, 9 Dec 2026); closes at checkpoint 1 |
-| S3 | Mid-stream failover | In progress |
+| S3 | Mid-stream failover | Built except exercise 3 (the join cleaner); closes at checkpoint 1 |
 | S4 | Cost ledger and budgets | — |
 | S5 | Prompt registry and output checks | — |
 | S6 | Security: keys, redaction, adversarial tests | — |
@@ -112,11 +112,15 @@ npm run fake               # the fake provider on http://127.0.0.1:8787/v1, for 
 npm run gateway            # the gateway on http://127.0.0.1:8080, routes from config/failoverlm.example.json
 npm run measure:overhead   # the latency the gateway adds (--self-check: the harness's own noise floor)
 npm run measure:failover   # S2's numbers: failed requests when the primary dies before the first token, calls to an open circuit
+npm run measure:midstream  # S3's numbers: failed requests when the primary dies mid-stream, time to detect a stall
+npm run measure:joins      # S3's clean-join rate, with real models through Ollama (local, takes minutes)
 ```
 
 Copy `.env.example` to `.env` for provider keys. Any OpenAI client works against the gateway by
 changing its base URL to `http://127.0.0.1:8080/v1` and using a route name (`default`, `hosted-free`,
-`test`) as the model.
+`test`) as the model. If another model takes over an answer part way through, the stream carries one
+extra chunk with an empty delta and a `failover` field (who took over, from whom, how, and after how
+many characters); a single JSON reply lists `failovers`. Clients that don't know the field skip it.
 
 ## Repo map
 
@@ -135,6 +139,7 @@ changing its base URL to `http://127.0.0.1:8080/v1` and using a route name (`def
 |---|---|---|
 | [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime: TypeScript, a library plus a thin service | Accepted |
 | [0002](docs/decisions/0002-breaker-state-in-process.md) | Breaker state in each process; budgets in Redis | Proposed |
+| [0003](docs/decisions/0003-mid-stream-continuation.md) | Continuing a broken answer on another model | Proposed |
 
 ## Licence
 

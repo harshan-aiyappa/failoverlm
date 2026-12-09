@@ -6,11 +6,17 @@
     "fake": { "baseUrl": "http://127.0.0.1:8787/v1" }
   },
   "routes": {
-    "default": { "localOnly": true, "targets": [{ "provider": "ollama", "model": "mistral" }] },
+    "default": {
+      "localOnly": true,
+      "targets": [
+        { "provider": "ollama", "model": "mistral", "continuation": "prefill" },
+        { "provider": "ollama", "model": "llama3", "continuation": "prefill" }
+      ]
+    },
     "hosted-free": {
       "targets": [
         { "provider": "openrouter", "model": "google/gemma-4-26b-a4b-it:free" },
-        { "provider": "ollama", "model": "mistral" }
+        { "provider": "ollama", "model": "mistral", "continuation": "prefill" }
       ]
     },
     "test": { "targets": [{ "provider": "fake", "model": "fake" }, { "provider": "fake", "model": "fake-backup" }] }
