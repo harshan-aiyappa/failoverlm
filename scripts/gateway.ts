@@ -19,8 +19,13 @@
  * every request needs a key (npm run keys -- create --tenant <name>); keys
  * live in Postgres, which must be reachable to start. Without `auth`, the
  * tenant header says who pays and the start-up line says keys are off.
+ *
+ * With OTEL_EXPORTER_OTLP_ENDPOINT set, traces and metrics go there over
+ * OTLP/HTTP (S7): `docker compose --profile observability up -d` runs a local
+ * collector with Grafana on http://127.0.0.1:3300. Unset, they're off.
  */
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -38,6 +43,7 @@ import { createPromptRunner } from "../src/prompts/runner.ts";
 import { createKeyAuth, createPostgresKeyStore } from "../src/security/keys.ts";
 import type { KeyAuth } from "../src/security/keys.ts";
 import { createRateLimiter } from "../src/security/rate-limit.ts";
+import { startTelemetry } from "../src/telemetry-sdk.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const envFile = `${root}.env`;
@@ -64,6 +70,9 @@ try {
 }
 
 const log = jsonLogger();
+// Before anything records: instruments and tracers bind to the providers registered here.
+const { version } = JSON.parse(await readFile(`${root}package.json`, "utf8")) as { version: string };
+const telemetry = startTelemetry({ env: process.env, log, version });
 
 let money: Money | undefined;
 let closeStores = async (): Promise<void> => {};
@@ -139,11 +148,11 @@ const server = createGatewayServer({
 server.listen(config.server.port, config.server.host);
 await once(server, "listening");
 const { port } = server.address() as AddressInfo;
-log("listening", { url: `http://${config.server.host}:${port}`, routes: Object.keys(config.routes).join(", "), budgets: money !== undefined, keys: keys !== undefined, prompts: registry.all().filter((prompt) => prompt.released || values.drafts).length });
+log("listening", { url: `http://${config.server.host}:${port}`, routes: Object.keys(config.routes).join(", "), budgets: money !== undefined, keys: keys !== undefined, telemetry: telemetry !== undefined, prompts: registry.all().filter((prompt) => prompt.released || values.drafts).length });
 
 const stop = (signal: string): void => {
   log("stopping", { signal });
-  server.close(() => void closeStores());
+  server.close(() => void Promise.allSettled([closeStores(), telemetry?.shutdown()]));
   // Streams still open after 5 s are cut; their clients see the stream end without [DONE].
   setTimeout(() => server.closeAllConnections(), 5_000).unref();
 };

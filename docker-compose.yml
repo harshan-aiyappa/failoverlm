@@ -1,5 +1,6 @@
 # Local services for FailoverLM's money slice (S4): the cost ledger (Postgres)
-# and the budget counters (Valkey, the open-source Redis fork).
+# and the budget counters (Valkey, the open-source Redis fork); and, behind a
+# profile, the observability stack (S7).
 #
 #   docker compose up -d      start both (ports on 127.0.0.1 only, never the LAN)
 #   docker compose down -v    stop and delete their data
@@ -34,6 +35,31 @@ services:
       test: ["CMD", "pg_isready", "-U", "failoverlm"]
       interval: 2s
       retries: 15
+
+  # Traces and metrics (S7): an OpenTelemetry collector, Prometheus, Tempo,
+  # Loki and Grafana in one container. Only with the profile:
+  #
+  #   docker compose --profile observability up -d
+  #   OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway
+  #   Grafana: http://127.0.0.1:3300 → Dashboards → FailoverLM
+  #
+  # Grafana lets anyone in as admin (the image's default): fine on loopback,
+  # never on a shared network. Data is gone when the container is.
+  observability:
+    image: grafana/otel-lgtm:0.42.0
+    profiles: ["observability"]
+    environment:
+      # Without it, increase() can't see a counter's first value: a failure that
+      # is a new series late in a run counts as 0 (measured, ADR 0007).
+      PROMETHEUS_EXTRA_ARGS: "--enable-feature=created-timestamp-zero-ingestion"
+    ports:
+      - "127.0.0.1:3300:3000" # Grafana
+      - "127.0.0.1:4318:4318" # OTLP/HTTP in
+      - "127.0.0.1:9095:9090" # Prometheus API, for scripts/measure-telemetry.ts
+      - "127.0.0.1:3201:3200" # Tempo API, for the same
+    volumes:
+      - ./observability/grafana-dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/failoverlm.yaml:ro
+      - ./observability/dashboards:/otel-lgtm/failoverlm-dashboards:ro
 
 volumes:
   ledger:
