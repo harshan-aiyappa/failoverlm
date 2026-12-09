@@ -48,7 +48,14 @@ async function problemsOf(dir: string): Promise<string[]> {
 describe("the prompt registry", () => {
   it("loads the repo's prompts: three task types, every version released and unchanged", async () => {
     const registry = await loadPrompts(REPO_PROMPTS);
-    assert.deepEqual(registry.all().map(promptKey), ["ticket-sentiment@1", "ticket-summary@1", "ticket-triage@1", "ticket-triage@2"]);
+    assert.deepEqual(registry.all().map(promptKey), [
+      "ticket-sentiment@1",
+      "ticket-sentiment@2",
+      "ticket-summary@1",
+      "ticket-triage@1",
+      "ticket-triage@2",
+      "ticket-triage@3",
+    ]);
     assert.deepEqual([...new Set(registry.all().map((prompt) => prompt.task))].sort(), ["classify", "extract", "summarise"]);
     assert.ok(registry.all().every((prompt) => prompt.released), "every prompt in the repo is in prompts.lock.json with its current hash");
   });

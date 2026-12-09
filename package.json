@@ -21,7 +21,8 @@
     "measure:joins": "node scripts/measure-joins.ts",
     "measure:money": "node scripts/measure-money.ts",
     "money:rebuild": "node scripts/money-rebuild.ts",
-    "prompts:lock": "node scripts/prompts-lock.ts"
+    "prompts:lock": "node scripts/prompts-lock.ts",
+    "eval:prompts": "node scripts/eval-prompts.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
