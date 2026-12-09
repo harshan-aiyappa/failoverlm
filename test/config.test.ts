@@ -34,6 +34,14 @@ describe("config", () => {
     assert.deepEqual(parseConfig(base(), {}).server, { host: "127.0.0.1", port: 8080 });
   });
 
+  it("accepts the budgets example config, given the store URLs", async () => {
+    const BUDGETS = new URL("../config/failoverlm.budgets.example.json", import.meta.url);
+    const env = { ...ENV, FAILOVERLM_VALKEY_URL: "redis://127.0.0.1:6390", FAILOVERLM_DATABASE_URL: "postgres://failoverlm@127.0.0.1:5442/failoverlm" };
+    const config = await loadConfig(fileURLToPath(BUDGETS), env);
+    assert.deepEqual(Object.keys(config.money?.tenants ?? {}), ["default", "demo"]);
+    await assert.rejects(loadConfig(fileURLToPath(BUDGETS), ENV), /FAILOVERLM_VALKEY_URL is not set/);
+  });
+
   it("fails at startup when a route needs a key that isn't set", () => {
     const config = base();
     config.routes["hosted"] = { targets: [{ provider: "openrouter", model: "some/model:free" }] };
@@ -135,6 +143,7 @@ describe("config", () => {
     assert.deepEqual(resolveRoute(parsed, "default"), {
       name: "default",
       deadlineMs: 60_000,
+      maxOutputTokens: 1_024,
       targets: [
         {
           providerName: "ollama",
@@ -147,6 +156,7 @@ describe("config", () => {
     assert.deepEqual(resolveRoute(parsed, "chain"), {
       name: "chain",
       deadlineMs: 20_000,
+      maxOutputTokens: 1_024,
       targets: [
         {
           providerName: "openrouter",
@@ -165,5 +175,36 @@ describe("config", () => {
     for (const name of ["nope", "toString", "__proto__", "constructor"]) {
       assert.equal(resolveRoute(parsed, name), undefined, name);
     }
+  });
+
+  it("with budgets on, needs a price for every target and both store URLs", () => {
+    const config: Record<string, unknown> = {
+      ...base(),
+      money: { shadowPrice: { id: "ref-2026-12", inputMicrosPerMTok: 150_000, outputMicrosPerMTok: 600_000 }, tenants: {} },
+    };
+    assert.deepEqual(problemsOf(config), [
+      'routes.default: ollama/mistral has no price; with budgets on, every target needs prices["ollama/mistral"]',
+      "money: FAILOVERLM_VALKEY_URL is not set (docker compose up -d, then see .env.example)",
+      "money: FAILOVERLM_DATABASE_URL is not set (docker compose up -d, then see .env.example)",
+    ]);
+    config.prices = { "ollama/mistral": { id: "local", inputMicrosPerMTok: 0, outputMicrosPerMTok: 0 } };
+    const env = { ...ENV, FAILOVERLM_VALKEY_URL: "redis://127.0.0.1:6390", FAILOVERLM_DATABASE_URL: "postgres://x@127.0.0.1/x" };
+    const parsed = parseConfig(config, env);
+    assert.equal(parsed.money?.budgetBasis, "shadow");
+    assert.equal(parsed.money?.inputMargin, 0.1);
+    assert.deepEqual(resolveRoute(parsed, "default")?.targets[0]?.price, { id: "local", inputMicrosPerMTok: 0, outputMicrosPerMTok: 0 });
+  });
+
+  it("refuses fractional micro-dollars and bad tenant names", () => {
+    const config: Record<string, unknown> = {
+      ...base(),
+      money: {
+        shadowPrice: { id: "ref", inputMicrosPerMTok: 1.5, outputMicrosPerMTok: 600_000 },
+        tenants: { "Big Co": { dailyMicros: 100 } },
+      },
+    };
+    const problems = problemsOf(config);
+    assert.ok(problems.some((p) => p.startsWith("money.shadowPrice.inputMicrosPerMTok:")), problems.join("\n"));
+    assert.ok(problems.some((p) => p.startsWith("money.tenants")), problems.join("\n"));
   });
 });

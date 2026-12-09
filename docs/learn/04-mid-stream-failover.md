@@ -141,3 +141,9 @@ A join cleaner (~40 lines, in `experiments/`): given the text the caller has see
 tokens, return the text to emit, or `broken` when it can't be fixed. Tests come straight from the
 measured joins above: the missing space, the stray list marker after an unfinished sentence, the
 "2." that isn't a sentence end, and a clean prefill join that must pass through unchanged.
+
+**Where it lives now (9 Dec 2026):** `src/stream/join-cleaner.ts`, a pass-through stub whose header
+lists the checks; the gateway already calls it at every join. The spec is
+`test/join-cleaner.test.ts` (21 cases, marked `todo` until they pass: then set `EXERCISE` to `{}`).
+The before is in NUMBERS.md (51/54 prefill, 15/54 instruction without the cleaner); `npm run
+measure:joins` gives the after.

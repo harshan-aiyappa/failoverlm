@@ -13,30 +13,41 @@
              │
              ├──► Prompt registry (versioned prompt files)
              ├──► Output checks (empty / cut off / schema; one repair attempt)
-             ├──► Cost record (Postgres): one row per request and per attempt
-             ├──► Budgets (Redis); breaker state stays in each process (ADR 0002)
+             ├──► Cost ledger (Postgres): one row per attempt that got an answer
+             ├──► Budgets (Valkey): holds and counters; breaker state stays in each process (ADR 0002)
              └──► Tracing (OpenTelemetry): one trace ID through every hop
 ```
 
 | Component | Responsibility | Decided in |
 |---|---|---|
 | API | One request and stream format for every caller | — |
-| Request guard | Who is calling, is there budget left, personal-data hook | — |
+| Request guard | Who is calling, is there budget left, personal-data hook | S4: who pays, from headers until S6's keys (`src/api/server.ts`); budget per attempt in the chain (below) |
 | Router | Pick the model chain for a task type from config | S2: routes are ordered chains in config; `localOnly` checked at startup |
 | Fallback chain | Try in order; timeouts; skip providers with an open circuit | S2 (`src/chat-handler.ts`, `src/routing/`); ADR 0002 |
 | Mid-stream resume | Continue a broken stream on the next provider | S3 (`src/chat-handler.ts`, `src/routing/continuation.ts`, `src/stream/hold-back.ts`, `src/stream/join-cleaner.ts`); ADR 0003 |
 | Provider adapters | Translate requests, streams, errors and usage per provider | — |
 | Prompt registry | Prompts as versioned files, referenced by ID and version | — |
 | Output checks | Treat empty, cut-off or invalid output as a failure | — |
-| Cost record | Price every attempt; attribute to customer, feature, prompt version | — |
-| Budgets | Reserve before calling, settle after; cap stops spend | — |
+| Cost ledger | Price every attempt; attribute to tenant, feature (prompt version in S5) | S4 (`src/money/ledger.ts`, `src/money/prices.ts`); ADR 0004 |
+| Budgets | Reserve before every attempt, settle after; a cap stops spend | S4 (`src/money/money.ts`, `src/money/budget-store.ts`, `src/money/lua/`); ADR 0004 |
 | Tracing | Request ID and spans across gateway and provider calls | — |
 
 ## Request lifecycle
 
-**Happy path:** caller → guard (budget reserved) → router picks the chain → first provider streams
-→ output checks pass → cost settled against the reservation → response carries model, prompt
-version, tokens, latency, cost, retry count and trace ID.
+**Happy path:** caller → who pays (tenant, feature) → router picks the chain → the attempt's worst
+case is reserved (estimated input + 10%, and all of its `max_tokens`, never more than the route's
+`maxOutputTokens`) → first provider streams → output checks pass (S5) → the caller has its answer →
+the attempt's ledger row is written, then its hold settled at the real cost → response carries
+model, tokens and usage (cost, prompt version and trace ID in later slices).
+
+**Money on every path (S4):** each attempt reserves before it's sent. A target the budget can't
+cover is skipped like an open circuit; if nobody is left, the caller gets 402 `budget_exhausted`
+with the reset time. An attempt that fails before its first text releases its hold and writes no
+row. After a mid-stream break, the broken attempt is recorded and settled *before* the next target
+reserves, so its hold can't block its own continuation; if no continuation fits the budget, the
+answer ends where it broke, with `budget_exhausted`. Valkey unreachable: a small allowance per
+instance, then 503 `budget_store_unavailable`. Postgres unreachable: the row goes to the log and the
+counters still settle. See ADR 0004 and `docs/learn/05-budgets-and-the-ledger.md`.
 
 **Failure before the first token:** timeout, 5xx, a dead connection or an empty answer → the
 target's circuit breaker counts it → next target in the chain → the caller sees one answer, the

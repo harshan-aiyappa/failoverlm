@@ -39,7 +39,8 @@ export interface SseEncoder {
   finish(reason: string): string;
   usage(usage: Usage): string;
   /** An error after the stream started, in the shape OpenRouter uses. */
-  error(message: string): string;
+  /** The last chunk of a stream that can't finish: `code` says why (default upstream_error). */
+  error(message: string, code?: string): string;
   done(): string;
 }
 
@@ -82,9 +83,9 @@ export function createSseEncoder(meta: EncoderMeta): SseEncoder {
         },
       });
     },
-    error(message) {
+    error(message, code = "upstream_error") {
       return chunk([{ index: 0, delta: { content: "" }, finish_reason: "error" }], {
-        error: { code: "upstream_error", message },
+        error: { code, message },
       });
     },
     done() {

@@ -12,6 +12,24 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The money tests need both stores (versions as in docker-compose.yml). A missing store fails the run instead of skipping.
+    services:
+      valkey:
+        image: valkey/valkey:9.0.3
+        ports: ["6390:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
+      postgres:
+        image: postgres:16.13-alpine
+        env:
+          POSTGRES_DB: failoverlm
+          POSTGRES_USER: failoverlm
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5442:5432"]
+        options: >-
+          --health-cmd "pg_isready -U failoverlm" --health-interval 2s --health-timeout 2s --health-retries 15
+    env:
+      FAILOVERLM_REQUIRE_STORES: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

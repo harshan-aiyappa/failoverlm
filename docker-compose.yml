@@ -1,0 +1,39 @@
+# Local services for FailoverLM's money slice (S4): the cost ledger (Postgres)
+# and the budget counters (Valkey, the open-source Redis fork).
+#
+#   docker compose up -d      start both (ports on 127.0.0.1 only, never the LAN)
+#   docker compose down -v    stop and delete their data
+#
+# Non-default ports, so they can't collide with another Postgres or Redis on
+# this machine. No passwords: both listen on loopback only, for development.
+# Never point this file at real customer data.
+name: failoverlm
+
+services:
+  valkey:
+    image: valkey/valkey:9.0.3
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6390:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      retries: 15
+
+  postgres:
+    image: postgres:16.13-alpine
+    environment:
+      POSTGRES_DB: failoverlm
+      POSTGRES_USER: failoverlm
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5442:5432"
+    volumes:
+      - ledger:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "failoverlm"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  ledger:

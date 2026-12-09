@@ -171,3 +171,10 @@ Crash-safe holds, in Lua for Redis (`brew` Redis is installed): extend the reser
 IDs and expiry, and write an idempotent settle. Tests: with 10% of requests crashing, nothing is
 stuck in holds once the expiry has passed; settling the same hold twice counts once; a settle after
 expiry still adds the spend exactly once.
+
+**Where it lives now (9 Dec 2026):** `src/money/lua/reserve.lua` and `settle.lua`, in Valkey (ADR
+0004; `docker compose up -d`). Both are the basic placeholder from this lesson, with the contract
+(keys, arguments, return values) in their headers; the gateway already calls them. The spec is
+`test/budget-holds.test.ts`: 5 cases marked `todo` until they pass (then set `EXERCISE` to `{}`), 5
+that already pass and must keep passing. The before: `npm run measure:money` part 5 leaves 32% of
+the cap stuck in holds; the after should be 0.

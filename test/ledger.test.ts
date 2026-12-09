@@ -1,0 +1,87 @@
+/**
+ * The ledger against a real Postgres (docker compose up -d), in a schema of
+ * its own that is dropped afterwards.
+ */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, describe, it } from "node:test";
+import pg from "pg";
+import { createPostgresLedger } from "../src/money/ledger.ts";
+import type { AttemptRow, Ledger } from "../src/money/ledger.ts";
+import { TEST_DATABASE_URL, skipUnlessReachable } from "./helpers/stores.ts";
+
+const skip = await skipUnlessReachable(TEST_DATABASE_URL, "Postgres");
+const SCHEMA = `test_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+
+const row = (extra: Partial<AttemptRow> = {}): AttemptRow => ({
+  attemptId: randomUUID(),
+  requestId: "req-1",
+  attemptNo: 1,
+  tenant: "acme",
+  feature: "chat",
+  route: "r",
+  provider: "fake",
+  model: "m",
+  inputTokens: 100,
+  outputTokens: 50,
+  usageSource: "exact",
+  priceId: "p1",
+  costMicros: 30,
+  shadowPriceId: "ref",
+  shadowMicros: 45,
+  budgetBasis: "shadow",
+  budgetDay: "2026-12-09",
+  holdMicros: 700,
+  outcome: "ok",
+  detail: "stop",
+  startedAt: new Date("2026-12-09T10:00:00Z"),
+  endedAt: new Date("2026-12-09T10:00:02Z"),
+  ...extra,
+});
+
+describe("the ledger in Postgres", { skip }, () => {
+  let ledger: Ledger;
+  let admin: pg.Client;
+  before(async () => {
+    ledger = createPostgresLedger({ url: TEST_DATABASE_URL, schema: SCHEMA });
+    await ledger.migrate();
+    await ledger.migrate(); // safe to run on every start
+    admin = new pg.Client({ connectionString: TEST_DATABASE_URL });
+    await admin.connect();
+  });
+  after(async () => {
+    await ledger.close();
+    await admin.query(`drop schema if exists ${SCHEMA} cascade`);
+    await admin.end();
+  });
+
+  it("writes an attempt once: a retried write of the same attempt changes nothing", async () => {
+    const attempt = row();
+    assert.equal(await ledger.record(attempt), true);
+    assert.equal(await ledger.record({ ...attempt, costMicros: 999 }), false);
+    const { rows } = await admin.query(`select cost_micros, budget_day::text as day from ${SCHEMA}.attempts where attempt_id = $1`, [attempt.attemptId]);
+    assert.deepEqual(rows, [{ cost_micros: "30", day: "2026-12-09" }]);
+  });
+
+  it("refuses a row that would make money wrong: negative tokens or cost, unknown outcome", async () => {
+    await assert.rejects(ledger.record(row({ outputTokens: -1 })));
+    await assert.rejects(ledger.record(row({ costMicros: -5 })));
+    await assert.rejects(ledger.record(row({ outcome: "fine" as AttemptRow["outcome"] })));
+  });
+
+  it("sums a day's spend per tenant and per feature, on either basis; adjustments count on real cost only", async () => {
+    const day = "2026-12-01";
+    const a = row({ budgetDay: day, feature: "chat", costMicros: 10, shadowMicros: 100 });
+    await ledger.record(a);
+    await ledger.record(row({ budgetDay: day, feature: "chat", costMicros: 20, shadowMicros: 200 }));
+    await ledger.record(row({ budgetDay: day, feature: "search", costMicros: 30, shadowMicros: 300 }));
+    await ledger.record(row({ budgetDay: day, tenant: "other", costMicros: 1, shadowMicros: 2 }));
+    await ledger.record(row({ budgetDay: "2026-12-02", costMicros: 1_000, shadowMicros: 1_000 }));
+    await admin.query(`insert into ${SCHEMA}.adjustments (attempt_id, delta_micros, reason) values ($1, -4, 'provider usage was lower')`, [a.attemptId]);
+
+    const sorted = (list: { tenant: string; feature?: string; micros: number }[]) =>
+      list.map((entry) => `${entry.tenant}/${entry.feature ?? "*"}=${entry.micros}`).sort();
+    assert.deepEqual(sorted(await ledger.spendByScope(day, "shadow")), ["acme/*=600", "acme/chat=300", "acme/search=300", "other/*=2", "other/chat=2"]);
+    assert.deepEqual(sorted(await ledger.spendByScope(day, "cost")), ["acme/*=56", "acme/chat=26", "acme/search=30", "other/*=1", "other/chat=1"]);
+  });
+});
