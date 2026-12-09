@@ -8,7 +8,8 @@
  *
  * Policy is checked here, at startup, not during a request: a `localOnly`
  * route whose chain includes a provider off this machine is refused, so no
- * fallback can ever carry its data to the cloud.
+ * fallback can ever carry its data to the cloud; with budgets on, a target
+ * without a price is refused, so no call can spend money nobody can count.
  */
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
@@ -46,10 +47,51 @@ const TargetSchema = z.strictObject({
 const RouteSchema = z.strictObject({
   /** Tried in this order until one answers. */
   targets: z.array(TargetSchema).min(1).max(5),
+  /**
+   * The most output any answer on this route may use. The gateway sends the smaller of this and the
+   * client's max_tokens, so a budget hold (which reserves this much) is a real bound.
+   */
+  maxOutputTokens: z.number().int().min(1).max(1_000_000).default(1_024),
   /** The caller's whole wait, every attempt and the answer included. Each attempt gets what's left. */
   deadlineMs: z.number().int().min(1_000).max(600_000).default(60_000),
   /** The request may hold personal data: every target must run on this machine. */
   localOnly: z.boolean().default(false),
+});
+
+/** A price, in integer micro-dollars per million tokens ($0.15 per million = 150_000). */
+const PriceSchema = z.strictObject({
+  /** Change it whenever the price changes: every ledger row records the price it used. */
+  id: z.string().regex(/^[A-Za-z0-9._:/-]{1,100}$/, "price ids: letters, digits and . _ : / -"),
+  inputMicrosPerMTok: z.number().int().min(0).max(1_000_000_000),
+  outputMicrosPerMTok: z.number().int().min(0).max(1_000_000_000),
+});
+
+const NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+const BudgetSchema = z.strictObject({ dailyMicros: z.number().int().min(0).max(1_000_000_000_000) });
+
+const MoneySchema = z.strictObject({
+  /**
+   * What the same tokens would cost on a paid reference model. Recorded on every attempt, so budgets
+   * and cost charts work at ₹0, where every real cost is zero. A stand-in, set in config.
+   */
+  shadowPrice: PriceSchema,
+  /** Which price budgets count: the real one ("cost") or the shadow one. */
+  budgetBasis: z.enum(["cost", "shadow"]).default("shadow"),
+  /** Who may spend, per UTC day. A request names its tenant and feature (headers until S6's keys). */
+  tenants: z.record(
+    z.string().regex(NAME, "tenant names: lower-case letters, digits, _ and -"),
+    z.strictObject({
+      dailyMicros: BudgetSchema.shape.dailyMicros,
+      /** Optional caps for single features, inside the tenant's own. */
+      features: z.record(z.string().regex(NAME, "feature names: lower-case letters, digits, _ and -"), BudgetSchema).default({}),
+    }),
+  ),
+  /** Margin on the input estimate in a hold (tokenizers differ). */
+  inputMargin: z.number().min(0).max(1).default(0.1),
+  /** Holds expire this long after the route's deadline, if never settled (a crashed request). */
+  holdGraceMs: z.number().int().min(1_000).max(3_600_000).default(30_000),
+  /** What one instance may spend while the budget store is unreachable, before refusing requests. */
+  offlineAllowanceMicros: z.number().int().min(0).max(1_000_000_000).default(1_000),
 });
 
 const ConfigSchema = z.strictObject({
@@ -61,10 +103,20 @@ const ConfigSchema = z.strictObject({
     .default({ host: "127.0.0.1", port: 8080 }),
   providers: z.record(z.string().regex(/^[a-z0-9-]+$/, "provider names: lower-case letters, digits, dashes"), ProviderSchema),
   routes: z.record(z.string().regex(/^[A-Za-z0-9._:/-]+$/, "route names: letters, digits and . _ : / -"), RouteSchema),
+  /** Price per "provider/model". Required for every target once `money` is set. */
+  prices: z.record(z.string().min(3), PriceSchema).default({}),
+  /** Budgets and the cost ledger (S4). Without it, nothing is counted or capped. */
+  money: MoneySchema.optional(),
 });
+
+/** Where the money slice's stores are, read from the environment (never from the file). */
+export const VALKEY_URL_ENV = "FAILOVERLM_VALKEY_URL";
+export const DATABASE_URL_ENV = "FAILOVERLM_DATABASE_URL";
 
 export type GatewayConfig = z.infer<typeof ConfigSchema>;
 export type ProviderConfig = z.infer<typeof ProviderSchema>;
+export type Price = z.infer<typeof PriceSchema>;
+export type MoneyConfig = z.infer<typeof MoneySchema>;
 export type Env = Readonly<Record<string, string | undefined>>;
 
 /** One link of a chain, with its provider looked up: everything needed to make the call. */
@@ -73,12 +125,15 @@ export interface ResolvedTarget {
   provider: ProviderConfig;
   model: string;
   continuation: ContinuationMethod;
+  /** Its price per "provider/model", if the config has one (always, once budgets are on). */
+  price?: Price;
 }
 
 /** A route as the chat handler sees it. */
 export interface ResolvedRoute {
   name: string;
   deadlineMs: number;
+  maxOutputTokens: number;
   targets: ResolvedTarget[];
 }
 
@@ -127,6 +182,14 @@ export function parseConfig(value: unknown, env: Env): GatewayConfig {
       if (keyEnv !== undefined && !env[keyEnv]) {
         problems.push(`routes.${routeName}: provider "${target.provider}" needs ${keyEnv}, which is not set`);
       }
+      if (config.money !== undefined && !Object.hasOwn(config.prices, label)) {
+        problems.push(`routes.${routeName}: ${label} has no price; with budgets on, every target needs prices["${label}"]`);
+      }
+    }
+  }
+  if (config.money !== undefined) {
+    for (const name of [VALKEY_URL_ENV, DATABASE_URL_ENV]) {
+      if (!env[name]) problems.push(`money: ${name} is not set (docker compose up -d, then see .env.example)`);
     }
   }
   if (problems.length > 0) throw new ConfigError(problems);
@@ -158,9 +221,11 @@ export function resolveRoute(config: GatewayConfig, name: string): ResolvedRoute
   for (const target of route.targets) {
     const provider = Object.hasOwn(config.providers, target.provider) ? config.providers[target.provider] : undefined;
     if (provider === undefined) return undefined;
-    targets.push({ providerName: target.provider, provider, model: target.model, continuation: target.continuation });
+    const label = `${target.provider}/${target.model}`;
+    const price = Object.hasOwn(config.prices, label) ? config.prices[label] : undefined;
+    targets.push({ providerName: target.provider, provider, model: target.model, continuation: target.continuation, ...(price ? { price } : {}) });
   }
-  return { name, deadlineMs: route.deadlineMs, targets };
+  return { name, deadlineMs: route.deadlineMs, maxOutputTokens: route.maxOutputTokens, targets };
 }
 
 export function routeNames(config: GatewayConfig): string[] {

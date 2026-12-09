@@ -1,0 +1,41 @@
+{
+  "server": { "host": "127.0.0.1", "port": 8080 },
+  "providers": {
+    "ollama": { "baseUrl": "http://localhost:11434/v1", "firstTokenTimeoutMs": 30000 },
+    "openrouter": { "baseUrl": "https://openrouter.ai/api/v1", "apiKeyEnv": "OPENROUTER_API_KEY" },
+    "fake": { "baseUrl": "http://127.0.0.1:8787/v1" }
+  },
+  "routes": {
+    "default": {
+      "localOnly": true,
+      "maxOutputTokens": 1024,
+      "targets": [
+        { "provider": "ollama", "model": "mistral", "continuation": "prefill" },
+        { "provider": "ollama", "model": "llama3", "continuation": "prefill" }
+      ]
+    },
+    "hosted-free": {
+      "maxOutputTokens": 1024,
+      "targets": [
+        { "provider": "openrouter", "model": "google/gemma-4-26b-a4b-it:free" },
+        { "provider": "ollama", "model": "mistral", "continuation": "prefill" }
+      ]
+    },
+    "test": { "maxOutputTokens": 256, "targets": [{ "provider": "fake", "model": "fake" }, { "provider": "fake", "model": "fake-backup" }] }
+  },
+  "prices": {
+    "ollama/mistral": { "id": "local-free", "inputMicrosPerMTok": 0, "outputMicrosPerMTok": 0 },
+    "ollama/llama3": { "id": "local-free", "inputMicrosPerMTok": 0, "outputMicrosPerMTok": 0 },
+    "openrouter/google/gemma-4-26b-a4b-it:free": { "id": "openrouter-free", "inputMicrosPerMTok": 0, "outputMicrosPerMTok": 0 },
+    "fake/fake": { "id": "fake-free", "inputMicrosPerMTok": 0, "outputMicrosPerMTok": 0 },
+    "fake/fake-backup": { "id": "fake-free", "inputMicrosPerMTok": 0, "outputMicrosPerMTok": 0 }
+  },
+  "money": {
+    "shadowPrice": { "id": "shadow-0.15-0.60", "inputMicrosPerMTok": 150000, "outputMicrosPerMTok": 600000 },
+    "budgetBasis": "shadow",
+    "tenants": {
+      "default": { "dailyMicros": 100000 },
+      "demo": { "dailyMicros": 20000, "features": { "summarise": { "dailyMicros": 5000 } } }
+    }
+  }
+}
