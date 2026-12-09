@@ -34,6 +34,10 @@ export interface AttemptRow {
   /** The registered prompt this attempt ran (S5), if it was a prompt run. */
   promptId?: string;
   promptVersion?: number;
+  /** The tenant key the request came with (S6), when keys are on. */
+  keyId?: string;
+  /** Signs that the user's text tried to instruct the model (S6): for review, never a gate. */
+  suspicious?: readonly string[];
   inputTokens: number;
   outputTokens: number;
   usageSource: UsageSource;
@@ -101,6 +105,8 @@ create table if not exists attempts (
   trace_id         text
 );
 create index if not exists attempts_request on attempts (request_id);
+alter table attempts add column if not exists key_id uuid;
+alter table attempts add column if not exists suspicious text[] not null default '{}';
 create index if not exists attempts_budget on attempts (budget_day, tenant_id, feature);
 
 create table if not exists adjustments (
@@ -116,8 +122,9 @@ const INSERT = `
 insert into attempts (
   attempt_id, request_id, attempt_no, tenant_id, feature, route, provider, model,
   input_tokens, output_tokens, usage_source, price_id, cost_micros, shadow_price_id, shadow_micros,
-  budget_basis, budget_day, hold_micros, outcome, detail, started_at, ended_at, prompt_id, prompt_version
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+  budget_basis, budget_day, hold_micros, outcome, detail, started_at, ended_at, prompt_id, prompt_version,
+  key_id, suspicious
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
 on conflict (attempt_id) do nothing
 `;
 
@@ -175,6 +182,8 @@ export function createPostgresLedger({ url, schema = "public", statementTimeoutM
         row.endedAt,
         row.promptId ?? null,
         row.promptVersion ?? null,
+        row.keyId ?? null,
+        row.suspicious ?? [],
       ]);
       return result.rowCount === 1;
     },

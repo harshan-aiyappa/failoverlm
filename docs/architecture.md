@@ -21,7 +21,7 @@
 | Component | Responsibility | Decided in |
 |---|---|---|
 | API | One request and stream format for every caller | — |
-| Request guard | Who is calling, is there budget left, personal-data hook | S4: who pays, from headers until S6's keys (`src/api/server.ts`); budget per attempt in the chain (below) |
+| Request guard | Who is calling, is there budget left, personal-data hook | S4: budget per attempt in the chain (below). S6: tenant keys, route scope and rate (`src/security/keys.ts`, `src/security/rate-limit.ts`, `src/api/server.ts`); redaction and restoring (`src/security/redact.ts`, in `src/chat-handler.ts`); suspicious-input flags (`src/security/suspicious.ts`); egress rules (`src/security/egress.ts`); ADR 0006 |
 | Router | Pick the model chain for a task type from config | S2: routes are ordered chains in config; `localOnly` checked at startup |
 | Fallback chain | Try in order; timeouts; skip providers with an open circuit | S2 (`src/chat-handler.ts`, `src/routing/`); ADR 0002 |
 | Mid-stream resume | Continue a broken stream on the next provider | S3 (`src/chat-handler.ts`, `src/routing/continuation.ts`, `src/stream/hold-back.ts`, `src/stream/join-cleaner.ts`); ADR 0003 |
@@ -46,6 +46,14 @@ then the user template) → it runs down the route's chain exactly like a chat r
 → the output checks (finished, empty, cheap fix, schema, rules) → on failure, one repair with the
 exact errors → the checked value, or an honest 502. Ledger rows carry the prompt's id and version.
 See ADR 0005 and `docs/learn/06-prompts-and-output-checks.md`.
+
+**Security on every path (S6):** the tenant key is checked before the body is read (401 without a
+valid one, 503 if the key store is down) → the key's routes and rate (403, 429) → the tenant is the
+key's → personal data in the messages is replaced with placeholders, and user text (a prompt run's
+variables) is checked for signs of injection, which are only recorded → every attempt and every
+continuation sends the placeholder form; upstream calls never follow redirects → placeholders are
+put back only on the way to the client. Logs carry ids, counts and the key's prefix, never content.
+See ADR 0006 and `docs/learn/07-security.md`.
 
 **Money on every path (S4):** each attempt reserves before it's sent. A target the budget can't
 cover is skipped like an open circuit; if nobody is left, the caller gets 402 `budget_exhausted`

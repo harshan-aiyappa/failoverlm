@@ -5,6 +5,10 @@
  * PromptRunHandler's, so this layer can be tested without a provider, and the
  * pipelines without HTTP.
  *
+ * With tenant keys on (S6), a request's key is checked before its body is
+ * read. The key decides the tenant (the tenant header may only repeat it),
+ * which routes it may use, and its rate. Nothing in the body can change those.
+ *
  *   POST /v1/chat/completions   OpenAI-compatible chat, streamed or not
  *   POST /v1/prompts/run        a registered prompt, checked (S5)
  *   GET  /health
@@ -21,6 +25,8 @@ import type { Payer } from "../money/money.ts";
 import type { PromptRegistry } from "../prompts/registry.ts";
 import { selectPrompt } from "../prompts/registry.ts";
 import type { PromptRunHandler } from "../prompts/runner.ts";
+import type { KeyAuth, TenantKey } from "../security/keys.ts";
+import type { RateLimiter } from "../security/rate-limit.ts";
 import { parsePromptRun } from "./prompt-request.ts";
 
 /**
@@ -41,10 +47,15 @@ export interface ChatContext {
   requestId: string;
   request: ChatRequest;
   route: ResolvedRoute;
-  /** Who pays: from the tenant and feature headers until tenant keys arrive (S6). */
+  /** Who pays: the tenant key's tenant (S6), or the tenant header when keys are off; the feature header. */
   payer: Payer;
   /** Set when the request is a run of a registered prompt (S5): recorded on every ledger row. */
   prompt?: { id: string; version: number };
+  /**
+   * The text to check for signs of prompt injection (S6). Default: the user messages. A prompt run
+   * passes its variables, so its own template isn't checked as if a user wrote it.
+   */
+  untrustedText?: readonly string[];
   res: ResponseSink;
   /** Aborts when the client disconnects. */
   signal: AbortSignal;
@@ -66,18 +77,23 @@ export interface GatewayServerOptions {
     /** Picks canary requests. Default Math.random. */
     random?: () => number;
   };
+  /** Tenant keys (S6). Without it, the tenant header says who pays and nobody is refused for lack of a key. */
+  auth?: { keys: KeyAuth; limiter: RateLimiter };
 }
 
 const CHAT_PATH = "/v1/chat/completions";
 const PROMPT_PATH = "/v1/prompts/run";
 const MAX_BODY_BYTES = 1_000_000;
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
-/** Until S6's tenant keys, a request says who pays. Without the headers it's charged to default / unspecified. */
+/**
+ * Who pays. With tenant keys, the key names the tenant and the header may only repeat it; without
+ * keys, the header names it. A missing header means default / unspecified.
+ */
 export const TENANT_HEADER = "x-failoverlm-tenant";
 export const FEATURE_HEADER = "x-failoverlm-feature";
 const PAYER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
-export function createGatewayServer({ config, chat, log, prompts }: GatewayServerOptions): Server {
+export function createGatewayServer({ config, chat, log, prompts, auth }: GatewayServerOptions): Server {
   return createServer((req, res) => {
     const started = performance.now();
     const header = req.headers["x-request-id"];
@@ -86,12 +102,14 @@ export function createGatewayServer({ config, chat, log, prompts }: GatewayServe
 
     const path = new URL(req.url ?? "/", "http://gateway").pathname;
     let routeName: string | undefined;
+    let key: TenantKey | undefined;
     res.on("close", () => {
       log("request", {
         requestId,
         method: req.method,
         path,
         route: routeName,
+        ...(key !== undefined ? { key: key.prefix } : {}),
         status: res.statusCode,
         durationMs: Math.round(performance.now() - started),
         completed: res.writableFinished,
@@ -114,6 +132,16 @@ export function createGatewayServer({ config, chat, log, prompts }: GatewayServe
       const kind = path === CHAT_PATH ? "chat" : path === PROMPT_PATH && prompts !== undefined ? "prompt" : undefined;
       if (kind === undefined) return sendError(res, 404, "invalid_request_error", `no route for ${path}`);
       if (req.method !== "POST") return sendError(res, 405, "invalid_request_error", "use POST");
+
+      // The key first: a caller without one never gets its body read.
+      if (auth !== undefined) {
+        const check = await auth.keys.check(req.headers.authorization);
+        if (!check.ok) {
+          if (check.status === 401) res.setHeader("www-authenticate", 'Bearer realm="failoverlm"');
+          return sendError(res, check.status, check.status === 401 ? "invalid_request_error" : "server_error", check.message, undefined, check.code);
+        }
+        key = check.key;
+      }
 
       const raw = await readBody(req);
       if (raw === undefined) return sendError(res, 413, "invalid_request_error", `body is larger than ${MAX_BODY_BYTES} bytes`);
@@ -156,8 +184,24 @@ export function createGatewayServer({ config, chat, log, prompts }: GatewayServe
           });
       }
 
-      const payer = payerOf(req);
+      if (key !== undefined && key.routes !== null && !key.routes.includes(routeName ?? "")) {
+        return sendError(res, 403, "permission_error", `this key may not use route "${routeName ?? ""}"`, kind === "chat" ? "model" : "route", "route_not_allowed");
+      }
+      let payer = payerOf(req);
       if (typeof payer === "string") return sendError(res, 400, "invalid_request_error", payer, undefined, "invalid_payer");
+      if (key !== undefined) {
+        if (req.headers[TENANT_HEADER] !== undefined && payer.tenant !== key.tenant) {
+          return sendError(res, 403, "permission_error", `this key belongs to tenant "${key.tenant}"; ${TENANT_HEADER} can't change that`, undefined, "tenant_mismatch");
+        }
+        payer = { tenant: key.tenant, feature: payer.feature, keyId: key.id };
+      }
+      if (key !== undefined && auth !== undefined && key.ratePerMinute !== null) {
+        const decision = auth.limiter.take(key.id, key.ratePerMinute);
+        if (!decision.ok) {
+          res.setHeader("retry-after", String(decision.retryAfterSeconds));
+          return sendError(res, 429, "rate_limit_error", `this key may send ${key.ratePerMinute} requests a minute`, undefined, "rate_limited");
+        }
+      }
       if (config.money !== undefined && !Object.hasOwn(config.money.tenants, payer.tenant)) {
         return sendError(res, 403, "permission_error", `tenant "${payer.tenant}" has no budget configured`, undefined, "unknown_tenant");
       }

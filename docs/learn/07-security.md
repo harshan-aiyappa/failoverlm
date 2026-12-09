@@ -128,3 +128,11 @@ The first 10 of the 30 adversarial cases, written as an attacker: different phra
 encodings, fake roles, JSON, instructions to change the route or the budget. Each case asserts the
 gateway's decisions match the clean baseline and that no planted personal data appears in the
 outbound request.
+
+**Where it lives now (9 Dec 2026):** `test/adversarial/yours.ts`, empty, with the brief in its
+header; `test/adversarial/case.ts` describes the three shapes a case can take, and `cases.ts` holds
+the other 20. `test/adversarial.test.ts` runs them all against a clean baseline; its "ten cases of
+your own" test is marked `todo` until the file has 10 (then set `EXERCISE` to `{}`). The rest of
+this note is built: keys in `src/security/keys.ts` (`npm run keys`), redaction in
+`src/security/redact.ts`, flags in `src/security/suspicious.ts`, egress in `src/security/egress.ts`;
+ADR 0006 records the decisions.

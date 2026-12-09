@@ -47,6 +47,7 @@ reviews want one audited path to every model; and more workloads mix cloud and l
 | **Cost record** | Every request priced and attributed: day, customer, feature, model, prompt version |
 | **Prompt registry** | Prompts are versioned files, not strings in code; every request records which version ran |
 | **Output checks** | Empty, cut-off or schema-invalid answers count as failures; one repair attempt, then fail loudly |
+| **Keys and redaction** | A tenant key decides who pays, which routes and how fast; personal data is replaced before any provider sees it; logs never hold content |
 | **Tracing** | One request ID through every hop (OpenTelemetry) |
 
 Providers for v1: free models on OpenRouter, a local model through Ollama, and one more free hosted
@@ -94,7 +95,7 @@ a gateway any app can use.
 | S3 | Mid-stream failover | Built except exercise 3 (the join cleaner); closes at checkpoint 1 |
 | S4 | Cost ledger and budgets | Built except exercise 4 (crash-safe holds in Lua); closes at checkpoint 2 |
 | S5 | Prompt registry and output checks | Built except exercise 5 (the output-check pipeline); closes at checkpoint 2 |
-| S6 | Security: keys, redaction, adversarial tests | — |
+| S6 | Security: keys, redaction, adversarial tests | Built except exercise 6 (the first 10 adversarial cases); closes at checkpoint 2 |
 | S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | — |
 | S8 | Ship: measured README, final architecture, decisions | — |
 
@@ -122,6 +123,9 @@ npm run money:rebuild      # reset today's budget counters from the ledger (--dr
 
 npm run eval:prompts       # S5: prompt versions on the labelled tickets, through the gateway, on local mistral (minutes)
 npm run prompts:lock       # release new prompt versions (freezes them by hash; --check to list drafts)
+
+npm run gateway -- --config config/failoverlm.secure.example.json   # S6: budgets, tenant keys, an egress allow list
+npm run keys -- create --tenant demo --routes test --rate 60          # a tenant key, shown once (list, revoke <prefix>)
 ```
 
 Without Docker, the tests that need Valkey or Postgres are skipped with a reason; CI runs them
@@ -133,9 +137,15 @@ changing its base URL to `http://127.0.0.1:8080/v1` and using a route name (`def
 extra chunk with an empty delta and a `failover` field (who took over, from whom, how, and after how
 many characters); a single JSON reply lists `failovers`. Clients that don't know the field skip it.
 
-With budgets on, a request says who pays with `x-failoverlm-tenant` and `x-failoverlm-feature`
-headers (until tenant keys arrive in S6; without them it's charged to `default` / `unspecified`). A
-spent budget is HTTP 402 with code `budget_exhausted` and the reset time, never a 429.
+With tenant keys on (`auth` in the config), every request sends `Authorization: Bearer flm_live_…`.
+The key decides the tenant, the routes it may use and its rate; `x-failoverlm-tenant` may only
+repeat the key's tenant, and `x-failoverlm-feature` labels the spend. With keys off, the tenant
+header says who pays (default: `default` / `unspecified`). A spent budget is HTTP 402 with code
+`budget_exhausted` and the reset time; a key over its rate is a 429 with `Retry-After`.
+
+On every route that doesn't say `"personalData": "send"`, emails, phone numbers, and card, Aadhaar
+and PAN numbers are replaced with placeholders (`<EMAIL_1>`) before any provider sees the request,
+and put back in the reply. Names and street addresses are not caught.
 
 Registered prompts (in `prompts/`, one file per version) run through `POST /v1/prompts/run`, for
 summarising, extracting to JSON and classifying alike:
@@ -173,6 +183,7 @@ decides.
 | [0003](docs/decisions/0003-mid-stream-continuation.md) | Continuing a broken answer on another model | Proposed |
 | [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Proposed |
 | [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Proposed |
+| [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Proposed |
 
 ## Licence
 

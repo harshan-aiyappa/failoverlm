@@ -80,6 +80,8 @@ export async function startAttempt(options: AttemptOptions): Promise<AttemptStar
       method: "POST",
       headers: call.headers,
       body: call.body,
+      // Never follow a redirect: a provider mustn't be able to send the gateway, and its key, elsewhere (ADR 0006).
+      redirect: "error",
       signal: AbortSignal.any([clientSignal, controller.signal]),
     });
   } catch {

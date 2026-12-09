@@ -9,10 +9,13 @@
  * Policy is checked here, at startup, not during a request: a `localOnly`
  * route whose chain includes a provider off this machine is refused, so no
  * fallback can ever carry its data to the cloud; with budgets on, a target
- * without a price is refused, so no call can spend money nobody can count.
+ * without a price is refused, so no call can spend money nobody can count;
+ * a provider address off the egress allow list, or a link-local one, is
+ * refused (S6).
  */
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
+import { egressProblems } from "./security/egress.ts";
 
 const ProviderSchema = z.strictObject({
   /** OpenAI-compatible base URL, e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1 */
@@ -56,6 +59,13 @@ const RouteSchema = z.strictObject({
   deadlineMs: z.number().int().min(1_000).max(600_000).default(60_000),
   /** The request may hold personal data: every target must run on this machine. */
   localOnly: z.boolean().default(false),
+  /**
+   * Structured personal data in requests (emails, phone numbers, card, Aadhaar and PAN numbers):
+   * "redact" replaces it with placeholders before any provider sees it and restores it in the reply;
+   * "send" passes it as it is (a localOnly route, or a provider approved for it). Names and addresses
+   * are not caught either way (S6, ADR 0006).
+   */
+  personalData: z.enum(["redact", "send"]).default("redact"),
 });
 
 /** A price, in integer micro-dollars per million tokens ($0.15 per million = 150_000). */
@@ -120,6 +130,18 @@ const ConfigSchema = z.strictObject({
       }),
     )
     .default({}),
+  /**
+   * Tenant keys (S6). When set, every request needs `Authorization: Bearer flm_live_…`; the key
+   * decides the tenant, the routes it may use and its rate. Keys live in Postgres (npm run keys).
+   */
+  auth: z
+    .strictObject({
+      /** How long a key lookup is cached: a revoked key keeps working at most this long. */
+      cacheMs: z.number().int().min(0).max(60_000).default(5_000),
+    })
+    .optional(),
+  /** Where the gateway may send requests (S6). When set, every provider's origin must be listed. */
+  egress: z.strictObject({ allow: z.array(z.url({ protocol: /^https?$/ })).min(1) }).optional(),
 });
 
 /** Where the money slice's stores are, read from the environment (never from the file). */
@@ -131,6 +153,7 @@ export type ProviderConfig = z.infer<typeof ProviderSchema>;
 export type Price = z.infer<typeof PriceSchema>;
 export type MoneyConfig = z.infer<typeof MoneySchema>;
 export type PromptPins = GatewayConfig["prompts"];
+export type AuthConfig = NonNullable<GatewayConfig["auth"]>;
 export type Env = Readonly<Record<string, string | undefined>>;
 
 /** One link of a chain, with its provider looked up: everything needed to make the call. */
@@ -148,6 +171,7 @@ export interface ResolvedRoute {
   name: string;
   deadlineMs: number;
   maxOutputTokens: number;
+  personalData: "redact" | "send";
   targets: ResolvedTarget[];
 }
 
@@ -206,6 +230,10 @@ export function parseConfig(value: unknown, env: Env): GatewayConfig {
       if (!env[name]) problems.push(`money: ${name} is not set (docker compose up -d, then see .env.example)`);
     }
   }
+  if (config.auth !== undefined && !env[DATABASE_URL_ENV]) {
+    problems.push(`auth: ${DATABASE_URL_ENV} is not set (tenant keys live in Postgres; docker compose up -d, then see .env.example)`);
+  }
+  problems.push(...egressProblems(config.providers, config.egress?.allow));
   if (problems.length > 0) throw new ConfigError(problems);
   return config;
 }
@@ -239,7 +267,7 @@ export function resolveRoute(config: GatewayConfig, name: string): ResolvedRoute
     const price = Object.hasOwn(config.prices, label) ? config.prices[label] : undefined;
     targets.push({ providerName: target.provider, provider, model: target.model, continuation: target.continuation, ...(price ? { price } : {}) });
   }
-  return { name, deadlineMs: route.deadlineMs, maxOutputTokens: route.maxOutputTokens, targets };
+  return { name, deadlineMs: route.deadlineMs, maxOutputTokens: route.maxOutputTokens, personalData: route.personalData, targets };
 }
 
 export function routeNames(config: GatewayConfig): string[] {

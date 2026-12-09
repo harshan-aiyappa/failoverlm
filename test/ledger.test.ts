@@ -80,6 +80,19 @@ describe("the ledger in Postgres", { skip }, () => {
     );
   });
 
+  it("records the tenant key and any suspicious-input flags (S6), with no flags as an empty list", async () => {
+    const keyId = randomUUID();
+    const flagged = row({ keyId, suspicious: ["instruction_phrase", "json_blob"] });
+    await ledger.record(flagged);
+    const plain = row();
+    await ledger.record(plain);
+    const { rows } = await admin.query(`select key_id, suspicious from ${SCHEMA}.attempts where attempt_id = any($1) order by key_id nulls last`, [[flagged.attemptId, plain.attemptId]]);
+    assert.deepEqual(rows, [
+      { key_id: keyId, suspicious: ["instruction_phrase", "json_blob"] },
+      { key_id: null, suspicious: [] },
+    ]);
+  });
+
   it("refuses a row that would make money wrong: negative tokens or cost, unknown outcome", async () => {
     await assert.rejects(ledger.record(row({ outputTokens: -1 })));
     await assert.rejects(ledger.record(row({ costMicros: -5 })));
