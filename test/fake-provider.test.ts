@@ -237,6 +237,18 @@ describe("fake provider", () => {
       assert.deepEqual(recorded?.scenario, { text: "ok" });
     });
 
+    it("a continuing scenario sends only the rest of its text after a partial answer (prefill or instruction)", async () => {
+      const answer = async (messages: unknown[]) => {
+        fake.script("m", { continues: true });
+        return textOf(parseSse(await (await chat({ model: "m", stream: true, messages })).text()));
+      };
+      const user = { role: "user", content: "Tell me about foxes." };
+      assert.equal(await answer([user, { role: "assistant", content: "The quick" }]), " brown fox jumps over the lazy dog.");
+      assert.equal(await answer([user, { role: "assistant", content: "The quick" }, { role: "user", content: "Continue." }]), " brown fox jumps over the lazy dog.");
+      assert.equal(await answer([user, { role: "assistant", content: "Something else" }]), DEFAULT_TEXT, "not its text: all of it");
+      assert.equal(await answer([user]), DEFAULT_TEXT);
+    });
+
     it("takes a scenario from the x-fake-scenario header, ahead of the script", async () => {
       fake.script("m", { text: "scripted" });
       const res = await chat({ model: "m", stream: true }, { headers: { [SCENARIO_HEADER]: '{"status":503}' } });

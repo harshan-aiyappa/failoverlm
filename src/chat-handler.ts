@@ -1,7 +1,8 @@
 /**
  * One chat request, end to end: walk the route's chain until a target starts
- * answering, pass the answer back in the client's chosen form, settle usage,
- * and log one trace line (plus one line per attempt).
+ * answering, pass the answer back in the client's chosen form, and, if the
+ * answer breaks part way through, continue it on another target. Settle usage
+ * per attempt and log one trace line, plus lines per attempt and per failover.
  *
  * The rules that shape it:
  * - Nothing is sent to the client until the first answer text exists, so any
@@ -15,28 +16,46 @@
  * - A stream is a success only if the parser says it ended cleanly. The finish
  *   chunk is held back until then.
  *
- * Not here yet: continuing a stream that breaks after the first token (S3).
- * Until then, a break after the first token ends the answer with an error.
+ * After the first token (S3, docs/decisions/0003):
+ * - The unfinished last word is held back, so what the client has seen always
+ *   ends on a word boundary.
+ * - If the answer breaks (error event, early end, lost connection, a gap longer
+ *   than the provider's token-gap limit), the same chain walk runs again over
+ *   the targets that can continue it (prefill first), sending what the client
+ *   has seen as the start of the new target's reply.
+ * - The new target's opening is buffered and cleaned at the join (exercise 3)
+ *   before any of it goes out. The client gets a `failover` chunk, keep-alives
+ *   while the new target starts, and one unbroken answer.
+ * - Each attempt's usage is settled on its own (exact if the provider sent it,
+ *   otherwise estimated and marked); the client's usage is their sum.
+ * - Running out of the deadline, or the client leaving, ends the answer: no
+ *   failover for those.
  */
 import type { ServerResponse } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ChatContext, ChatHandler } from "./api/server.ts";
+import type { ChatRequest } from "./api/chat-request.ts";
+import type { ChatHandler } from "./api/server.ts";
 import { sendError } from "./api/server.ts";
 import type { Env, ResolvedTarget } from "./config.ts";
 import type { LogFields } from "./log.ts";
 import { startAttempt } from "./routing/attempt.ts";
 import type { OpenStream } from "./routing/attempt.ts";
 import type { CircuitBreaker } from "./routing/circuit-breaker.ts";
+import { continuationCandidates, continuationRequest, targetKey } from "./routing/continuation.ts";
 import { classify, describeFailure } from "./routing/failures.ts";
 import type { AttemptFailure, StreamBreak } from "./routing/failures.ts";
 import { createHealth } from "./routing/health.ts";
 import type { Health } from "./routing/health.ts";
 import { createRetryBudget, fullJitterMs } from "./routing/retry.ts";
 import type { RetryBudget } from "./routing/retry.ts";
+import { createHoldBack } from "./stream/hold-back.ts";
+import { cleanJoin as defaultCleanJoin } from "./stream/join-cleaner.ts";
+import type { JoinResult } from "./stream/join-cleaner.ts";
 import { createSseEncoder } from "./stream/sse-encoder.ts";
+import type { FailoverInfo } from "./stream/sse-encoder.ts";
 import type { StreamEvent } from "./stream/sse-parser.ts";
 import type { Usage } from "./usage.ts";
-import { settleUsage } from "./usage.ts";
+import { estimateTokens, settleUsage } from "./usage.ts";
 
 export interface ChatHandlerOptions {
   /** Where provider keys are read from (each provider names its variable). */
@@ -49,9 +68,13 @@ export interface ChatHandlerOptions {
   retryBudget?: RetryBudget;
   /** The randomness behind retry backoff. Default Math.random. */
   random?: () => number;
+  /** Cleans the join after a failover. Default: src/stream/join-cleaner.ts. */
+  cleanJoin?: (seen: string, next: string) => JoinResult;
+  /** How often the client gets a keep-alive while the next target starts after a failover. Default 3 s. */
+  keepAliveMs?: number;
 }
 
-/** Ways an answer can break after its first text reached the client. */
+/** Ways an answer can break after its first text arrived. */
 type AnswerBreak = StreamBreak | "upstream_stalled" | "deadline_exceeded";
 
 /** How a request ended, as logged. */
@@ -74,6 +97,9 @@ const RETRY_CAP_MS = 2_000;
 const MAX_RETRY_WAIT_MS = 2_000;
 /** Don't start an attempt with less time than this left before the deadline. */
 const MIN_USEFUL_MS = 500;
+/** How much of a continuing target's opening is buffered for the join cleaner (about 15–20 tokens). */
+const JOIN_BUFFER_CHARS = 64;
+const DEFAULT_KEEP_ALIVE_MS = 3_000;
 
 const SSE_HEADERS = {
   "content-type": "text/event-stream; charset=utf-8",
@@ -87,8 +113,28 @@ type Tried =
   | { target: ResolvedTarget; skipped: "circuit_open" }
   | { target: ResolvedTarget; skipped: "rate_limited"; until: number };
 
+/** A target whose stream has started: its first answer text is in `stream.first`. */
+interface Answering {
+  target: ResolvedTarget;
+  /** The request it was sent (the original, or a continuation). */
+  sent: ChatRequest;
+  stream: OpenStream;
+  breaker: CircuitBreaker;
+  probe: boolean;
+}
+
+type Walk = ({ status: "answering" } & Answering) | { status: "exhausted"; deadlineHit: boolean } | { status: "client_closed"; target: ResolvedTarget };
+
+/** How one target's stream ended. */
+type Pumped = { usage: Usage; received: number } & (
+  | { kind: "finished"; finishReason: string }
+  | { kind: "client_closed" }
+  | { kind: "broken"; outcome: AnswerBreak; silentMs: number }
+);
+
 export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
-  const { env, fetch: send = fetch, random = Math.random } = options;
+  const { env, fetch: send = fetch, random = Math.random, cleanJoin = defaultCleanJoin } = options;
+  const keepAliveMs = options.keepAliveMs ?? DEFAULT_KEEP_ALIVE_MS;
   const health = options.health ?? createHealth();
   const budget = options.retryBudget ?? createRetryBudget();
 
@@ -97,9 +143,11 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     const started = performance.now();
     const deadline = started + route.deadlineMs;
     const elapsed = () => Math.round(performance.now() - started);
-    const stream = request.stream === true;
+    const streaming = request.stream === true;
     let attempts = 0;
     const tried: Tried[] = [];
+    /** Targets that failed in this request: they don't get to continue it. */
+    const failed = new Set<string>();
     budget.onRequest();
 
     const trace = (outcome: Outcome, target: ResolvedTarget | undefined, fields: LogFields = {}) =>
@@ -108,14 +156,14 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         route: route.name,
         provider: target?.providerName,
         model: target?.model,
-        stream,
+        stream: streaming,
         outcome,
         totalMs: elapsed(),
         attempts,
         ...fields,
       });
-    const logAttempt = (target: ResolvedTarget, result: string, fields: LogFields = {}) =>
-      context.log("attempt", {
+    const logAttempt = (event: "attempt" | "attempt_end", target: ResolvedTarget, result: string, fields: LogFields = {}) =>
+      context.log(event, {
         requestId: context.requestId,
         route: route.name,
         provider: target.providerName,
@@ -134,102 +182,344 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       if (after !== before) context.log("breaker", { provider: target.providerName, model: target.model, from: before, to: after });
     };
 
-    let deadlineHit = false;
-    chain: for (const [index, target] of route.targets.entries()) {
-      const restingUntil = health.restingUntil(target.providerName, performance.now());
-      if (restingUntil !== undefined) {
-        tried.push({ target, skipped: "rate_limited", until: restingUntil });
-        logAttempt(target, "skipped_rate_limited");
-        continue;
-      }
-      const breaker = health.breaker(target);
-
-      for (let retry = 0; ; retry++) {
-        const left = deadline - performance.now();
-        if (left < MIN_USEFUL_MS) {
-          deadlineHit = true;
-          break chain;
+    /**
+     * Tries candidates in order until one starts answering: rests and open
+     * circuits are skipped, a transient 5xx gets one retry, every attempt gets
+     * what's left of the deadline. Used to start the answer and to continue it.
+     *
+     * A 400 stops a first walk (every target would refuse the same request) but
+     * not a continuation: the request was already accepted, so a 400 there means
+     * this target can't take this continuation (a model that rejects prefill).
+     */
+    const walk = async (
+      candidates: readonly ResolvedTarget[],
+      requestFor: (target: ResolvedTarget) => ChatRequest,
+      continuing: boolean,
+    ): Promise<Walk> => {
+      let deadlineHit = false;
+      chain: for (const target of candidates) {
+        const restingUntil = health.restingUntil(target.providerName, performance.now());
+        if (restingUntil !== undefined) {
+          tried.push({ target, skipped: "rate_limited", until: restingUntil });
+          logAttempt("attempt", target, "skipped_rate_limited");
+          continue;
         }
-        const probe = breaker.state(performance.now()) === "half_open";
-        if (!breaker.allow(performance.now())) {
-          if (retry === 0) {
-            tried.push({ target, skipped: "circuit_open" });
-            logAttempt(target, "skipped_circuit_open");
+        const breaker = health.breaker(target);
+        const sent = requestFor(target);
+
+        for (let retry = 0; ; retry++) {
+          const left = deadline - performance.now();
+          if (left < MIN_USEFUL_MS) {
+            deadlineHit = true;
+            break chain;
+          }
+          const probe = breaker.state(performance.now()) === "half_open";
+          if (!breaker.allow(performance.now())) {
+            if (retry === 0) {
+              tried.push({ target, skipped: "circuit_open" });
+              logAttempt("attempt", target, "skipped_circuit_open");
+            }
+            break;
+          }
+
+          attempts += 1;
+          const limit = Math.min(target.provider.firstTokenTimeoutMs, Math.floor(left));
+          const attemptStarted = performance.now();
+          const start = await startAttempt({
+            target,
+            request: sent,
+            env,
+            fetch: send,
+            clientSignal: signal,
+            firstTokenLimitMs: limit,
+            cutByDeadline: limit < target.provider.firstTokenTimeoutMs,
+          });
+          const attemptMs = Math.round(performance.now() - attemptStarted);
+
+          if (start.status === "client_closed") {
+            report(target, breaker, probe, "neutral", start.responded ? "success" : "failure");
+            logAttempt("attempt", target, "client_closed", { ms: attemptMs, probe });
+            return { status: "client_closed", target };
+          }
+          if (start.status === "answering") {
+            logAttempt("attempt", target, "answering", { ms: attemptMs, probe });
+            return { status: "answering", target, sent, stream: start.stream, breaker, probe };
+          }
+
+          const { failure } = start;
+          const failureClass = classify(failure);
+          report(target, breaker, probe, failureClass.health, failure.kind === "status" ? "success" : "failure");
+          if (failureClass.coolDownMs !== undefined) health.coolDown(target.providerName, performance.now() + failureClass.coolDownMs);
+          logAttempt("attempt", target, failureClass.code, {
+            ms: attemptMs,
+            probe,
+            upstreamStatus: failure.kind === "status" ? failure.status : undefined,
+          });
+          tried.push({ target, failure, code: failureClass.code, retried: retry > 0 });
+          failed.add(targetKey(target));
+
+          if (failureClass.then === "stop" && !continuing) break chain;
+          if (failureClass.then === "retry" && retry === 0) {
+            const retryAfterMs = failure.kind === "status" ? (failure.retryAfterMs ?? 0) : 0;
+            const wait = Math.max(fullJitterMs(0, RETRY_BASE_MS, RETRY_CAP_MS, random), retryAfterMs);
+            const timeAllows = wait <= MAX_RETRY_WAIT_MS && performance.now() + wait + MIN_USEFUL_MS <= deadline;
+            if (timeAllows && budget.tryRetry()) {
+              try {
+                await sleep(wait, undefined, { signal });
+              } catch {
+                return { status: "client_closed", target };
+              }
+              continue;
+            }
           }
           break;
         }
-
-        attempts += 1;
-        const limit = Math.min(target.provider.firstTokenTimeoutMs, Math.floor(left));
-        const attemptStarted = performance.now();
-        const start = await startAttempt({
-          target,
-          request,
-          env,
-          fetch: send,
-          clientSignal: signal,
-          firstTokenLimitMs: limit,
-          cutByDeadline: limit < target.provider.firstTokenTimeoutMs,
-        });
-        const attemptMs = Math.round(performance.now() - attemptStarted);
-
-        if (start.status === "client_closed") {
-          report(target, breaker, probe, "neutral", start.responded ? "success" : "failure");
-          logAttempt(target, "client_closed", { ms: attemptMs, probe });
-          return trace("client_closed", target);
-        }
-        if (start.status === "answering") {
-          logAttempt(target, "answering", { ms: attemptMs, probe });
-          return answer(context, {
-            target,
-            stream: start.stream,
-            deadline,
-            elapsed,
-            fallback: index > 0,
-            reportResult: (result, probeVerdict) => report(target, breaker, probe, result, probeVerdict),
-            trace: (outcome, fields) => trace(outcome, target, fields),
-          });
-        }
-
-        const { failure } = start;
-        const failureClass = classify(failure);
-        report(target, breaker, probe, failureClass.health, failure.kind === "status" ? "success" : "failure");
-        if (failureClass.coolDownMs !== undefined) health.coolDown(target.providerName, performance.now() + failureClass.coolDownMs);
-        logAttempt(target, failureClass.code, {
-          ms: attemptMs,
-          probe,
-          upstreamStatus: failure.kind === "status" ? failure.status : undefined,
-        });
-        const entry: Tried = { target, failure, code: failureClass.code, retried: retry > 0 };
-        tried.push(entry);
-
-        if (failureClass.then === "stop") break chain;
-        if (failureClass.then === "retry" && retry === 0) {
-          const retryAfterMs = failure.kind === "status" ? (failure.retryAfterMs ?? 0) : 0;
-          const wait = Math.max(fullJitterMs(0, RETRY_BASE_MS, RETRY_CAP_MS, random), retryAfterMs);
-          const timeAllows = wait <= MAX_RETRY_WAIT_MS && performance.now() + wait + MIN_USEFUL_MS <= deadline;
-          if (timeAllows && budget.tryRetry()) {
-            try {
-              await sleep(wait, undefined, { signal });
-            } catch {
-              return trace("client_closed", target);
-            }
-            continue;
-          }
-        }
-        break;
       }
+      return { status: "exhausted", deadlineHit };
+    };
+
+    const first = await walk(route.targets, () => request, false);
+    if (first.status === "client_closed") return trace("client_closed", first.target);
+    if (first.status === "exhausted") {
+      if (signal.aborted) return trace("client_closed", tried.at(-1)?.target);
+      const error = chainError(tried, attempts, first.deadlineHit, performance.now());
+      if (error.retryAfterSeconds !== undefined) res.setHeader("retry-after", String(error.retryAfterSeconds));
+      const last = [...tried].reverse().find((entry) => "failure" in entry);
+      trace(error.code, tried.at(-1)?.target, {
+        upstreamStatus: last !== undefined && "failure" in last && last.failure.kind === "status" ? last.failure.status : undefined,
+      });
+      return sendError(res, error.status, error.type, error.message, undefined, error.code);
     }
 
-    if (signal.aborted) return trace("client_closed", tried.at(-1)?.target);
-    const error = chainError(tried, attempts, deadlineHit, performance.now());
-    if (error.retryAfterSeconds !== undefined) res.setHeader("retry-after", String(error.retryAfterSeconds));
-    const last = [...tried].reverse().find((entry) => "failure" in entry);
-    trace(error.code, tried.at(-1)?.target, {
-      upstreamStatus: last !== undefined && "failure" in last && last.failure.kind === "status" ? last.failure.status : undefined,
-    });
-    sendError(res, error.status, error.type, error.message, undefined, error.code);
+    // ---- The answer: from here on, text may already be with the client. ----
+
+    const ttftMs = elapsed();
+    const encoder = createSseEncoder({ id: `chatcmpl-${context.requestId}`, model: first.target.model, created: Math.floor(Date.now() / 1000) });
+    const holdBack = createHoldBack();
+    /** Everything the client has been sent (streaming), or will be sent (a single reply). */
+    let emitted = "";
+    const usages: Usage[] = [];
+    const failovers: FailoverInfo[] = [];
+    let joinsBroken = 0;
+
+    const write = (chunk: string) => {
+      if (res.destroyed) return;
+      if (!res.headersSent) res.writeHead(200, SSE_HEADERS);
+      res.write(chunk);
+    };
+    const emit = (text: string) => {
+      if (text === "") return;
+      emitted += text;
+      if (streaming) write(encoder.delta(text));
+    };
+    const fields = (): LogFields => {
+      const total = sumUsage(usages);
+      return {
+        ttftMs,
+        inputTokens: total.inputTokens,
+        outputTokens: total.outputTokens,
+        usageEstimated: total.estimated,
+        fallback: first.target !== route.targets[0],
+        failovers: failovers.length,
+        joinsBroken,
+      };
+    };
+
+    /**
+     * Reads one target's stream to its end. Text goes out through the hold-back;
+     * after a failover (joinSeen set), the opening is first buffered and cleaned.
+     */
+    const pump = async (answering: Answering, joinSeen: string | undefined): Promise<Pumped> => {
+      const { target, stream: upstream } = answering;
+      let received = "";
+      let opening = "";
+      let joinPending = joinSeen !== undefined;
+      let finishReason: string | undefined;
+      let reported: { inputTokens: number; outputTokens: number } | undefined;
+      let upstreamError = false;
+      let connectionLost = false;
+      let lastTextAt = performance.now();
+
+      const resolveJoin = () => {
+        joinPending = false;
+        const join = cleanJoin(joinSeen ?? "", opening);
+        if (!join.ok) {
+          joinsBroken += 1;
+          context.log("join_broken", { requestId: context.requestId, provider: target.providerName, model: target.model, reason: join.reason });
+        }
+        opening = "";
+        emit(holdBack.push(join.text));
+      };
+      const gapTimer = setTimeout(() => upstream.cut("token_gap_timeout"), target.provider.tokenGapTimeoutMs);
+      const deadlineTimer = setTimeout(() => upstream.cut("deadline"), Math.max(0, deadline - performance.now()));
+      const handle = (event: StreamEvent) => {
+        switch (event.type) {
+          case "delta":
+            gapTimer.refresh();
+            lastTextAt = performance.now();
+            received += event.text;
+            if (joinPending) {
+              opening += event.text;
+              if (opening.length >= JOIN_BUFFER_CHARS) resolveJoin();
+            } else {
+              emit(holdBack.push(event.text));
+            }
+            break;
+          case "finish":
+            finishReason = event.reason;
+            break;
+          case "usage":
+            reported = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+            break;
+          case "error":
+            upstreamError = true;
+            break;
+        }
+      };
+
+      try {
+        upstream.first.forEach(handle);
+        for (;;) {
+          const { value, done } = await upstream.reader.read();
+          if (done) break;
+          upstream.parser.push(value).forEach(handle);
+        }
+      } catch {
+        if (!signal.aborted) connectionLost = true;
+      } finally {
+        clearTimeout(gapTimer);
+        clearTimeout(deadlineTimer);
+      }
+
+      const usage = settleUsage(reported, answering.sent.messages, received);
+      const base = { usage, received: received.length };
+      if (signal.aborted) {
+        upstream.cut("finished");
+        return { ...base, kind: "client_closed" };
+      }
+      const { endedCleanly } = upstream.parser.end();
+      if (endedCleanly && finishReason !== undefined) {
+        if (joinPending) resolveJoin(); // a continuation shorter than the join buffer
+        return { ...base, kind: "finished", finishReason };
+      }
+      const cut = upstream.cutReason();
+      const outcome: AnswerBreak =
+        cut === "token_gap_timeout"
+          ? "upstream_stalled"
+          : cut === "deadline"
+            ? "deadline_exceeded"
+            : upstreamError
+              ? "upstream_error_event"
+              : connectionLost
+                ? "upstream_connection_lost"
+                : "upstream_ended_early";
+      return { ...base, kind: "broken", outcome, silentMs: Math.round(performance.now() - lastTextAt) };
+    };
+
+    /**
+     * The answer broke and can't be continued: end it honestly. The client keeps
+     * everything that arrived, the held-back word included (`held`), then an error.
+     */
+    const fail = (outcome: AnswerBreak, target: ResolvedTarget, held: string, continuationTried: Tried[]) => {
+      emit(held);
+      trace(outcome, target, fields());
+      const message =
+        FAILURE_MESSAGES[outcome] + (continuationTried.length > 0 ? `, and no target could continue it: ${describeTried(continuationTried)}` : "");
+      if (streaming && res.headersSent) {
+        // Part of the answer is already with the client: end with an error chunk and no [DONE].
+        res.end(encoder.error(message));
+        return;
+      }
+      if (outcome === "deadline_exceeded") return sendError(res, 504, "server_error", message, undefined, outcome);
+      return sendError(res, 502, "upstream_error", message, undefined, outcome);
+    };
+
+    /** The answer is complete: flush the held-back word and finish. */
+    const finish = (target: ResolvedTarget, finishReason: string) => {
+      emit(holdBack.flush());
+      const total = sumUsage(usages);
+      trace("ok", target, { ...fields(), finishReason });
+      if (streaming) {
+        write(encoder.finish(finishReason));
+        if (request.stream_options?.include_usage === true) write(encoder.usage(total));
+        res.end(encoder.done());
+        return;
+      }
+      sendCompletion(res, { id: `chatcmpl-${context.requestId}`, model: target.model, text: emitted, finishReason, usage: total, failovers });
+    };
+
+    let current: Answering = first;
+    let joinSeen: string | undefined;
+    for (;;) {
+      const result = await pump(current, joinSeen);
+      usages.push(result.usage);
+      const { target, breaker, probe } = current;
+      logAttempt("attempt_end", target, result.kind === "broken" ? result.outcome : result.kind, {
+        chars: result.received,
+        inputTokens: result.usage.inputTokens,
+        outputTokens: result.usage.outputTokens,
+        usageEstimated: result.usage.estimated,
+      });
+
+      if (result.kind === "client_closed") {
+        report(target, breaker, probe, "neutral", "success");
+        return trace("client_closed", target, fields());
+      }
+      if (result.kind === "finished") {
+        report(target, breaker, probe, "success", "success");
+        return finish(target, result.finishReason);
+      }
+
+      // Running out of the caller's time isn't the target's fault; everything else is.
+      report(target, breaker, probe, result.outcome === "deadline_exceeded" ? "neutral" : "failure", "success");
+      failed.add(targetKey(target));
+      // What the client has is the answer so far. The held-back word only goes out if nobody continues.
+      const held = holdBack.flush();
+      if (result.outcome === "deadline_exceeded" || deadline - performance.now() < MIN_USEFUL_MS) return fail(result.outcome, target, held, []);
+
+      const seen = emitted;
+      if (seen !== "" && request.max_tokens !== undefined && request.max_tokens - estimateTokens(seen) < 1) {
+        return finish(target, "length"); // it broke right at the caller's limit: nothing left to continue
+      }
+      const candidates = seen === "" ? route.targets.filter((candidate) => !failed.has(targetKey(candidate))) : continuationCandidates(route.targets, failed);
+
+      const triedBefore = tried.length;
+      const keepAlive = streaming && res.headersSent ? setInterval(() => write(encoder.keepAlive()), keepAliveMs) : undefined;
+      // continuationRequest is only undefined when max_tokens is used up, which was checked just above.
+      const next = await walk(candidates, (candidate) => continuationRequest(request, seen, candidate) ?? request, true);
+      clearInterval(keepAlive);
+
+      if (next.status === "client_closed") return trace("client_closed", next.target, fields());
+      if (next.status === "exhausted") {
+        if (signal.aborted) return trace("client_closed", target, fields());
+        return fail(result.outcome, target, held, tried.slice(triedBefore));
+      }
+
+      const info: FailoverInfo = {
+        from: targetKey(target),
+        to: targetKey(next.target),
+        method: seen === "" ? "restart" : next.target.continuation === "prefill" ? "prefill" : "instruction",
+        reason: result.outcome,
+        seenChars: seen.length,
+      };
+      failovers.push(info);
+      context.log("failover", { requestId: context.requestId, route: route.name, ...info, silentMs: result.silentMs, atMs: elapsed() });
+      if (streaming) write(encoder.failover(info, next.target.model));
+      current = next;
+      joinSeen = seen === "" ? undefined : seen;
+    }
   };
+}
+
+function sumUsage(usages: readonly Usage[]): Usage {
+  return usages.reduce<Usage>(
+    (total, usage) => ({
+      inputTokens: total.inputTokens + usage.inputTokens,
+      outputTokens: total.outputTokens + usage.outputTokens,
+      estimated: total.estimated || usage.estimated,
+    }),
+    { inputTokens: 0, outputTokens: 0, estimated: false },
+  );
 }
 
 interface ChainError {
@@ -240,18 +530,23 @@ interface ChainError {
   retryAfterSeconds?: number;
 }
 
+/** "a/x HTTP 503; b/y skipped (circuit open)": what was tried, for error messages. */
+function describeTried(tried: readonly Tried[]): string {
+  return tried
+    .map((entry) => {
+      const name = targetKey(entry.target);
+      if ("skipped" in entry) return `${name} skipped (${entry.skipped === "circuit_open" ? "circuit open" : "provider rate-limited"})`;
+      return `${name} ${describeFailure(entry.failure)}${entry.retried ? " (retry)" : ""}`;
+    })
+    .join("; ");
+}
+
 /** The honest error when no target answered: why, and everything that was tried. */
 function chainError(tried: Tried[], attempts: number, stoppedByDeadline: boolean, now: number): ChainError {
   // The deadline also counts if it cut the last attempts short, not only if it stopped the next one starting.
   const deadlineHit =
     stoppedByDeadline || tried.some((entry) => "failure" in entry && entry.failure.kind === "first_token_timeout" && entry.failure.cutByDeadline);
-  const list = tried
-    .map((entry) => {
-      const name = `${entry.target.providerName}/${entry.target.model}`;
-      if ("skipped" in entry) return `${name} skipped (${entry.skipped === "circuit_open" ? "circuit open" : "provider rate-limited"})`;
-      return `${name} ${describeFailure(entry.failure)}${entry.retried ? " (retry)" : ""}`;
-    })
-    .join("; ");
+  const list = describeTried(tried);
   const last = tried.at(-1);
 
   if (last !== undefined && "failure" in last && last.code === "upstream_rejected_request") {
@@ -302,121 +597,6 @@ function soonestRetrySeconds(tried: Tried[], now: number): number | undefined {
   return Math.max(1, Math.ceil((Math.min(...all) - now) / 1000));
 }
 
-interface AnswerOptions {
-  target: ResolvedTarget;
-  stream: OpenStream;
-  deadline: number;
-  elapsed: () => number;
-  /** Answered by a target other than the route's first. */
-  fallback: boolean;
-  reportResult: (result: "success" | "failure" | "neutral", probeVerdict: "success" | "failure") => void;
-  trace: (outcome: Outcome, fields?: LogFields) => void;
-}
-
-/** Passes an answer that has started on to the client, guarded by the token-gap timer and the deadline. */
-async function answer(context: ChatContext, options: AnswerOptions): Promise<void> {
-  const { request, res, signal } = context;
-  const { target, stream: upstream, trace } = options;
-  const streaming = request.stream === true;
-  const encoder = createSseEncoder({ id: `chatcmpl-${context.requestId}`, model: target.model, created: Math.floor(Date.now() / 1000) });
-  const ttftMs = options.elapsed();
-  let text = "";
-  let finishReason: string | undefined;
-  let reported: { inputTokens: number; outputTokens: number } | undefined;
-  let upstreamError = false;
-  let connectionLost = false;
-
-  const write = (chunk: string) => {
-    if (res.destroyed) return;
-    if (!res.headersSent) res.writeHead(200, SSE_HEADERS);
-    res.write(chunk);
-  };
-  const gapTimer = setTimeout(() => upstream.cut("token_gap_timeout"), target.provider.tokenGapTimeoutMs);
-  const deadlineTimer = setTimeout(() => upstream.cut("deadline"), Math.max(0, options.deadline - performance.now()));
-  const handle = (event: StreamEvent) => {
-    switch (event.type) {
-      case "delta":
-        gapTimer.refresh();
-        text += event.text;
-        if (streaming) write(encoder.delta(event.text));
-        break;
-      case "finish":
-        finishReason = event.reason;
-        break;
-      case "usage":
-        reported = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
-        break;
-      case "error":
-        upstreamError = true;
-        break;
-    }
-  };
-
-  try {
-    upstream.first.forEach(handle);
-    for (;;) {
-      const { value, done } = await upstream.reader.read();
-      if (done) break;
-      upstream.parser.push(value).forEach(handle);
-    }
-  } catch {
-    if (!signal.aborted) connectionLost = true;
-  } finally {
-    clearTimeout(gapTimer);
-    clearTimeout(deadlineTimer);
-  }
-
-  const usage = settleUsage(reported, request.messages, text);
-  const fields = {
-    ttftMs,
-    inputTokens: usage.inputTokens,
-    outputTokens: usage.outputTokens,
-    usageEstimated: usage.estimated,
-    fallback: options.fallback,
-  };
-  if (signal.aborted) {
-    upstream.cut("finished");
-    options.reportResult("neutral", "success");
-    return trace("client_closed", fields);
-  }
-
-  const { endedCleanly } = upstream.parser.end();
-  if (!endedCleanly || finishReason === undefined) {
-    const cut = upstream.cutReason();
-    const outcome: AnswerBreak =
-      cut === "token_gap_timeout"
-        ? "upstream_stalled"
-        : cut === "deadline"
-          ? "deadline_exceeded"
-          : upstreamError
-            ? "upstream_error_event"
-            : connectionLost
-              ? "upstream_connection_lost"
-              : "upstream_ended_early";
-    // Running out of the caller's time isn't the target's fault; everything else is.
-    options.reportResult(outcome === "deadline_exceeded" ? "neutral" : "failure", "success");
-    trace(outcome, fields);
-    const message = FAILURE_MESSAGES[outcome];
-    if (streaming && res.headersSent) {
-      // Part of the answer is already with the client: end with an error chunk and no [DONE].
-      res.end(encoder.error(message));
-      return;
-    }
-    if (outcome === "deadline_exceeded") return sendError(res, 504, "server_error", message, undefined, outcome);
-    return sendError(res, 502, "upstream_error", message, undefined, outcome);
-  }
-
-  options.reportResult("success", "success");
-  trace("ok", { ...fields, finishReason });
-  if (streaming) {
-    write(encoder.finish(finishReason));
-    if (request.stream_options?.include_usage === true) write(encoder.usage(usage));
-    res.end(encoder.done());
-    return;
-  }
-  sendCompletion(res, { id: `chatcmpl-${context.requestId}`, model: target.model, text, finishReason, usage });
-}
-
 const FAILURE_MESSAGES: Record<AnswerBreak, string> = {
   upstream_error_event: "the provider reported an error part way through the answer",
   upstream_ended_early: "the provider's stream ended before the answer finished",
@@ -428,7 +608,7 @@ const FAILURE_MESSAGES: Record<AnswerBreak, string> = {
 /** The single JSON reply for a client that didn't ask to stream. */
 function sendCompletion(
   res: ServerResponse,
-  answer: { id: string; model: string; text: string; finishReason: string; usage: Usage },
+  answer: { id: string; model: string; text: string; finishReason: string; usage: Usage; failovers: FailoverInfo[] },
 ): void {
   const { usage } = answer;
   res.writeHead(200, { "content-type": "application/json" });
@@ -445,6 +625,7 @@ function sendCompletion(
         total_tokens: usage.inputTokens + usage.outputTokens,
         ...(usage.estimated ? { estimated: true } : {}),
       },
+      ...(answer.failovers.length > 0 ? { failovers: answer.failovers } : {}),
     }),
   );
 }

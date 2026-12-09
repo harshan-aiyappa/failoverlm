@@ -20,6 +20,12 @@ week · G4 public at the kickoff post · G5 per slice.
 they're answered after building the code they're about. S1 closes with the Lesson 1 and 2 questions.
 Licence: Apache 2.0.
 
+**Changed 9 Dec 2026:** build first, learn after. The learning moves to two checkpoints: after S3
+(before the midpoint post) I go through S0–S3 file by file, my code and everything around it, and
+answer the Lesson 1–4 questions; after S8 (before the ship post) the same for S4–S8. The exercises
+stay mine and are written during the build. A slice is *built* when its code, tests and numbers are
+in, and *closed* at its checkpoint.
+
 **Budget (8 Dec 2026): 0.** Everything in v1 runs on open-source tools and free tiers. One purchase is on
 the table, decided when it's needed, not before: **$10 of OpenRouter credits, one-off**. It lifts the
 free-model limit from 50 to 1,000 requests a day (the credits themselves aren't spent on free models), and
@@ -90,7 +96,7 @@ March 2027**.
 - Personal account and identity.
 - No push or merge without my word.
 - Measured numbers only; an empty cell beats a guessed one.
-- A slice isn't done until its `NUMBERS.md` rows are filled in, its tests pass, and I can explain it.
+- A slice isn't closed until its `NUMBERS.md` rows are filled in, its tests pass, and I can explain it (at its checkpoint).
 
 ## The pitch, once it ships
 

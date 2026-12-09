@@ -9,11 +9,13 @@ const ollama: ResolvedTarget = {
   providerName: "ollama",
   provider: { baseUrl: "http://localhost:11434/v1/", ...TIMERS },
   model: "mistral",
+  continuation: "prefill",
 };
 const openrouter: ResolvedTarget = {
   providerName: "openrouter",
   provider: { baseUrl: "https://openrouter.ai/api/v1", apiKeyEnv: "OPENROUTER_API_KEY", ...TIMERS },
   model: "google/gemma-4-26b-a4b-it:free",
+  continuation: "instruction",
 };
 const request: ChatRequest = {
   model: "default",

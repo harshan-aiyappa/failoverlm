@@ -290,15 +290,17 @@ describe("the chain, end to end against the fake provider", () => {
   });
 
   describe("timers", () => {
-    it("the token-gap timer ends an answer that stalls part way", async () => {
+    it("the token-gap timer catches an answer that stalls part way, and the backup carries on", async () => {
       fake.script("primary", { failAfterTokens: 3, failMode: "stall" });
+      fake.script("backup", { text: " brown fox jumps over the lazy dog." });
       const started = performance.now();
       const { res, events } = await streamed("quick");
       assert.equal(res.status, 200);
-      assert.equal(textOf(events), "The quick brown");
-      const last = chunksOf(events).at(-1) as Record<string, unknown>;
-      assert.equal((last.error as Record<string, unknown>).code, "upstream_error");
-      assert.equal(lastTrace().outcome, "upstream_stalled");
+      assert.equal(textOf(events), DEFAULT_TEXT);
+      assert.equal(lastTrace().outcome, "ok");
+      const failover = lines("failover")[0] as LogFields;
+      assert.equal(failover.reason, "upstream_stalled");
+      assert.ok(Number(failover.silentMs) >= 190 && Number(failover.silentMs) < 600, `stall caught after ${failover.silentMs} ms of silence (limit 200)`);
       assert.ok(performance.now() - started < 1_500, "cut at the 200 ms gap, not left hanging");
     });
 
