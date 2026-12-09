@@ -47,6 +47,12 @@ export interface Scenario {
   finishReason?: FinishReason;
   /** Leave usage out even when the request asks for it, as some providers do. */
   omitUsage?: boolean;
+  /**
+   * Behave like a model that can continue a partial answer: if the request's
+   * assistant message (the last message, or the one before a closing user
+   * message) is the start of `text`, send only the rest of `text`.
+   */
+  continues?: boolean;
 }
 
 export interface ChatMessage {
@@ -110,6 +116,7 @@ const SCENARIO_FIELDS = new Map<string, "string" | "number" | "boolean">([
   ["failMode", "string"],
   ["finishReason", "string"],
   ["omitUsage", "boolean"],
+  ["continues", "boolean"],
 ]);
 
 const SSE_HEADERS = {
@@ -235,7 +242,7 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
       signal,
       id: `chatcmpl-fake-${nextId++}`,
       created: Math.floor(Date.now() / 1000),
-      tokens: tokenize(scenario.text ?? DEFAULT_TEXT),
+      tokens: tokenize(answerText(scenario, body)),
     };
 
     if (scenario.status !== undefined && scenario.status !== 200) {
@@ -410,6 +417,17 @@ async function answerOnce(reply: Reply): Promise<void> {
       usage: usage(body, tokens.length),
     }),
   );
+}
+
+/** The text to send: all of it, or, for a scenario that continues, what's left after the partial answer it was given. */
+function answerText(scenario: Scenario, body: ChatRequest): string {
+  const text = scenario.text ?? DEFAULT_TEXT;
+  if (scenario.continues !== true) return text;
+  const messages = body.messages;
+  const last = messages.at(-1);
+  const partial = last?.role === "assistant" ? last : last?.role === "user" && messages.at(-2)?.role === "assistant" ? messages.at(-2) : undefined;
+  const seen = typeof partial?.content === "string" ? partial.content : "";
+  return seen !== "" && text.startsWith(seen) ? text.slice(seen.length) : text;
 }
 
 function failurePoint(scenario: Scenario): number | undefined {

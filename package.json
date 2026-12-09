@@ -16,7 +16,9 @@
     "fake": "node scripts/fake-provider.ts",
     "gateway": "node scripts/gateway.ts",
     "measure:overhead": "node scripts/measure-overhead.ts",
-    "measure:failover": "node scripts/measure-failover.ts"
+    "measure:failover": "node scripts/measure-failover.ts",
+    "measure:midstream": "node scripts/measure-midstream.ts",
+    "measure:joins": "node scripts/measure-joins.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
