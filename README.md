@@ -92,7 +92,7 @@ a gateway any app can use.
 | S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | Done (PR #2, 8 Dec 2026) |
 | S2 | Before the first token: routes, timers, error classes, circuit breaker | Built (PR #3–#5, 9 Dec 2026); closes at checkpoint 1 |
 | S3 | Mid-stream failover | Built except exercise 3 (the join cleaner); closes at checkpoint 1 |
-| S4 | Cost ledger and budgets | — |
+| S4 | Cost ledger and budgets | Built except exercise 4 (crash-safe holds in Lua); closes at checkpoint 2 |
 | S5 | Prompt registry and output checks | — |
 | S6 | Security: keys, redaction, adversarial tests | — |
 | S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | — |
@@ -114,13 +114,25 @@ npm run measure:overhead   # the latency the gateway adds (--self-check: the har
 npm run measure:failover   # S2's numbers: failed requests when the primary dies before the first token, calls to an open circuit
 npm run measure:midstream  # S3's numbers: failed requests when the primary dies mid-stream, time to detect a stall
 npm run measure:joins      # S3's clean-join rate, with real models through Ollama (local, takes minutes)
+
+docker compose up -d       # Valkey and Postgres for budgets and the ledger (loopback only)
+npm run gateway -- --config config/failoverlm.budgets.example.json   # the gateway with budgets on
+npm run measure:money      # S4's numbers: bursts against a cap, double charges, attribution, the crash leak
+npm run money:rebuild      # reset today's budget counters from the ledger (--dry-run to look first)
 ```
+
+Without Docker, the tests that need Valkey or Postgres are skipped with a reason; CI runs them
+against service containers and fails if a store is missing.
 
 Copy `.env.example` to `.env` for provider keys. Any OpenAI client works against the gateway by
 changing its base URL to `http://127.0.0.1:8080/v1` and using a route name (`default`, `hosted-free`,
 `test`) as the model. If another model takes over an answer part way through, the stream carries one
 extra chunk with an empty delta and a `failover` field (who took over, from whom, how, and after how
 many characters); a single JSON reply lists `failovers`. Clients that don't know the field skip it.
+
+With budgets on, a request says who pays with `x-failoverlm-tenant` and `x-failoverlm-feature`
+headers (until tenant keys arrive in S6; without them it's charged to `default` / `unspecified`). A
+spent budget is HTTP 402 with code `budget_exhausted` and the reset time, never a 429.
 
 ## Repo map
 
@@ -140,6 +152,7 @@ many characters); a single JSON reply lists `failovers`. Clients that don't know
 | [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime: TypeScript, a library plus a thin service | Accepted |
 | [0002](docs/decisions/0002-breaker-state-in-process.md) | Breaker state in each process; budgets in Redis | Proposed |
 | [0003](docs/decisions/0003-mid-stream-continuation.md) | Continuing a broken answer on another model | Proposed |
+| [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Proposed |
 
 ## Licence
 
