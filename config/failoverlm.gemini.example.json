@@ -1,0 +1,19 @@
+{
+  "server": { "host": "127.0.0.1", "port": 8080 },
+  "providers": {
+    "gemini": {
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "dialect": "gemini",
+      "apiKeyEnv": "GEMINI_API_KEY"
+    },
+    "ollama": { "baseUrl": "http://localhost:11434/v1", "firstTokenTimeoutMs": 30000 }
+  },
+  "routes": {
+    "gemini-free": {
+      "targets": [
+        { "provider": "gemini", "model": "gemini-flash-latest", "continuation": "instruction" },
+        { "provider": "ollama", "model": "mistral", "continuation": "prefill" }
+      ]
+    }
+  }
+}

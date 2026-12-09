@@ -52,6 +52,17 @@ describe("config", () => {
     assert.equal(resolveRoute(config, "hosted-free")?.personalData, "redact");
   });
 
+  it("accepts the Gemini example config, given its key", async () => {
+    const GEMINI = fileURLToPath(new URL("../config/failoverlm.gemini.example.json", import.meta.url));
+    const config = await loadConfig(GEMINI, { GEMINI_API_KEY: "test-key" });
+    assert.equal(config.providers.gemini?.dialect, "gemini");
+    assert.deepEqual(
+      resolveRoute(config, "gemini-free")?.targets.map((target) => target.provider.dialect),
+      ["gemini", "openai"],
+    );
+    await assert.rejects(loadConfig(GEMINI, {}), /needs GEMINI_API_KEY, which is not set/);
+  });
+
   it("fails at startup when a route needs a key that isn't set", () => {
     const config = base();
     config.routes["hosted"] = { targets: [{ provider: "openrouter", model: "some/model:free" }] };
@@ -100,7 +111,7 @@ describe("config", () => {
   });
 
   it("knows which providers are on this machine", () => {
-    const timers = { firstTokenTimeoutMs: 1, tokenGapTimeoutMs: 1 };
+    const timers = { dialect: "openai", firstTokenTimeoutMs: 1, tokenGapTimeoutMs: 1 } as const;
     for (const [baseUrl, local] of [
       ["http://localhost:11434/v1", true],
       ["http://127.0.0.1:8787/v1", true],
@@ -173,7 +184,7 @@ describe("config", () => {
     };
     (config.providers.ollama as Record<string, unknown>).firstTokenTimeoutMs = 30_000;
     const parsed = parseConfig(config, ENV);
-    const defaults = { firstTokenTimeoutMs: 10_000, tokenGapTimeoutMs: 8_000 };
+    const defaults = { dialect: "openai", firstTokenTimeoutMs: 10_000, tokenGapTimeoutMs: 8_000 };
     assert.deepEqual(resolveRoute(parsed, "default"), {
       name: "default",
       deadlineMs: 60_000,

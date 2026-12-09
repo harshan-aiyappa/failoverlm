@@ -17,9 +17,22 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { egressProblems } from "./security/egress.ts";
 
+/**
+ * The API family a provider speaks (src/providers/dialect.ts):
+ * - openai: chat completions (OpenRouter, Ollama's /v1, the fake provider);
+ * - gemini: Google's generateContent API (AI Studio).
+ */
+export const DIALECTS = ["openai", "gemini"] as const;
+export type DialectName = (typeof DIALECTS)[number];
+
 const ProviderSchema = z.strictObject({
-  /** OpenAI-compatible base URL, e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1 */
+  /**
+   * Base URL. openai: up to /v1, e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1.
+   * gemini: up to the version, e.g. https://generativelanguage.googleapis.com/v1beta.
+   */
   baseUrl: z.url({ protocol: /^https?$/ }),
+  /** Default "openai". */
+  dialect: z.enum(DIALECTS).default("openai"),
   /** Name of the environment variable holding the API key, e.g. OPENROUTER_API_KEY. */
   apiKeyEnv: z
     .string()
@@ -215,6 +228,10 @@ export function parseConfig(value: unknown, env: Env): GatewayConfig {
       if (provider === undefined) continue;
       if (route.localOnly && !isLocal(provider)) {
         problems.push(`routes.${routeName}: localOnly, but provider "${target.provider}" is not on this machine (${new URL(provider.baseUrl).host})`);
+      }
+      if (provider.dialect === "gemini" && target.continuation === "prefill") {
+        // Google's reference doesn't say a closing model turn is continued, so it's never assumed.
+        problems.push(`routes.${routeName}: ${label} speaks the gemini dialect, where prefill isn't documented; use "instruction"`);
       }
       const keyEnv = provider.apiKeyEnv;
       if (keyEnv !== undefined && !env[keyEnv]) {

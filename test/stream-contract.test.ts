@@ -16,6 +16,10 @@ import { streamContractProblems } from "./helpers/stream-contract.ts";
 const FIXTURES = [{ file: "ollama-openai-stream.sse", text: " Hello there!" }];
 
 describe("stream contract", () => {
+  it("a recorded Gemini stream reads cleanly through the gemini parser", {
+    todo: "record one real streamGenerateContent body once a GEMINI_API_KEY exists (free tier, synthetic text only)",
+  });
+
   for (const fixture of FIXTURES) {
     it(`holds for the recorded ${fixture.file}`, async () => {
       const body = await readFile(new URL(`fixtures/${fixture.file}`, import.meta.url), "utf8");

@@ -333,3 +333,56 @@ describe("fake provider", () => {
     await assert.rejects(reading);
   });
 });
+
+describe("fake provider, Gemini mode", () => {
+  let fake: FakeProvider;
+  before(async () => {
+    fake = await startFakeProvider();
+  });
+  afterEach(() => fake.reset());
+  after(() => fake.close());
+
+  const generate = (model: string, body: Record<string, unknown>, headers: Record<string, string> = {}) =>
+    fetch(`${fake.geminiBaseUrl}/models/${model}:streamGenerateContent?alt=sse`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Say something." }] }], ...body }),
+    });
+  const eventsOf = async (res: Response) => chunksOf(parseSse(await res.text()));
+
+  it("streams Gemini events, ends with a finish reason and usage, and sends no [DONE]", async () => {
+    const res = await generate("g", { generationConfig: { maxOutputTokens: 3 } });
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    assert.ok(!body.includes("[DONE]"));
+    const events = chunksOf(parseSse(body));
+    const text = events
+      .flatMap((event) => (event.candidates as { content: { parts: { text: string }[] } }[])[0]?.content.parts ?? [])
+      .map((part) => part.text)
+      .join("");
+    assert.equal(text, "The quick brown");
+    const last = events.at(-1) as { candidates: { finishReason: string }[]; usageMetadata: Record<string, number> };
+    assert.equal(last.candidates[0]?.finishReason, "MAX_TOKENS");
+    assert.deepEqual(last.usageMetadata, { promptTokenCount: 4, candidatesTokenCount: 3, totalTokenCount: 7 });
+    assert.equal(fake.requests[0]?.dialect, "gemini");
+    assert.equal(fake.requests[0]?.model, "g");
+  });
+
+  it("reports thinking apart from the answer, and errors in Google's shape", async () => {
+    const thinking = await eventsOf(await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ thoughtTokens: 30 }) }));
+    assert.equal((thinking.at(-1)?.usageMetadata as Record<string, number>).thoughtsTokenCount, 30);
+
+    const limited = await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ status: 429 }) });
+    assert.equal(limited.status, 429);
+    assert.deepEqual(await limited.json(), { error: { code: 429, message: "scripted error 429", status: "RESOURCE_EXHAUSTED" } });
+
+    const broken = await eventsOf(await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ failAfterTokens: 2 }) }));
+    assert.deepEqual(broken.at(-1)?.error, { code: 500, message: "Provider disconnected unexpectedly", status: "INTERNAL" });
+  });
+
+  it("refuses a malformed Gemini body the way the API names it", async () => {
+    const res = await generate("g", { contents: [{ role: "assistant", parts: [{ text: "x" }] }] });
+    assert.equal(res.status, 400);
+    assert.match(((await res.json()) as { error: { message: string } }).error.message, /either 'user' or 'model'/);
+  });
+});
