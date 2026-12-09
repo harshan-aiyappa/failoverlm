@@ -42,6 +42,16 @@ describe("config", () => {
     await assert.rejects(loadConfig(fileURLToPath(BUDGETS), ENV), /FAILOVERLM_VALKEY_URL is not set/);
   });
 
+  it("accepts the secure example config: budgets, tenant keys, an egress allow list", async () => {
+    const SECURE = new URL("../config/failoverlm.secure.example.json", import.meta.url);
+    const env = { ...ENV, FAILOVERLM_VALKEY_URL: "redis://127.0.0.1:6390", FAILOVERLM_DATABASE_URL: "postgres://failoverlm@127.0.0.1:5442/failoverlm" };
+    const config = await loadConfig(fileURLToPath(SECURE), env);
+    assert.equal(config.auth?.cacheMs, 5_000);
+    assert.equal(config.egress?.allow.length, 3);
+    assert.equal(resolveRoute(config, "default")?.personalData, "send");
+    assert.equal(resolveRoute(config, "hosted-free")?.personalData, "redact");
+  });
+
   it("fails at startup when a route needs a key that isn't set", () => {
     const config = base();
     config.routes["hosted"] = { targets: [{ provider: "openrouter", model: "some/model:free" }] };
@@ -131,6 +141,30 @@ describe("config", () => {
     await assert.rejects(loadConfig(path, ENV), /is not valid JSON/);
   });
 
+  it("redacts personal data by default; a route can send it as it is", () => {
+    const config = base();
+    config.routes["local"] = { targets: [{ provider: "ollama", model: "mistral" }], localOnly: true, personalData: "send" };
+    const parsed = parseConfig(config, ENV);
+    assert.equal(resolveRoute(parsed, "default")?.personalData, "redact");
+    assert.equal(resolveRoute(parsed, "local")?.personalData, "send");
+    config.routes["bad"] = { targets: [{ provider: "ollama", model: "mistral" }], personalData: "maybe" };
+    assert.throws(() => parseConfig(config, ENV), /routes\.bad\.personalData/);
+  });
+
+  it("needs the database for tenant keys, and checks providers against the egress allow list", () => {
+    const keys = { ...base(), auth: {} };
+    assert.throws(() => parseConfig(keys, ENV), /auth: FAILOVERLM_DATABASE_URL is not set/);
+    assert.equal(parseConfig(keys, { ...ENV, FAILOVERLM_DATABASE_URL: "postgres://x" }).auth?.cacheMs, 5_000);
+
+    const egress = (allow: string[]) => ({ ...base(), egress: { allow } });
+    assert.throws(() => parseConfig(egress(["https://openrouter.ai"]), ENV), /providers\.ollama: http:\/\/localhost:11434 is not in egress\.allow/);
+    assert.doesNotThrow(() => parseConfig(egress(["https://openrouter.ai", "http://localhost:11434"]), ENV));
+
+    const metadata = base();
+    (metadata.providers as Record<string, unknown>).cloud = { baseUrl: "http://169.254.169.254/v1" };
+    assert.throws(() => parseConfig(metadata, ENV), /providers\.cloud: 169\.254\.169\.254 is a link-local or metadata address/);
+  });
+
   it("resolves a route to its chain, with the timer and deadline defaults filled in", () => {
     const config = base();
     config.routes["chain"] = {
@@ -144,6 +178,7 @@ describe("config", () => {
       name: "default",
       deadlineMs: 60_000,
       maxOutputTokens: 1_024,
+      personalData: "redact",
       targets: [
         {
           providerName: "ollama",
@@ -157,6 +192,7 @@ describe("config", () => {
       name: "chain",
       deadlineMs: 20_000,
       maxOutputTokens: 1_024,
+      personalData: "redact",
       targets: [
         {
           providerName: "openrouter",

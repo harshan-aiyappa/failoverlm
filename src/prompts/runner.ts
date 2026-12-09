@@ -102,6 +102,8 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
         route,
         payer: context.payer,
         prompt: { id: prompt.id, version: prompt.version },
+        // Only the caller's values are untrusted: the template around them is ours.
+        untrustedText: Object.values(context.variables),
         res: sink,
         signal: context.signal,
         log,

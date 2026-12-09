@@ -41,6 +41,15 @@
  * - An attempt that fails before its first text releases its hold. One that
  *   answered is written to the ledger and settled: before the next target is
  *   tried after a break, otherwise after the client has its answer.
+ *
+ * Security (S6, docs/decisions/0006):
+ * - On a route with personalData "redact", emails, phone numbers and card,
+ *   Aadhaar and PAN numbers are replaced with placeholders before the first
+ *   attempt, so no provider (and no continuation) ever sees them. The answer
+ *   is kept in placeholder form, because a continuation is built from it;
+ *   placeholders are restored only on the way to the client.
+ * - User text is checked for signs of prompt injection. The flags go on the
+ *   trace and the ledger rows; nothing is decided by them.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ChatRequest } from "./api/chat-request.ts";
@@ -49,6 +58,8 @@ import { sendError } from "./api/server.ts";
 import type { Env, ResolvedTarget } from "./config.ts";
 import type { LogFields } from "./log.ts";
 import type { Hold, Money } from "./money/money.ts";
+import { createRedactor } from "./security/redact.ts";
+import { suspicionsIn } from "./security/suspicious.ts";
 import { startAttempt } from "./routing/attempt.ts";
 import type { OpenStream } from "./routing/attempt.ts";
 import type { CircuitBreaker } from "./routing/circuit-breaker.ts";
@@ -159,8 +170,13 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
 
   return async (context) => {
     const { route, res, signal, payer } = context;
+    // Personal data is replaced before any provider sees it; the mapping lives only in this request.
+    const redactor = route.personalData === "redact" ? createRedactor() : undefined;
+    const messages = redactor === undefined ? context.request.messages : context.request.messages.map((message) => ({ ...message, content: redactor.redact(message.content) }));
+    const untrusted = context.untrustedText ?? context.request.messages.filter((message) => message.role === "user").map((message) => message.content);
+    const suspicious = [...new Set(untrusted.flatMap(suspicionsIn))];
     // The route's output cap bounds every call, so a budget hold is a real worst case.
-    const request = { ...context.request, max_tokens: Math.min(context.request.max_tokens ?? route.maxOutputTokens, route.maxOutputTokens) };
+    const request = { ...context.request, messages, max_tokens: Math.min(context.request.max_tokens ?? route.maxOutputTokens, route.maxOutputTokens) };
     const started = performance.now();
     const deadline = started + route.deadlineMs;
     const elapsed = () => Math.round(performance.now() - started);
@@ -182,8 +198,20 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         outcome,
         totalMs: elapsed(),
         attempts,
+        ...securityFields(),
         ...fields,
       });
+    /** Counts and flag names only: never the values or the mapping. */
+    const securityFields = (): LogFields => {
+      const redacted = redactor === undefined ? 0 : Object.values(redactor.counts()).reduce((sum, count) => sum + count, 0);
+      const restore = redactor?.restoreCounts();
+      return {
+        redacted: redacted > 0 ? redacted : undefined,
+        placeholdersRestored: restore !== undefined && restore.restored > 0 ? restore.restored : undefined,
+        placeholdersUnmatched: restore !== undefined && restore.unmatched > 0 ? restore.unmatched : undefined,
+        suspicious: suspicious.length > 0 ? suspicious.join(",") : undefined,
+      };
+    };
     const logAttempt = (event: "attempt" | "attempt_end", target: ResolvedTarget, result: string, fields: LogFields = {}) =>
       context.log(event, {
         requestId: context.requestId,
@@ -256,6 +284,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
               target,
               sent,
               ...(context.prompt !== undefined ? { prompt: context.prompt } : {}),
+              ...(suspicious.length > 0 ? { suspicious } : {}),
             });
             if (reservation.status === "denied") {
               tried.push({ target, skipped: "budget", scope: reservation.scope, resetsAt: reservation.resetsAt });
@@ -351,8 +380,13 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     const ttftMs = elapsed();
     const encoder = createSseEncoder({ id: `chatcmpl-${context.requestId}`, model: first.target.model, created: Math.floor(Date.now() / 1000) });
     const holdBack = createHoldBack();
-    /** Everything the client has been sent (streaming), or will be sent (a single reply). */
+    /**
+     * Everything the client has been sent (streaming), or will be sent (a single reply), in the
+     * model's form: with placeholders, if personal data was redacted. Continuations are built from it.
+     */
     let emitted = "";
+    /** Puts redacted values back on the way out; holds back a placeholder cut in half. */
+    const restoring = redactor?.stream();
     const usages: Usage[] = [];
     const failovers: FailoverInfo[] = [];
     let joinsBroken = 0;
@@ -365,7 +399,14 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     const emit = (text: string) => {
       if (text === "") return;
       emitted += text;
-      if (streaming) write(encoder.delta(text));
+      if (!streaming) return;
+      const out = restoring === undefined ? text : restoring.push(text);
+      if (out !== "") write(encoder.delta(out));
+    };
+    /** Before a stream's last chunk: whatever the restorer still holds. */
+    const flushRestoring = () => {
+      const out = restoring?.flush() ?? "";
+      if (streaming && out !== "") write(encoder.delta(out));
     };
     const fields = (): LogFields => {
       const total = sumUsage(usages);
@@ -477,6 +518,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
      */
     const fail = (outcome: AnswerBreak, target: ResolvedTarget, held: string, continuationTried: Tried[]) => {
       emit(held);
+      flushRestoring();
       trace(outcome, target, fields());
       const message =
         FAILURE_MESSAGES[outcome] + (continuationTried.length > 0 ? `, and no target could continue it: ${describeTried(continuationTried)}` : "");
@@ -496,6 +538,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
      */
     const endForBudget = (brokeWith: AnswerBreak, stop: Tried & { skipped: string }, target: ResolvedTarget, held: string, continuationTried: Tried[]) => {
       emit(held);
+      flushRestoring();
       const exhausted = stop.skipped === "budget";
       const code: Outcome = exhausted ? "budget_exhausted" : "budget_store_unavailable";
       trace(code, target, { ...fields(), brokeWith });
@@ -516,7 +559,10 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     /** The answer is complete: flush the held-back word and finish. */
     const finish = (target: ResolvedTarget, finishReason: string) => {
       emit(holdBack.flush());
+      flushRestoring();
       const total = sumUsage(usages);
+      // A single reply is restored as a whole, before the trace counts what was restored.
+      const text = streaming || redactor === undefined ? emitted : redactor.restore(emitted);
       trace("ok", target, { ...fields(), finishReason });
       if (streaming) {
         write(encoder.finish(finishReason));
@@ -524,7 +570,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         res.end(encoder.done());
         return;
       }
-      sendCompletion(res, { id: `chatcmpl-${context.requestId}`, model: target.model, text: emitted, finishReason, usage: total, failovers });
+      sendCompletion(res, { id: `chatcmpl-${context.requestId}`, model: target.model, text, finishReason, usage: total, failovers });
     };
 
     let current: Answering = first;

@@ -31,6 +31,8 @@ import { costMicros } from "./prices.ts";
 export interface Payer {
   tenant: string;
   feature: string;
+  /** The tenant key that named the tenant (S6), when keys are on. */
+  keyId?: string;
 }
 
 export interface AttemptToReserve extends Payer {
@@ -42,6 +44,8 @@ export interface AttemptToReserve extends Payer {
   sent: ChatRequest;
   /** The registered prompt, when the request is a prompt run (S5). */
   prompt?: { id: string; version: number };
+  /** Suspicious-input flags on the request (S6), recorded for review. */
+  suspicious?: readonly string[];
 }
 
 export interface AttemptResult {
@@ -164,6 +168,8 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               provider: target.providerName,
               model: target.model,
               ...(attempt.prompt !== undefined ? { promptId: attempt.prompt.id, promptVersion: attempt.prompt.version } : {}),
+              ...(attempt.keyId !== undefined ? { keyId: attempt.keyId } : {}),
+              ...(attempt.suspicious !== undefined && attempt.suspicious.length > 0 ? { suspicious: attempt.suspicious } : {}),
               inputTokens: usage.inputTokens,
               outputTokens: usage.outputTokens,
               usageSource: usage.estimated ? "estimated" : "exact",
@@ -202,6 +208,6 @@ function errorName(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}`.slice(0, 200) : "unknown";
 }
 
-function flatten(row: AttemptRow): Record<string, string | number> {
-  return { ...row, startedAt: row.startedAt.toISOString(), endedAt: row.endedAt.toISOString() };
+function flatten(row: AttemptRow): Record<string, string | number | undefined> {
+  return { ...row, startedAt: row.startedAt.toISOString(), endedAt: row.endedAt.toISOString(), suspicious: row.suspicious?.join(",") };
 }

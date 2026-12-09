@@ -14,6 +14,11 @@
  *
  * Prompts are read from prompts/ (--prompts to change it). A released prompt
  * whose file changed, or a pin to a version that isn't there, stops it.
+ *
+ * With tenant keys on (`auth` in the config, e.g. config/failoverlm.secure.example.json),
+ * every request needs a key (npm run keys -- create --tenant <name>); keys
+ * live in Postgres, which must be reachable to start. Without `auth`, the
+ * tenant header says who pays and the start-up line says keys are off.
  */
 import { existsSync } from "node:fs";
 import { once } from "node:events";
@@ -30,6 +35,9 @@ import { createMoney } from "../src/money/money.ts";
 import type { Money } from "../src/money/money.ts";
 import { PromptError, loadPrompts, pinProblems } from "../src/prompts/registry.ts";
 import { createPromptRunner } from "../src/prompts/runner.ts";
+import { createKeyAuth, createPostgresKeyStore } from "../src/security/keys.ts";
+import type { KeyAuth } from "../src/security/keys.ts";
+import { createRateLimiter } from "../src/security/rate-limit.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const envFile = `${root}.env`;
@@ -85,6 +93,25 @@ if (config.money !== undefined) {
   money = createMoney({ config: config.money, store, ledger, log });
 }
 
+let keys: KeyAuth | undefined;
+if (config.auth !== undefined) {
+  const keyStore = createPostgresKeyStore({ url: process.env[DATABASE_URL_ENV] ?? "" });
+  const closeBudgetStores = closeStores;
+  closeStores = async () => {
+    await closeBudgetStores();
+    await keyStore.close();
+  };
+  try {
+    await keyStore.ping();
+    await keyStore.migrate();
+  } catch (error) {
+    console.error(`Tenant keys are on, but Postgres (${DATABASE_URL_ENV}) isn't usable: ${error instanceof Error ? error.message : "unknown error"}. Is docker compose up?`);
+    await closeStores();
+    process.exit(1);
+  }
+  keys = createKeyAuth({ store: keyStore, cacheMs: config.auth.cacheMs });
+}
+
 let registry;
 try {
   registry = await loadPrompts(values.prompts);
@@ -107,11 +134,12 @@ const server = createGatewayServer({
   log,
   chat,
   prompts: { registry, run: createPromptRunner({ chat }), drafts: values.drafts },
+  ...(keys !== undefined ? { auth: { keys, limiter: createRateLimiter() } } : {}),
 });
 server.listen(config.server.port, config.server.host);
 await once(server, "listening");
 const { port } = server.address() as AddressInfo;
-log("listening", { url: `http://${config.server.host}:${port}`, routes: Object.keys(config.routes).join(", "), budgets: money !== undefined, prompts: registry.all().filter((prompt) => prompt.released || values.drafts).length });
+log("listening", { url: `http://${config.server.host}:${port}`, routes: Object.keys(config.routes).join(", "), budgets: money !== undefined, keys: keys !== undefined, prompts: registry.all().filter((prompt) => prompt.released || values.drafts).length });
 
 const stop = (signal: string): void => {
   log("stopping", { signal });
