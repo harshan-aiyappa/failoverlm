@@ -1,18 +1,41 @@
 /**
  * The gateway's HTTP layer: request ids, size limits, validation, route lookup,
- * OpenAI-style errors and one log line per request. What happens to a valid
- * chat request is the ChatHandler's job, so this layer can be tested without a
- * provider, and the chat pipeline without HTTP.
+ * who pays, OpenAI-style errors and one log line per request. What happens to
+ * a valid chat request is the ChatHandler's job, and to a prompt run the
+ * PromptRunHandler's, so this layer can be tested without a provider, and the
+ * pipelines without HTTP.
+ *
+ *   POST /v1/chat/completions   OpenAI-compatible chat, streamed or not
+ *   POST /v1/prompts/run        a registered prompt, checked (S5)
+ *   GET  /health
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import { resolveRoute, routeNames } from "../config.ts";
 import type { GatewayConfig, ResolvedRoute } from "../config.ts";
 import type { Logger } from "../log.ts";
 import { parseChatRequest } from "./chat-request.ts";
 import type { ChatRequest } from "./chat-request.ts";
 import type { Payer } from "../money/money.ts";
+import type { PromptRegistry } from "../prompts/registry.ts";
+import { selectPrompt } from "../prompts/registry.ts";
+import type { PromptRunHandler } from "../prompts/runner.ts";
+import { parsePromptRun } from "./prompt-request.ts";
+
+/**
+ * The part of an HTTP response the handlers write to. A real ServerResponse is
+ * one; src/api/capture.ts is another, for a handler calling the chat handler
+ * itself (the prompt runner).
+ */
+export interface ResponseSink {
+  readonly headersSent: boolean;
+  readonly destroyed: boolean;
+  setHeader(name: string, value: string): unknown;
+  writeHead(status: number, headers?: Record<string, string>): unknown;
+  write(chunk: string): unknown;
+  end(chunk?: string): unknown;
+}
 
 export interface ChatContext {
   requestId: string;
@@ -20,7 +43,9 @@ export interface ChatContext {
   route: ResolvedRoute;
   /** Who pays: from the tenant and feature headers until tenant keys arrive (S6). */
   payer: Payer;
-  res: ServerResponse;
+  /** Set when the request is a run of a registered prompt (S5): recorded on every ledger row. */
+  prompt?: { id: string; version: number };
+  res: ResponseSink;
   /** Aborts when the client disconnects. */
   signal: AbortSignal;
   log: Logger;
@@ -32,9 +57,19 @@ export interface GatewayServerOptions {
   config: GatewayConfig;
   chat: ChatHandler;
   log: Logger;
+  /** Registered prompts (S5). Without it, /v1/prompts/run is a 404. */
+  prompts?: {
+    registry: PromptRegistry;
+    run: PromptRunHandler;
+    /** Serve versions that aren't in prompts.lock.json yet. */
+    drafts?: boolean;
+    /** Picks canary requests. Default Math.random. */
+    random?: () => number;
+  };
 }
 
 const CHAT_PATH = "/v1/chat/completions";
+const PROMPT_PATH = "/v1/prompts/run";
 const MAX_BODY_BYTES = 1_000_000;
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
 /** Until S6's tenant keys, a request says who pays. Without the headers it's charged to default / unspecified. */
@@ -42,7 +77,7 @@ export const TENANT_HEADER = "x-failoverlm-tenant";
 export const FEATURE_HEADER = "x-failoverlm-feature";
 const PAYER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
-export function createGatewayServer({ config, chat, log }: GatewayServerOptions): Server {
+export function createGatewayServer({ config, chat, log, prompts }: GatewayServerOptions): Server {
   return createServer((req, res) => {
     const started = performance.now();
     const header = req.headers["x-request-id"];
@@ -76,7 +111,8 @@ export function createGatewayServer({ config, chat, log }: GatewayServerOptions)
         res.end(JSON.stringify({ status: "ok" }));
         return;
       }
-      if (path !== CHAT_PATH) return sendError(res, 404, "invalid_request_error", `no route for ${path}`);
+      const kind = path === CHAT_PATH ? "chat" : path === PROMPT_PATH && prompts !== undefined ? "prompt" : undefined;
+      if (kind === undefined) return sendError(res, 404, "invalid_request_error", `no route for ${path}`);
       if (req.method !== "POST") return sendError(res, 405, "invalid_request_error", "use POST");
 
       const raw = await readBody(req);
@@ -88,21 +124,37 @@ export function createGatewayServer({ config, chat, log }: GatewayServerOptions)
         return sendError(res, 400, "invalid_request_error", "body is not valid JSON");
       }
 
-      const parsed = parseChatRequest(json);
-      if (!parsed.ok) return sendError(res, 400, "invalid_request_error", parsed.message, parsed.param);
-
-      const route = resolveRoute(config, parsed.request.model);
-      if (route === undefined) {
-        return sendError(
-          res,
-          404,
-          "invalid_request_error",
-          `unknown route "${parsed.request.model}"; configured routes: ${routeNames(config).join(", ")}`,
-          "model",
-          "model_not_found",
-        );
+      let dispatch: (payer: Payer, signal: AbortSignal) => Promise<void>;
+      if (kind === "chat") {
+        const parsed = parseChatRequest(json);
+        if (!parsed.ok) return sendError(res, 400, "invalid_request_error", parsed.message, parsed.param);
+        const route = resolveRoute(config, parsed.request.model);
+        if (route === undefined) return unknownRoute(parsed.request.model, "model");
+        routeName = route.name;
+        dispatch = (payer, signal) => chat({ requestId, request: parsed.request, route, payer, res, signal, log });
+      } else {
+        const parsed = parsePromptRun(json);
+        if (!parsed.ok) return sendError(res, 400, "invalid_request_error", parsed.message, parsed.param);
+        const { request } = parsed;
+        const route = resolveRoute(config, request.route);
+        if (route === undefined) return unknownRoute(request.route, "route");
+        routeName = route.name;
+        const registered = prompts as NonNullable<typeof prompts>;
+        const selected = selectPrompt(registered.registry, config.prompts, request.promptId, request.version, registered);
+        if (!selected.ok) return sendError(res, 404, "invalid_request_error", selected.message, "prompt", "prompt_not_found");
+        dispatch = (payer, signal) =>
+          registered.run({
+            requestId,
+            prompt: selected.prompt,
+            selectedBy: selected.selectedBy,
+            route,
+            variables: request.variables,
+            payer,
+            res,
+            signal,
+            log,
+          });
       }
-      routeName = route.name;
 
       const payer = payerOf(req);
       if (typeof payer === "string") return sendError(res, 400, "invalid_request_error", payer, undefined, "invalid_payer");
@@ -114,7 +166,11 @@ export function createGatewayServer({ config, chat, log }: GatewayServerOptions)
       res.on("close", () => {
         if (!res.writableFinished) clientGone.abort();
       });
-      await chat({ requestId, request: parsed.request, route, payer, res, signal: clientGone.signal, log });
+      await dispatch(payer, clientGone.signal);
+    }
+
+    function unknownRoute(name: string, param: string): void {
+      sendError(res, 404, "invalid_request_error", `unknown route "${name}"; configured routes: ${routeNames(config).join(", ")}`, param, "model_not_found");
     }
   });
 }
@@ -134,7 +190,7 @@ function payerOf(req: IncomingMessage): Payer | string {
 }
 
 export function sendError(
-  res: ServerResponse,
+  res: ResponseSink,
   status: number,
   type: string,
   message: string,

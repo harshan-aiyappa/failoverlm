@@ -40,6 +40,8 @@ export interface AttemptToReserve extends Payer {
   target: ResolvedTarget;
   /** The request this attempt sends: its messages and max_tokens size the hold. */
   sent: ChatRequest;
+  /** The registered prompt, when the request is a prompt run (S5). */
+  prompt?: { id: string; version: number };
 }
 
 export interface AttemptResult {
@@ -161,6 +163,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               route: route.name,
               provider: target.providerName,
               model: target.model,
+              ...(attempt.prompt !== undefined ? { promptId: attempt.prompt.id, promptVersion: attempt.prompt.version } : {}),
               inputTokens: usage.inputTokens,
               outputTokens: usage.outputTokens,
               usageSource: usage.estimated ? "estimated" : "exact",

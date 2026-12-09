@@ -42,10 +42,9 @@
  *   answered is written to the ledger and settled: before the next target is
  *   tried after a break, otherwise after the client has its answer.
  */
-import type { ServerResponse } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ChatRequest } from "./api/chat-request.ts";
-import type { ChatHandler } from "./api/server.ts";
+import type { ChatHandler, ResponseSink } from "./api/server.ts";
 import { sendError } from "./api/server.ts";
 import type { Env, ResolvedTarget } from "./config.ts";
 import type { LogFields } from "./log.ts";
@@ -179,6 +178,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         provider: target?.providerName,
         model: target?.model,
         stream: streaming,
+        prompt: context.prompt === undefined ? undefined : `${context.prompt.id}@${context.prompt.version}`,
         outcome,
         totalMs: elapsed(),
         attempts,
@@ -248,7 +248,15 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           }
           let hold: Hold | undefined;
           if (money !== undefined) {
-            const reservation = await money.reserve({ ...payer, requestId: context.requestId, attemptNo: attempts + 1, route, target, sent });
+            const reservation = await money.reserve({
+              ...payer,
+              requestId: context.requestId,
+              attemptNo: attempts + 1,
+              route,
+              target,
+              sent,
+              ...(context.prompt !== undefined ? { prompt: context.prompt } : {}),
+            });
             if (reservation.status === "denied") {
               tried.push({ target, skipped: "budget", scope: reservation.scope, resetsAt: reservation.resetsAt });
               logAttempt("attempt", target, "skipped_budget");
@@ -721,7 +729,7 @@ const FAILURE_MESSAGES: Record<AnswerBreak, string> = {
 
 /** The single JSON reply for a client that didn't ask to stream. */
 function sendCompletion(
-  res: ServerResponse,
+  res: ResponseSink,
   answer: { id: string; model: string; text: string; finishReason: string; usage: Usage; failovers: FailoverInfo[] },
 ): void {
   const { usage } = answer;

@@ -1,0 +1,195 @@
+/**
+ * One run of a registered prompt (POST /v1/prompts/run): fill in its
+ * variables, send it down the route's chain like any chat request (failover,
+ * budgets and the ledger included), check what comes back, and return the
+ * checked value.
+ *
+ * - Never streamed: the output is checked whole before the caller sees any of
+ *   it (Lesson 6).
+ * - At most one repair: the model gets its reply back with the checks' exact
+ *   errors and is asked once to correct it. Repair loops cost tokens and
+ *   rarely converge; a second failure is an honest 502.
+ * - The repair is its own chat request, `<request id>.repair`, so the ledger
+ *   shows what the repair cost.
+ * - Upstream errors (402, 429, 502, 504…) reach the caller as the chat
+ *   handler wrote them.
+ */
+import type { ChatMessage, ChatRequest } from "../api/chat-request.ts";
+import { captureResponse } from "../api/capture.ts";
+import type { ChatHandler, ResponseSink } from "../api/server.ts";
+import { sendError } from "../api/server.ts";
+import type { ResolvedRoute } from "../config.ts";
+import type { Logger } from "../log.ts";
+import type { Payer } from "../money/money.ts";
+import { checkOutput as defaultCheck } from "../checks/output-checks.ts";
+import type { CheckResult, ModelOutput, OutputSpec } from "../checks/types.ts";
+import type { Prompt } from "./registry.ts";
+import { promptKey, renderPrompt } from "./registry.ts";
+
+export interface PromptRunContext {
+  requestId: string;
+  prompt: Prompt;
+  /** How this version was chosen, for the log: named by the request, the config's pin, its canary, or the latest. */
+  selectedBy: "request" | "pin" | "canary" | "latest";
+  route: ResolvedRoute;
+  variables: Readonly<Record<string, string>>;
+  payer: Payer;
+  res: ResponseSink;
+  signal: AbortSignal;
+  log: Logger;
+}
+
+export type PromptRunHandler = (context: PromptRunContext) => Promise<void>;
+
+export interface PromptRunnerOptions {
+  chat: ChatHandler;
+  /** The output checks. Default: src/checks/output-checks.ts (exercise 5). */
+  check?: (output: ModelOutput, spec: OutputSpec) => CheckResult;
+}
+
+/** The message after a failed check: the errors, exactly, and one request to correct them. */
+export function repairMessage(errors: readonly string[], format: "text" | "json"): string {
+  return (
+    `Your reply failed these checks:\n${errors.map((error) => `- ${error}`).join("\n")}\n` +
+    `Reply again with only the corrected ${format === "json" ? "JSON object" : "text"}, and nothing else.`
+  );
+}
+
+interface Completion {
+  text: string;
+  finishReason: string;
+  model: string;
+  usage: { prompt_tokens: number; completion_tokens: number; estimated?: boolean };
+  failovers: unknown[];
+}
+
+type Called = { ok: true; completion: Completion } | { ok: false; status: number; headers: Record<string, string>; body: string };
+
+export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerOptions): PromptRunHandler {
+  return async (context) => {
+    const { prompt, route, res, log } = context;
+    const started = performance.now();
+    const key = promptKey(prompt);
+    const trace = (outcome: string, fields: Record<string, string | number | boolean | undefined> = {}) =>
+      log("prompt_run", {
+        requestId: context.requestId,
+        prompt: key,
+        selectedBy: context.selectedBy,
+        route: route.name,
+        outcome,
+        ms: Math.round(performance.now() - started),
+        ...fields,
+      });
+
+    const rendered = renderPrompt(prompt, context.variables);
+    if (!rendered.ok) {
+      trace("invalid_variables");
+      return sendError(res, 400, "invalid_request_error", rendered.message, "variables", "invalid_variables");
+    }
+
+    const base: ChatRequest = {
+      model: route.name,
+      messages: rendered.messages,
+      stream: false,
+      ...(prompt.params.temperature !== undefined ? { temperature: prompt.params.temperature } : {}),
+      ...(prompt.params.max_tokens !== undefined ? { max_tokens: prompt.params.max_tokens } : {}),
+    };
+    const call = async (messages: ChatMessage[], requestId: string): Promise<Called> => {
+      const sink = captureResponse();
+      await chat({
+        requestId,
+        request: { ...base, messages },
+        route,
+        payer: context.payer,
+        prompt: { id: prompt.id, version: prompt.version },
+        res: sink,
+        signal: context.signal,
+        log,
+      });
+      const { status, headers, body } = sink.captured();
+      if (status !== 200) return { ok: false, status, headers, body };
+      return { ok: true, completion: completionOf(body) };
+    };
+    const relay = (failed: Extract<Called, { ok: false }>, repairs: number) => {
+      if (failed.status === 0) return trace("client_closed", { repairs }); // the client left: nothing to send
+      trace("upstream_error", { repairs, status: failed.status });
+      res.writeHead(failed.status, { ...failed.headers, "content-type": failed.headers["content-type"] ?? "application/json" });
+      res.end(failed.body);
+    };
+
+    const first = await call(rendered.messages, context.requestId);
+    if (!first.ok) return relay(first, 0);
+    let result = check({ text: first.completion.text, finishReason: first.completion.finishReason }, prompt.spec);
+    const completions = [first.completion];
+
+    if (result.status === "repair") {
+      const errors = result.errors;
+      const messages: ChatMessage[] = [
+        ...rendered.messages,
+        { role: "assistant", content: first.completion.text },
+        { role: "user", content: repairMessage(errors, prompt.format) },
+      ];
+      const second = await call(messages, `${context.requestId}.repair`);
+      if (!second.ok) return relay(second, 1);
+      completions.push(second.completion);
+      result = check({ text: second.completion.text, finishReason: second.completion.finishReason }, prompt.spec);
+    }
+
+    const repairs = completions.length - 1;
+    // Error texts can quote the model's output, so the log keeps only how many there were.
+    if (result.status === "fail") {
+      trace(`output_${result.reason}`, { repairs, errors: result.errors.length });
+      const why = result.reason === "truncated" ? "was cut off at max_tokens" : "was filtered by the provider";
+      return sendError(res, 502, "upstream_error", `${key}: the reply ${why}`, undefined, `output_${result.reason}`);
+    }
+    if (result.status === "repair") {
+      trace("output_check_failed", { repairs, errors: result.errors.length });
+      return sendError(res, 502, "upstream_error", `${key}: the reply failed its checks after one repair: ${result.errors.join("; ")}`, undefined, "output_check_failed");
+    }
+
+    const last = completions.at(-1) as Completion;
+    const usage = completions.reduce(
+      (total, completion) => ({
+        prompt_tokens: total.prompt_tokens + completion.usage.prompt_tokens,
+        completion_tokens: total.completion_tokens + completion.usage.completion_tokens,
+        estimated: total.estimated || completion.usage.estimated === true,
+      }),
+      { prompt_tokens: 0, completion_tokens: 0, estimated: false },
+    );
+    const failovers = completions.flatMap((completion) => completion.failovers);
+    trace(repairs > 0 ? "repaired" : "ok", { repairs, cheapFix: result.cheapFix, model: last.model });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        id: `prompt-${context.requestId}`,
+        object: "prompt.run",
+        created: Math.floor(Date.now() / 1000),
+        prompt: { id: prompt.id, version: prompt.version },
+        route: route.name,
+        model: last.model,
+        output: result.value,
+        checks: { cheap_fix: result.cheapFix, repaired: repairs > 0 },
+        usage: {
+          prompt_tokens: usage.prompt_tokens,
+          completion_tokens: usage.completion_tokens,
+          total_tokens: usage.prompt_tokens + usage.completion_tokens,
+          ...(usage.estimated ? { estimated: true } : {}),
+        },
+        ...(failovers.length > 0 ? { failovers } : {}),
+      }),
+    );
+  };
+}
+
+/** The parts of the chat handler's single JSON reply the runner needs. */
+function completionOf(body: string): Completion {
+  const parsed = JSON.parse(body) as {
+    model: string;
+    choices: { message: { content: string }; finish_reason: string }[];
+    usage: Completion["usage"];
+    failovers?: unknown[];
+  };
+  const choice = parsed.choices[0];
+  if (choice === undefined) throw new Error("the chat handler replied with no choice");
+  return { text: choice.message.content, finishReason: choice.finish_reason, model: parsed.model, usage: parsed.usage, failovers: parsed.failovers ?? [] };
+}
