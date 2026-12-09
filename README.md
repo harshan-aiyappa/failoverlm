@@ -90,15 +90,16 @@ a gateway any app can use.
 |---|---|---|
 | S0 | Skeleton, CI, the fake provider | Done (PR #1, 8 Dec 2026) |
 | S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | Done (PR #2, 8 Dec 2026) |
-| S2 | Before the first token: routes, timers, error classes, circuit breaker | In progress |
-| S3 | Mid-stream failover | — |
+| S2 | Before the first token: routes, timers, error classes, circuit breaker | Built (PR #3–#5, 9 Dec 2026); closes at checkpoint 1 |
+| S3 | Mid-stream failover | In progress |
 | S4 | Cost ledger and budgets | — |
 | S5 | Prompt registry and output checks | — |
 | S6 | Security: keys, redaction, adversarial tests | — |
 | S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | — |
 | S8 | Ship: measured README, final architecture, decisions | — |
 
-The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md).
+The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices are
+built first and closed at two learning checkpoints, after S3 and after S8.
 
 ## Development
 
@@ -133,6 +134,7 @@ changing its base URL to `http://127.0.0.1:8080/v1` and using a route name (`def
 | # | Decision | Status |
 |---|---|---|
 | [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime: TypeScript, a library plus a thin service | Accepted |
+| [0002](docs/decisions/0002-breaker-state-in-process.md) | Breaker state in each process; budgets in Redis | Proposed |
 
 ## Licence
 
