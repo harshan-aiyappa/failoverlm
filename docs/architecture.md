@@ -14,7 +14,7 @@
              ├──► Prompt registry (versioned prompt files)
              ├──► Output checks (empty / cut off / schema; one repair attempt)
              ├──► Cost record (Postgres): one row per request and per attempt
-             ├──► Budgets + breaker state (Redis)
+             ├──► Budgets (Redis); breaker state stays in each process (ADR 0002)
              └──► Tracing (OpenTelemetry): one trace ID through every hop
 ```
 
@@ -22,8 +22,8 @@
 |---|---|---|
 | API | One request and stream format for every caller | — |
 | Request guard | Who is calling, is there budget left, personal-data hook | — |
-| Router | Pick the model chain for a task type from config | — |
-| Fallback chain | Try in order; timeouts; skip providers with an open circuit | — |
+| Router | Pick the model chain for a task type from config | S2: routes are ordered chains in config; `localOnly` checked at startup |
+| Fallback chain | Try in order; timeouts; skip providers with an open circuit | S2 (`src/chat-handler.ts`, `src/routing/`); ADR 0002 |
 | Mid-stream resume | Continue a broken stream on the next provider | — |
 | Provider adapters | Translate requests, streams, errors and usage per provider | — |
 | Prompt registry | Prompts as versioned files, referenced by ID and version | — |
@@ -38,8 +38,11 @@
 → output checks pass → cost settled against the reservation → response carries model, prompt
 version, tokens, latency, cost, retry count and trace ID.
 
-**Failure before the first token:** timeout, 429 or 5xx → circuit breaker counts it → next provider
-in the chain → the caller sees one answer, the record shows two attempts.
+**Failure before the first token:** timeout, 5xx, a dead connection or an empty answer → the
+target's circuit breaker counts it → next target in the chain → the caller sees one answer, the
+log shows two attempts. A 429 is our quota, not the target's health: the breaker ignores it and the
+whole provider account rests until its Retry-After. A 400 stops the chain (every target would
+refuse it).
 
 **Failure mid-stream:** the stream stalls or errors after some tokens → the next provider continues
 → the caller's stream keeps going → each attempt is priced once. How to continue cleanly is the

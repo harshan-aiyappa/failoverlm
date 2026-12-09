@@ -63,7 +63,7 @@ describe("gateway HTTP server", () => {
     assert.equal(res.status, 200);
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0]?.request, valid);
-    assert.equal(calls[0]?.route.model, "mistral");
+    assert.equal(calls[0]?.route.targets[0]?.model, "mistral");
   });
 
   it("refuses an unknown route with a 404 that lists the real ones", async () => {

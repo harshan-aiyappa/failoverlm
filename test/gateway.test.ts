@@ -7,8 +7,9 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, afterEach, before, describe, it } from "node:test";
+import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { createGatewayServer } from "../src/api/server.ts";
+import type { ChatHandler } from "../src/api/server.ts";
 import { createChatHandler } from "../src/chat-handler.ts";
 import { parseConfig } from "../src/config.ts";
 import { memoryLogger } from "../src/log.ts";
@@ -23,6 +24,8 @@ describe("gateway, end to end against the fake provider", () => {
   let url: string;
   let closedPort: number;
   const log = memoryLogger();
+  // A fresh handler per test: breakers and rate-limit rests must not leak from one test into the next.
+  let chat: ChatHandler;
 
   before(async () => {
     fake = await startFakeProvider();
@@ -45,10 +48,13 @@ describe("gateway, end to end against the fake provider", () => {
       },
       {},
     );
-    gateway = createGatewayServer({ config, log, chat: createChatHandler({ env: {} }) });
+    gateway = createGatewayServer({ config, log, chat: (context) => chat(context) });
     gateway.listen(0, "127.0.0.1");
     await once(gateway, "listening");
     url = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}/v1/chat/completions`;
+  });
+  beforeEach(() => {
+    chat = createChatHandler({ env: {} });
   });
   afterEach(() => {
     fake.reset();
@@ -163,12 +169,15 @@ describe("gateway, end to end against the fake provider", () => {
       assert.equal(traceLine().outcome, "upstream_rate_limited");
     });
 
-    it("turns any other provider error status into 502", async () => {
-      fake.script("fake-model", { status: 500 });
+    it("turns a provider error status into 502 once its one retry fails too", async () => {
+      fake.script("fake-model", { status: 500 }, { status: 500 });
       const res = await ask({ stream: true });
       assert.equal(res.status, 502);
-      assert.equal((await errorOf(res)).code, "upstream_status");
+      const error = await errorOf(res);
+      assert.equal(error.code, "upstream_status");
+      assert.equal(error.message, "no target could answer: fake/fake-model HTTP 500; fake/fake-model HTTP 500 (retry)");
       assert.equal(traceLine().upstreamStatus, 500);
+      assert.equal(traceLine().attempts, 2);
     });
 
     it("gives 502 when the provider can't be reached", async () => {

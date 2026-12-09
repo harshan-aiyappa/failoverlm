@@ -110,6 +110,7 @@ npm run check              # type check, lint, tests
 npm run fake               # the fake provider on http://127.0.0.1:8787/v1, for trying things by hand
 npm run gateway            # the gateway on http://127.0.0.1:8080, routes from config/failoverlm.example.json
 npm run measure:overhead   # the latency the gateway adds (--self-check: the harness's own noise floor)
+npm run measure:failover   # S2's numbers: failed requests when the primary dies before the first token, calls to an open circuit
 ```
 
 Copy `.env.example` to `.env` for provider keys. Any OpenAI client works against the gateway by
