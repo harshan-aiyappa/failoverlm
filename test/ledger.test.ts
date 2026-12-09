@@ -93,6 +93,15 @@ describe("the ledger in Postgres", { skip }, () => {
     ]);
   });
 
+  it("records the request's trace id (S7) when tracing is on, and null when it's off", async () => {
+    const traced = row({ traceId: "4bf92f3577b34da6a3ce929d0e0e4736" });
+    await ledger.record(traced);
+    const untraced = row();
+    await ledger.record(untraced);
+    const { rows } = await admin.query(`select trace_id from ${SCHEMA}.attempts where attempt_id = any($1) order by trace_id nulls last`, [[traced.attemptId, untraced.attemptId]]);
+    assert.deepEqual(rows, [{ trace_id: "4bf92f3577b34da6a3ce929d0e0e4736" }, { trace_id: null }]);
+  });
+
   it("refuses a row that would make money wrong: negative tokens or cost, unknown outcome", async () => {
     await assert.rejects(ledger.record(row({ outputTokens: -1 })));
     await assert.rejects(ledger.record(row({ costMicros: -5 })));
