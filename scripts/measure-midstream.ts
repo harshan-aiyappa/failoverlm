@@ -18,8 +18,13 @@
  *    from the last text the gateway received to the moment it gave up on the
  *    stream (the failover line's silentMs).
  *
+ * With --cross-dialect, the rows are a break on one dialect continued on the
+ * other instead (S8, ADR 0008): an OpenAI-dialect primary continued by a
+ * Gemini-dialect backup (by instruction), and the other way round (by prefill).
+ *
  *   npm run measure:midstream
  *   npm run measure:midstream -- --requests 300 --stalls 10
+ *   npm run measure:midstream -- --requests 300 --stalls 0 --cross-dialect
  */
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
@@ -32,7 +37,13 @@ import { createHealth } from "../src/routing/health.ts";
 import { DEFAULT_TEXT, startFakeProvider } from "../src/testing/fake-provider.ts";
 import type { FailMode } from "../src/testing/fake-provider.ts";
 
-const { values } = parseArgs({ options: { requests: { type: "string", default: "100" }, stalls: { type: "string", default: "5" } } });
+const { values } = parseArgs({
+  options: {
+    requests: { type: "string", default: "100" },
+    stalls: { type: "string", default: "5" },
+    "cross-dialect": { type: "boolean", default: false },
+  },
+});
 const REQUESTS = Number(values.requests);
 const STALLS = Number(values.stalls);
 if (!Number.isInteger(REQUESTS) || REQUESTS < 1) throw new Error("--requests must be a positive whole number");
@@ -46,11 +57,15 @@ const config = parseConfig(
       "account-a": { baseUrl: fake.baseUrl, tokenGapTimeoutMs: 300 },
       "account-b": { baseUrl: fake.baseUrl },
       "default-gap": { baseUrl: fake.baseUrl },
+      "gemini-a": { baseUrl: fake.geminiBaseUrl, dialect: "gemini", tokenGapTimeoutMs: 300 },
+      "gemini-b": { baseUrl: fake.geminiBaseUrl, dialect: "gemini" },
     },
     routes: {
       prefill: { targets: [continuing("account-a", "primary", "prefill"), continuing("account-b", "backup", "prefill")] },
       instruction: { targets: [continuing("account-a", "primary", "instruction"), continuing("account-b", "backup", "instruction")] },
       "default-gap": { targets: [continuing("default-gap", "primary", "prefill"), continuing("account-b", "backup", "prefill")] },
+      "openai-to-gemini": { targets: [continuing("account-a", "primary", "prefill"), continuing("gemini-b", "backup", "instruction")] },
+      "gemini-to-openai": { targets: [continuing("gemini-a", "primary", "instruction"), continuing("account-b", "backup", "prefill")] },
     },
   },
   {},
@@ -104,7 +119,8 @@ interface Row {
 }
 const rows: Row[] = [];
 const MODES: FailMode[] = ["error-event", "end-early", "reset", "stall"];
-for (const route of ["prefill", "instruction"]) {
+const ROUTES = values["cross-dialect"] ? ["openai-to-gemini", "gemini-to-openai"] : ["prefill", "instruction"];
+for (const route of ROUTES) {
   for (const failMode of MODES) {
     const row: Row = { mode: failMode, method: route, failed: 0, restarts: 0 };
     for (let i = 0; i < REQUESTS; i++) {
@@ -135,10 +151,11 @@ gateway.close();
 await fake.close();
 
 console.log(`\n${REQUESTS} requests per row, one at a time; the primary breaks after 1–9 tokens (cycling).\n`);
-console.log("| How the primary breaks | Continued by | Failed for the client | Of which unseen restarts | First problem |");
+console.log(`| How the primary breaks | ${values["cross-dialect"] ? "Dialects (continued by)" : "Continued by"} | Failed for the client | Of which unseen restarts | First problem |`);
 console.log("|---|---|---|---|---|");
 for (const row of rows) {
-  console.log(`| ${row.mode} | ${row.method} | ${row.failed} of ${REQUESTS} | ${row.restarts} | ${row.firstProblem ?? "—"} |`);
+  const label = row.method === "openai-to-gemini" ? "OpenAI → Gemini (instruction)" : row.method === "gemini-to-openai" ? "Gemini → OpenAI (prefill)" : row.method;
+  console.log(`| ${row.mode} | ${label} | ${row.failed} of ${REQUESTS} | ${row.restarts} | ${row.firstProblem ?? "—"} |`);
 }
 const failed = rows.reduce((sum, row) => sum + row.failed, 0);
 console.log(`\nFailed requests mid-stream (target 0): ${failed} of ${REQUESTS * rows.length}`);

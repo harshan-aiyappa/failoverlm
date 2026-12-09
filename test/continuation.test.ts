@@ -8,7 +8,7 @@ import { createSseEncoder } from "../src/stream/sse-encoder.ts";
 
 const target = (model: string, continuation: ContinuationMethod): ResolvedTarget => ({
   providerName: "p",
-  provider: { baseUrl: "http://localhost:1/v1", firstTokenTimeoutMs: 1_000, tokenGapTimeoutMs: 1_000 },
+  provider: { baseUrl: "http://localhost:1/v1", dialect: "openai", firstTokenTimeoutMs: 1_000, tokenGapTimeoutMs: 1_000 },
   model,
   continuation,
 });

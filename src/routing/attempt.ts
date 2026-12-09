@@ -16,8 +16,7 @@
  */
 import type { ChatRequest } from "../api/chat-request.ts";
 import type { Env, ResolvedTarget } from "../config.ts";
-import { buildUpstreamCall } from "../providers/openai-compatible.ts";
-import { createStreamParser } from "../stream/sse-parser.ts";
+import { dialectOf } from "../providers/dialect.ts";
 import type { StreamEvent, StreamParser } from "../stream/sse-parser.ts";
 import type { AttemptFailure } from "./failures.ts";
 import { parseRetryAfterMs } from "./retry.ts";
@@ -73,7 +72,8 @@ export async function startAttempt(options: AttemptOptions): Promise<AttemptStar
   const failed = (failure: AttemptFailure) => end({ status: "failed", failure });
   const timedOut = () => failed({ kind: "first_token_timeout", afterMs: firstTokenLimitMs, cutByDeadline });
 
-  const call = buildUpstreamCall(target, request, env);
+  const dialect = dialectOf(target.provider);
+  const call = dialect.buildCall(target, request, env);
   let response: Response;
   try {
     response = await options.fetch(call.url, {
@@ -97,7 +97,7 @@ export async function startAttempt(options: AttemptOptions): Promise<AttemptStar
   if (response.body === null) return failed({ kind: "stream_broke", how: "upstream_ended_early" });
 
   const reader = response.body.getReader();
-  const parser = createStreamParser();
+  const parser = dialect.createParser();
   const first: StreamEvent[] = [];
   try {
     for (;;) {

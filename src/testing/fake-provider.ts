@@ -1,5 +1,7 @@
 /**
- * A fake LLM provider that speaks the OpenAI-compatible chat completions API.
+ * A fake LLM provider that speaks the OpenAI-compatible chat completions API,
+ * and Google's Gemini API (streamGenerateContent) on /v1beta, so every failure
+ * below can be produced in either dialect.
  *
  * Each request follows a scenario: how long until the first token, how fast the
  * tokens come, and how (or whether) the answer breaks. Every failure FailoverLM
@@ -48,6 +50,11 @@ export interface Scenario {
   /** Leave usage out even when the request asks for it, as some providers do. */
   omitUsage?: boolean;
   /**
+   * Hidden reasoning tokens billed as output: added to completion_tokens (OpenAI counts reasoning
+   * there) or sent as thoughtsTokenCount (Gemini counts it apart). Never part of the text.
+   */
+  thoughtTokens?: number;
+  /**
    * Behave like a model that can continue a partial answer: if the request's
    * assistant message (the last message, or the one before a closing user
    * message) is the start of `text`, send only the rest of `text`.
@@ -68,10 +75,17 @@ export interface ChatRequest {
   [field: string]: unknown;
 }
 
+export type FakeDialect = "openai" | "gemini";
+
 export interface RecordedRequest {
   model: string;
   stream: boolean;
+  /** Which API the request came in on. */
+  dialect: FakeDialect;
+  /** The request in the OpenAI shape (a Gemini request translated, for checks that work on both). */
   body: ChatRequest;
+  /** The body exactly as it arrived. */
+  raw: unknown;
   headers: IncomingHttpHeaders;
   scenario: Scenario;
 }
@@ -88,6 +102,8 @@ export interface FakeProviderOptions {
 export interface FakeProvider {
   /** Base URL for an OpenAI-compatible client, ending in /v1. */
   readonly baseUrl: string;
+  /** Base URL for a Gemini client, ending in /v1beta. */
+  readonly geminiBaseUrl: string;
   /** Every chat request received, oldest first. */
   readonly requests: readonly RecordedRequest[];
   /** Queue scenarios for a model. Each request for that model takes the next one. */
@@ -116,6 +132,7 @@ const SCENARIO_FIELDS = new Map<string, "string" | "number" | "boolean">([
   ["failMode", "string"],
   ["finishReason", "string"],
   ["omitUsage", "boolean"],
+  ["thoughtTokens", "number"],
   ["continues", "boolean"],
 ]);
 
@@ -183,26 +200,29 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = new URL(req.url ?? "/", "http://fake").pathname;
-    if (req.method !== "POST" || path !== "/v1/chat/completions") {
-      sendError(res, 404, `no route for ${req.method ?? "?"} ${path}`);
+    const geminiModel = GEMINI_STREAM_PATH.exec(path)?.[1];
+    const dialect: FakeDialect = geminiModel === undefined ? "openai" : "gemini";
+    if (req.method !== "POST" || (path !== "/v1/chat/completions" && geminiModel === undefined)) {
+      sendError(res, 404, `no route for ${req.method ?? "?"} ${path}`, undefined, path.startsWith("/v1beta/") ? "gemini" : "openai");
       return;
     }
+    const fail = (status: number, message: string) => sendError(res, status, message, undefined, dialect);
 
     const raw = await readBody(req);
     if (raw === undefined) {
-      sendError(res, 413, `body is larger than ${MAX_BODY_BYTES} bytes`);
+      fail(413, `body is larger than ${MAX_BODY_BYTES} bytes`);
       return;
     }
     let json: unknown;
     try {
       json = JSON.parse(raw);
     } catch {
-      sendError(res, 400, "body is not valid JSON");
+      fail(400, "body is not valid JSON");
       return;
     }
-    const body = parseChatRequest(json);
+    const body = geminiModel === undefined ? parseChatRequest(json) : parseGeminiRequest(json, decodeURIComponent(geminiModel));
     if (typeof body === "string") {
-      sendError(res, 400, body);
+      fail(400, body);
       return;
     }
 
@@ -213,12 +233,12 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
       try {
         parsed = JSON.parse(header);
       } catch {
-        sendError(res, 400, `${SCENARIO_HEADER} is not valid JSON`);
+        fail(400, `${SCENARIO_HEADER} is not valid JSON`);
         return;
       }
       const problem = scenarioProblem(parsed);
       if (problem !== undefined) {
-        sendError(res, 400, `${SCENARIO_HEADER}: ${problem}`);
+        fail(400, `${SCENARIO_HEADER}: ${problem}`);
         return;
       }
       scenario = parsed as Scenario;
@@ -227,7 +247,7 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
     }
 
     const stream = body.stream === true;
-    requests.push({ model: body.model, stream, body, headers: req.headers, scenario });
+    requests.push({ model: body.model, stream, dialect, body, raw: json, headers: req.headers, scenario });
 
     // Stop working on this request when the client goes away or the server closes.
     const clientGone = new AbortController();
@@ -237,6 +257,7 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
     const reply: Reply = {
       req,
       res,
+      dialect,
       body,
       scenario,
       signal,
@@ -247,7 +268,7 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
 
     if (scenario.status !== undefined && scenario.status !== 200) {
       await sleep(scenario.firstTokenDelayMs ?? 0, undefined, { signal });
-      sendError(res, scenario.status, `scripted error ${scenario.status}`, scenario.retryAfterSeconds);
+      sendError(res, scenario.status, `scripted error ${scenario.status}`, scenario.retryAfterSeconds, dialect);
       return;
     }
 
@@ -262,6 +283,7 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
 
   return {
     baseUrl: `http://${host}:${address.port}/v1`,
+    geminiBaseUrl: `http://${host}:${address.port}/v1beta`,
     requests,
     script(model, ...scenarios) {
       for (const scenario of scenarios) {
@@ -290,6 +312,7 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
 interface Reply {
   req: IncomingMessage;
   res: ServerResponse;
+  dialect: FakeDialect;
   body: ChatRequest;
   scenario: Scenario;
   signal: AbortSignal;
@@ -300,11 +323,17 @@ interface Reply {
   cutAtMaxTokens: boolean;
 }
 
-async function streamAnswer(reply: Reply): Promise<void> {
-  const { res, body, scenario, signal, tokens } = reply;
-  const write = (text: string): void => {
-    if (!res.writableEnded && !res.destroyed) res.write(text);
-  };
+/** The SSE frames of one dialect. */
+interface Frames {
+  delta(text: string, first: boolean): string;
+  /** Everything after the last token of a finished answer: finish reason, usage, end marker. */
+  end(reason: FinishReason): string;
+  /** An error after the stream started. */
+  error(): string;
+}
+
+function openAiFrames(reply: Reply): Frames {
+  const { body, scenario, tokens } = reply;
   const chunk = (choices: unknown[], extra: Record<string, unknown> = {}): string =>
     `data: ${JSON.stringify({
       id: reply.id,
@@ -314,6 +343,59 @@ async function streamAnswer(reply: Reply): Promise<void> {
       choices,
       ...extra,
     })}\n\n`;
+  return {
+    delta: (text, first) => chunk([{ index: 0, delta: first ? { role: "assistant", content: text } : { content: text }, finish_reason: null }]),
+    end(reason) {
+      let frames = chunk([{ index: 0, delta: {}, finish_reason: reason }]);
+      if (body.stream_options?.include_usage === true && scenario.omitUsage !== true) {
+        frames += chunk([], { usage: usage(body, tokens.length, scenario) });
+      }
+      return `${frames}data: [DONE]\n\n`;
+    },
+    // OpenRouter's documented shape for an error after the stream started.
+    error: () =>
+      chunk([{ index: 0, delta: { content: "" }, finish_reason: "error" }], {
+        error: { code: "server_error", message: "Provider disconnected unexpectedly" },
+      }),
+  };
+}
+
+const GEMINI_FINISH: Record<FinishReason, string> = { stop: "STOP", length: "MAX_TOKENS", content_filter: "SAFETY" };
+
+function geminiFrames(reply: Reply): Frames {
+  const { body, scenario, tokens } = reply;
+  const event = (fields: Record<string, unknown>): string =>
+    `data: ${JSON.stringify({ ...fields, modelVersion: body.model, responseId: reply.id })}\n\n`;
+  return {
+    delta: (text) => event({ candidates: [{ content: { parts: [{ text }], role: "model" }, index: 0 }] }),
+    // No [DONE] in this dialect: the last event carries the finish reason (and usage), then the body ends.
+    end(reason) {
+      const counted = usage(body, tokens.length, { ...scenario, thoughtTokens: 0 });
+      const thoughts = scenario.thoughtTokens ?? 0;
+      return event({
+        candidates: [{ content: { parts: [{ text: "" }], role: "model" }, finishReason: GEMINI_FINISH[reason], index: 0 }],
+        ...(scenario.omitUsage === true
+          ? {}
+          : {
+              usageMetadata: {
+                promptTokenCount: counted.prompt_tokens,
+                candidatesTokenCount: counted.completion_tokens,
+                totalTokenCount: counted.prompt_tokens + counted.completion_tokens + thoughts,
+                ...(thoughts > 0 ? { thoughtsTokenCount: thoughts } : {}),
+              },
+            }),
+      });
+    },
+    error: () => event({ error: { code: 500, message: "Provider disconnected unexpectedly", status: "INTERNAL" } }),
+  };
+}
+
+async function streamAnswer(reply: Reply): Promise<void> {
+  const { res, scenario, signal, tokens } = reply;
+  const frames = reply.dialect === "gemini" ? geminiFrames(reply) : openAiFrames(reply);
+  const write = (text: string): void => {
+    if (!res.writableEnded && !res.destroyed) res.write(text);
+  };
   const sendHeaders = (): void => {
     if (res.headersSent) return;
     res.writeHead(200, SSE_HEADERS);
@@ -341,8 +423,7 @@ async function streamAnswer(reply: Reply): Promise<void> {
   const sendCount = failAfter === undefined ? tokens.length : Math.min(failAfter, tokens.length);
   for (let i = 0; i < sendCount; i++) {
     if (i > 0) await sleep(scenario.tokenDelayMs ?? 0, undefined, { signal });
-    const delta = i === 0 ? { role: "assistant", content: tokens[i] } : { content: tokens[i] };
-    write(chunk([{ index: 0, delta, finish_reason: null }]));
+    write(frames.delta(tokens[i] ?? "", i === 0));
   }
 
   if (failAfter !== undefined) {
@@ -350,12 +431,7 @@ async function streamAnswer(reply: Reply): Promise<void> {
     if (sendCount > 0) await sleep(scenario.tokenDelayMs ?? 0, undefined, { signal });
     switch (scenario.failMode ?? "error-event") {
       case "error-event":
-        // OpenRouter's documented shape for an error after the stream started.
-        write(
-          chunk([{ index: 0, delta: { content: "" }, finish_reason: "error" }], {
-            error: { code: "server_error", message: "Provider disconnected unexpectedly" },
-          }),
-        );
+        write(frames.error());
         res.end();
         return;
       case "end-early":
@@ -371,11 +447,7 @@ async function streamAnswer(reply: Reply): Promise<void> {
     }
   }
 
-  write(chunk([{ index: 0, delta: {}, finish_reason: reply.cutAtMaxTokens ? "length" : (scenario.finishReason ?? "stop") }]));
-  if (body.stream_options?.include_usage === true && scenario.omitUsage !== true) {
-    write(chunk([], { usage: usage(body, tokens.length) }));
-  }
-  write("data: [DONE]\n\n");
+  write(frames.end(reply.cutAtMaxTokens ? "length" : (scenario.finishReason ?? "stop")));
   res.end();
 }
 
@@ -416,7 +488,7 @@ async function answerOnce(reply: Reply): Promise<void> {
           finish_reason: reply.cutAtMaxTokens ? "length" : (scenario.finishReason ?? "stop"),
         },
       ],
-      usage: usage(body, tokens.length),
+      usage: usage(body, tokens.length, scenario),
     }),
   );
 }
@@ -445,8 +517,9 @@ function failurePoint(scenario: Scenario): number | undefined {
   return scenario.failMode === undefined ? undefined : 0;
 }
 
-/** Deterministic, roughly 4 characters per prompt token. */
-function usage(body: ChatRequest, completionTokens: number) {
+/** Deterministic, roughly 4 characters per prompt token. Reasoning tokens count as completion, as OpenAI reports them. */
+function usage(body: ChatRequest, answerTokens: number, scenario: Scenario) {
+  const completionTokens = answerTokens + (scenario.thoughtTokens ?? 0);
   let chars = 0;
   for (const message of body.messages) {
     chars += typeof message.content === "string" ? message.content.length : JSON.stringify(message.content ?? "").length;
@@ -456,6 +529,43 @@ function usage(body: ChatRequest, completionTokens: number) {
     prompt_tokens: promptTokens,
     completion_tokens: completionTokens,
     total_tokens: promptTokens + completionTokens,
+  };
+}
+
+const GEMINI_STREAM_PATH = /^\/v1beta\/models\/([^/:]+):streamGenerateContent$/;
+
+/** A Gemini request in the OpenAI shape the scenarios work on: system text first, "model" turns as assistant. */
+function parseGeminiRequest(value: unknown, model: string): ChatRequest | string {
+  if (!isRecord(value)) return "body must be a JSON object";
+  if (!Array.isArray(value.contents) || value.contents.length === 0) return "contents must be a non-empty array";
+  const textOf = (content: unknown): string | undefined => {
+    if (!isRecord(content) || !Array.isArray(content.parts) || content.parts.length === 0) return undefined;
+    let text = "";
+    for (const part of content.parts) {
+      if (!isRecord(part) || typeof part.text !== "string") return undefined;
+      text += part.text;
+    }
+    return text;
+  };
+  const messages: ChatMessage[] = [];
+  if (value.systemInstruction !== undefined) {
+    const text = textOf(value.systemInstruction);
+    if (text === undefined) return "systemInstruction needs parts with text";
+    messages.push({ role: "system", content: text });
+  }
+  for (const content of value.contents) {
+    const text = textOf(content);
+    if (!isRecord(content) || text === undefined) return "each content needs parts with text";
+    if (content.role !== "user" && content.role !== "model") return "role must be either 'user' or 'model'";
+    messages.push({ role: content.role === "model" ? "assistant" : "user", content: text });
+  }
+  const config = isRecord(value.generationConfig) ? value.generationConfig : {};
+  return {
+    model,
+    messages,
+    stream: true,
+    stream_options: { include_usage: true },
+    ...(config.maxOutputTokens !== undefined ? { max_tokens: config.maxOutputTokens } : {}),
   };
 }
 
@@ -472,11 +582,27 @@ function parseChatRequest(value: unknown): ChatRequest | string {
   return value as ChatRequest;
 }
 
-function sendError(res: ServerResponse, status: number, message: string, retryAfterSeconds?: number): void {
+function sendError(res: ServerResponse, status: number, message: string, retryAfterSeconds?: number, dialect: FakeDialect = "openai"): void {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (retryAfterSeconds !== undefined) headers["retry-after"] = String(retryAfterSeconds);
   res.writeHead(status, headers);
-  res.end(JSON.stringify({ error: { message, type: errorType(status), code: status } }));
+  const error = dialect === "gemini" ? { code: status, message, status: googleStatus(status) } : { message, type: errorType(status), code: status };
+  res.end(JSON.stringify({ error }));
+}
+
+/** Google's status names for the codes the fake sends. */
+function googleStatus(status: number): string {
+  const names: Record<number, string> = {
+    400: "INVALID_ARGUMENT",
+    401: "UNAUTHENTICATED",
+    403: "PERMISSION_DENIED",
+    404: "NOT_FOUND",
+    429: "RESOURCE_EXHAUSTED",
+    500: "INTERNAL",
+    503: "UNAVAILABLE",
+    504: "DEADLINE_EXCEEDED",
+  };
+  return names[status] ?? "UNKNOWN";
 }
 
 function errorType(status: number): string {
