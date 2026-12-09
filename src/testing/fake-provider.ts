@@ -337,6 +337,8 @@ async function streamAnswer(reply: Reply): Promise<void> {
   }
 
   if (failAfter !== undefined) {
+    // A break part way comes when the next token would have: one token gap after the last.
+    if (sendCount > 0) await sleep(scenario.tokenDelayMs ?? 0, undefined, { signal });
     switch (scenario.failMode ?? "error-event") {
       case "error-event":
         // OpenRouter's documented shape for an error after the stream started.
