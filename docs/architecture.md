@@ -1,15 +1,18 @@
-# Architecture (draft)
+# Architecture
 
-> **Draft.** This is the shape, not the final design. Each part is worked through in `docs/learn/`
-> and fixed by a decision record before it's built.
+> **v1 as built (9 Dec 2026).** Every part below exists, is tested, and has its numbers in
+> [`NUMBERS.md`](../NUMBERS.md). The decisions behind it are records in [`docs/decisions/`](decisions/),
+> still *Proposed* until the build's two checkpoints ([where each stands](decisions/README.md)).
+> The reasoning for each part is in [`docs/learn/`](learn/), written before its code.
 
 ## Components
 
 ```text
  caller ──► API ──► Request guard ──► Router ──► Fallback chain ──► Provider adapters ──► providers
-             │      (auth, budget     (task →     (order, timeouts,   (one per dialect:
-             │       check, PII hook)  model)      circuit breaker,    OpenRouter, Ollama,
-             │                                     mid-stream resume)  later Claude/OpenAI/Gemini)
+             │      (key, rate,       (route →    (order, timeouts,   (one per dialect:
+             │       redaction)        chain)      circuit breaker,    OpenAI-compatible for
+             │                                     budget per attempt, OpenRouter, Ollama, the
+             │                                     mid-stream resume)  fake; Gemini)
              │
              ├──► Prompt registry (versioned prompt files)
              ├──► Output checks (empty / cut off / schema; one repair attempt)
@@ -21,12 +24,12 @@
 
 | Component | Responsibility | Decided in |
 |---|---|---|
-| API | One request and stream format for every caller | — |
+| API | One request and stream format for every caller: OpenAI chat completions in and out (`POST /v1/chat/completions`), plus `POST /v1/prompts/run` for registered prompts; unknown parameters refused by name | S1 (`src/api/server.ts`, `src/api/chat-request.ts`, `src/stream/sse-encoder.ts`); S5 (`src/api/prompt-request.ts`) |
 | Request guard | Who is calling, is there budget left, personal-data hook | S4: budget per attempt in the chain (below). S6: tenant keys, route scope and rate (`src/security/keys.ts`, `src/security/rate-limit.ts`, `src/api/server.ts`); redaction and restoring (`src/security/redact.ts`, in `src/chat-handler.ts`); suspicious-input flags (`src/security/suspicious.ts`); egress rules (`src/security/egress.ts`); ADR 0006 |
 | Router | Pick the model chain for a task type from config | S2: routes are ordered chains in config; `localOnly` checked at startup |
 | Fallback chain | Try in order; timeouts; skip providers with an open circuit | S2 (`src/chat-handler.ts`, `src/routing/`); ADR 0002 |
 | Mid-stream resume | Continue a broken stream on the next provider | S3 (`src/chat-handler.ts`, `src/routing/continuation.ts`, `src/stream/hold-back.ts`, `src/stream/join-cleaner.ts`); ADR 0003 |
-| Provider adapters | Translate requests, streams, errors and usage per provider | — |
+| Provider adapters | One dialect per API family: the request it builds and the stream parser it returns. Everything after them works on the same normalised events, so an answer can break on one dialect and continue on another | S1 (`src/providers/openai-compatible.ts`, `src/stream/sse-parser.ts`); S8 (`src/providers/dialect.ts`, `src/providers/gemini.ts`); ADR 0008 |
 | Prompt registry | Prompts as versioned files, referenced by ID and version | S5 (`src/prompts/registry.ts`, `prompts/`); ADR 0005 |
 | Output checks | Treat empty, cut-off or invalid output as a failure; one repair | S5 (`src/checks/`, `src/prompts/runner.ts`); ADR 0005 |
 | Cost ledger | Price every attempt; attribute to tenant, feature (prompt version in S5) | S4 (`src/money/ledger.ts`, `src/money/prices.ts`); ADR 0004 |
@@ -87,6 +90,43 @@ counts the request as good, bad or excluded and ends the root span. No content i
 tenant in any metric label. Without an SDK registered, all of it is a no-op. See ADR 0007 and
 `docs/learn/08-observability-and-evaluation.md`.
 
+**Two dialects (S8):** a provider names its dialect in config. The OpenAI-compatible one is a body of
+messages and a stream of `choices[0].delta` chunks ending in `[DONE]`. The Gemini one puts system text
+in `systemInstruction`, turns as `user` and `model`, the model in the URL and the key in a header; its
+stream has no end marker, so a clean end is a mapped finish reason. Both produce the same events (text,
+finish, usage, error), and HTTP statuses mean the same thing for both. See ADR 0008.
+
+## Failure modes at a glance
+
+| What fails | What the gateway does | What the caller sees | Measured |
+|---|---|---|---|
+| A provider before its first token (5xx, reset, timeout, empty answer, unreachable) | One retry of a transient 5xx, then the next target; the breaker counts it | One answer | 0 of 2,700 failed |
+| A provider rate-limits us (429) | The whole provider account rests until its Retry-After; the breaker ignores it | One answer from another provider, or a 429 if all rest | — |
+| A provider mid-stream (error event, early end, reset, stall) | Continue on another target from the last whole word, prefill first | One unbroken answer, plus a `failover` chunk | 0 of 2,400; 0 of 2,400 across dialects |
+| A provider keeps failing | Its breaker opens; probes after a cool-down | Nothing: it's skipped | 0 calls while open |
+| A tenant's budget runs out | No attempt starts that the budget can't cover | 402 `budget_exhausted` with the reset time | 0 of 50 started; $0 over |
+| A request crashes holding budget | The hold expires after the deadline plus grace | — | Exercise 4: 32% of a cap stuck before it |
+| Valkey down | A small allowance per instance, then 503 | 503 `budget_store_unavailable` | Tested |
+| Postgres down at the end of an attempt | The row goes to the log; the counters still settle | Nothing | Tested |
+| A model's output breaks its prompt's schema or rules | One repair with the exact errors, then an honest 502 | The checked value, or a 502 listing why | 2 of 240 got through the placeholder checks |
+| A caller tries to steer routes, budgets or prompts through text | Nothing a model writes can change them | — | 0 of 20 adversarial cases |
+| The telemetry collector is down | Spans are dropped off the request path; logged | Nothing | — |
+
+## Scaling and limits (measured, 9 Dec 2026)
+
+- **One process, one core.** Up to about 950 streamed requests a second (10-token answers), the gateway adds
+  +6.8 / +12.6 ms to the first token (p50 / p95) and uses under half a core. Near 2,000 a second it reaches one
+  full core. [Record](measurements/2026-12-09-load.md).
+- **Scaling out is more processes behind a load balancer.** What they share is already outside the process:
+  budgets and holds in Valkey, the ledger and keys in Postgres, prompts as files. What they don't share is breaker
+  state (ADR 0002): each process learns a dead target on its own, up to 10 calls each.
+- **Cost follows token chunks, not requests:** every chunk is parsed, held back to a word boundary and
+  re-encoded. Long answers lower the ceiling in requests a second.
+- **What would break first at 10× real traffic:** CPU per process (more processes), then Valkey round trips per
+  attempt (0.2 ms each, one per attempt, measured one at a time), then the ledger's write rate (one row per
+  answering attempt; batching it is the change). None of those three was measured under load.
+
 ## Not in v1
 
-Response caching, semantic routing by embeddings, multi-region deployment, a hosted dashboard.
+Response caching, semantic routing by embeddings, multi-region deployment, a hosted dashboard, tools over MCP,
+routing by task difficulty. The last three are v1.1.
