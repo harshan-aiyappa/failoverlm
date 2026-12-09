@@ -15,7 +15,8 @@
              ├──► Output checks (empty / cut off / schema; one repair attempt)
              ├──► Cost ledger (Postgres): one row per attempt that got an answer
              ├──► Budgets (Valkey): holds and counters; breaker state stays in each process (ADR 0002)
-             └──► Tracing (OpenTelemetry): one trace ID through every hop
+             └──► Telemetry (OpenTelemetry API): one trace per request, a span per upstream call,
+                  metrics with bounded labels; the trace ID on every ledger row and log line
 ```
 
 | Component | Responsibility | Decided in |
@@ -30,7 +31,7 @@
 | Output checks | Treat empty, cut-off or invalid output as a failure; one repair | S5 (`src/checks/`, `src/prompts/runner.ts`); ADR 0005 |
 | Cost ledger | Price every attempt; attribute to tenant, feature (prompt version in S5) | S4 (`src/money/ledger.ts`, `src/money/prices.ts`); ADR 0004 |
 | Budgets | Reserve before every attempt, settle after; a cap stops spend | S4 (`src/money/money.ts`, `src/money/budget-store.ts`, `src/money/lua/`); ADR 0004 |
-| Tracing | Request ID and spans across gateway and provider calls | — |
+| Telemetry | One trace per request (server span, prompt run, checks, a client span per upstream call, events for skips and breaker changes); the SLI (good, bad, excluded) on the root span and the requests counter; metrics labelled by config values only; the trace ID on ledger rows and the request log line | S7 (`src/telemetry.ts`, threaded through `src/api/server.ts`, `src/prompts/runner.ts`, `src/chat-handler.ts`, `src/money/money.ts`; the SDK in `src/telemetry-sdk.ts`; Grafana stack in `docker-compose.yml`, dashboard in `observability/`); ADR 0007 |
 
 ## Request lifecycle
 
@@ -38,7 +39,7 @@
 case is reserved (estimated input + 10%, and all of its `max_tokens`, never more than the route's
 `maxOutputTokens`) → first provider streams → output checks pass (S5) → the caller has its answer →
 the attempt's ledger row is written, then its hold settled at the real cost → response carries
-model, tokens and usage (cost, prompt version and trace ID in later slices).
+model, tokens and usage. The request's trace ID is on its ledger rows and its log line (S7).
 
 **A prompt run (S5):** caller → `POST /v1/prompts/run` names a prompt (pinned version, a canary
 share, or an exact `id@N`), a route and variables → the prompt is rendered (static system text,
@@ -77,6 +78,14 @@ that can continue it, prefill-capable ones first → that target gets the answer
 of its own reply → its opening is cleaned at the join → the caller gets a `failover` chunk and one
 unbroken answer → each attempt's usage is recorded on its own. No failover when the deadline runs
 out or the caller leaves. See ADR 0003 and `docs/learn/04-mid-stream-failover.md`.
+
+**Telemetry on every path (S7):** a chat or prompt request opens a server span → each call sent
+upstream is a client span under it (or under the prompt run's span), ending with its outcome, tokens
+and finish reason; a skipped target is an event, not a span → the layer that knows how the request
+ended writes its outcome on the object it was handed, and the server, when the response closes,
+counts the request as good, bad or excluded and ends the root span. No content in any span; no
+tenant in any metric label. Without an SDK registered, all of it is a no-op. See ADR 0007 and
+`docs/learn/08-observability-and-evaluation.md`.
 
 ## Not in v1
 

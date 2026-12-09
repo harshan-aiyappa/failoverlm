@@ -48,7 +48,7 @@ reviews want one audited path to every model; and more workloads mix cloud and l
 | **Prompt registry** | Prompts are versioned files, not strings in code; every request records which version ran |
 | **Output checks** | Empty, cut-off or schema-invalid answers count as failures; one repair attempt, then fail loudly |
 | **Keys and redaction** | A tenant key decides who pays, which routes and how fast; personal data is replaced before any provider sees it; logs never hold content |
-| **Tracing** | One request ID through every hop (OpenTelemetry) |
+| **Tracing and metrics** | One trace per request, a span per provider call, every request counted good, bad or excluded; the trace ID on every cost row (OpenTelemetry, a local Grafana) |
 
 Providers for v1: free models on OpenRouter, a local model through Ollama, and one more free hosted
 API with its own dialect, so it runs at ₹0. A fake provider that fails on command drives every
@@ -96,7 +96,7 @@ a gateway any app can use.
 | S4 | Cost ledger and budgets | Built except exercise 4 (crash-safe holds in Lua); closes at checkpoint 2 |
 | S5 | Prompt registry and output checks | Built except exercise 5 (the output-check pipeline); closes at checkpoint 2 |
 | S6 | Security: keys, redaction, adversarial tests | Built except exercise 6 (the first 10 adversarial cases); closes at checkpoint 2 |
-| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | — |
+| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Built except exercise 7 (`docs/slo.md`); closes at checkpoint 2 |
 | S8 | Ship: measured README, final architecture, decisions | — |
 
 The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices are
@@ -126,6 +126,10 @@ npm run prompts:lock       # release new prompt versions (freezes them by hash; 
 
 npm run gateway -- --config config/failoverlm.secure.example.json   # S6: budgets, tenant keys, an egress allow list
 npm run keys -- create --tenant demo --routes test --rate 60          # a tenant key, shown once (list, revoke <prefix>)
+
+docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway    # traces and metrics on; Grafana at http://127.0.0.1:3300
+npm run measure:telemetry  # S7's numbers: 120 prompt runs on three local models + failing chats, checked in the ledger, Tempo, Prometheus and the logs
 ```
 
 Without Docker, the tests that need Valkey or Postgres are skipped with a reason; CI runs them
@@ -169,6 +173,7 @@ decides.
 | [`test/`](test/) | Tests, run with Node's built-in test runner |
 | [`prompts/`](prompts/) | Registered prompts, one YAML file per version, frozen once released (`prompts.lock.json`) |
 | [`evals/`](evals/) | Labelled test sets that prompt versions and models are compared on |
+| [`observability/`](observability/) | The Grafana dashboard, provisioned into the local stack |
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
 | [`docs/architecture.md`](docs/architecture.md) | Components and request lifecycle (draft) |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records |
@@ -184,6 +189,7 @@ decides.
 | [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Proposed |
 | [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Proposed |
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Proposed |
+| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Proposed |
 
 ## Licence
 
