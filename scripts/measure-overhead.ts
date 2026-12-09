@@ -4,7 +4,8 @@
  *   npm run measure:overhead                     the gateway against the fake provider
  *   npm run measure:overhead -- --self-check     the harness against itself: its own noise floor
  *
- * Options: --pairs 200 (measured pairs), --warmup 20 (discarded pairs).
+ * Options: --pairs 200 (measured pairs), --warmup 20 (discarded pairs),
+ * --concurrency 1 (pairs in flight at once: overhead under load).
  *
  * The gateway runs as its own process, as it would in production, in front of
  * an in-process fake provider with fixed timing. Each pair is one request
@@ -28,14 +29,18 @@ const { values } = parseArgs({
     "self-check": { type: "boolean", default: false },
     pairs: { type: "string", default: "200" },
     warmup: { type: "string", default: "20" },
+    concurrency: { type: "string", default: "1" },
   },
 });
 const pairs = Number(values.pairs);
 const warmup = Number(values.warmup);
-if (!Number.isInteger(pairs) || pairs < 1 || !Number.isInteger(warmup) || warmup < 0) {
-  console.error("--pairs must be 1 or more and --warmup 0 or more, both whole numbers");
+const concurrency = Number(values.concurrency);
+if (!Number.isInteger(pairs) || pairs < 1 || !Number.isInteger(warmup) || warmup < 0 || !Number.isInteger(concurrency) || concurrency < 1) {
+  console.error("--pairs and --concurrency must be 1 or more and --warmup 0 or more, all whole numbers");
   process.exit(1);
 }
+const load =
+  concurrency === 1 ? "one request at a time" : `${concurrency} pairs at once (${concurrency} requests in flight, about half through the gateway)`;
 
 // A provider with fixed, known timing: 50 ms to the first token, 5 ms between tokens.
 const fake = await startFakeProvider({ defaultScenario: { firstTokenDelayMs: 50, tokenDelayMs: 5, text: DEFAULT_TEXT } });
@@ -45,17 +50,18 @@ const direct = () => timeStream(`${fake.baseUrl}/chat/completions`, { model: "fa
 const cleanups: (() => Promise<void>)[] = [() => fake.close()];
 try {
   if (values["self-check"]) {
-    const report = await measureOverhead({ baseline: direct, candidate: direct, pairs, warmup });
-    console.log(`Self-check: the fake provider against itself, ${pairs} pairs after ${warmup} warm-up pairs.`);
+    const report = await measureOverhead({ baseline: direct, candidate: direct, pairs, warmup, concurrency });
+    console.log(`Self-check: the fake provider against itself, ${pairs} pairs after ${warmup} warm-up pairs, ${load}.`);
     console.log("Both sides are the same path, so 'added' is the harness's own noise.\n");
     console.log(formatReport(report, { baseline: "direct A", candidate: "direct B" }));
   } else {
     const gatewayUrl = await startGateway(fake.baseUrl, cleanups);
     const viaGateway = () => timeStream(`${gatewayUrl}/v1/chat/completions`, { model: "test", stream: true, messages: message });
-    const report = await measureOverhead({ baseline: direct, candidate: viaGateway, pairs, warmup });
-    console.log(`Gateway overhead: ${pairs} pairs after ${warmup} warm-up pairs, one request at a time.`);
+    const report = await measureOverhead({ baseline: direct, candidate: viaGateway, pairs, warmup, concurrency });
+    console.log(`Gateway overhead: ${pairs} pairs after ${warmup} warm-up pairs, ${load}.`);
     console.log(`Node ${process.version}, ${cpus()[0]?.model ?? "unknown CPU"}, ${new Date().toISOString().slice(0, 10)}.\n`);
     console.log(formatReport(report, { baseline: "direct", candidate: "via gateway" }));
+    console.log(`\nThrough the gateway: ${Math.round((pairs / report.elapsedMs) * 1000)} streamed requests a second (as many again direct).`);
     const { ttft, total } = report.added;
     const verdict = (s: { p50: number; p95: number }) =>
       s.p50 <= TARGET.p50 && s.p95 <= TARGET.p95 ? "within target" : "OVER TARGET";
