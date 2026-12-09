@@ -109,6 +109,10 @@ describe("config", () => {
     assert.match(problemsOf(badKeyName)[0] ?? "", /must be an environment variable name/);
 
     assert.deepEqual(problemsOf({ ...base(), routes: {} }), ["routes: add at least one route"]);
+
+    const badMethod = base();
+    badMethod.routes["default"] = { targets: [{ provider: "ollama", model: "mistral", continuation: "guess" }] };
+    assert.match(problemsOf(badMethod)[0] ?? "", /^routes\.default\.targets\.0\.continuation:/);
   });
 
   it("reports an unreadable or invalid file as a ConfigError", async () => {
@@ -121,21 +125,41 @@ describe("config", () => {
 
   it("resolves a route to its chain, with the timer and deadline defaults filled in", () => {
     const config = base();
-    config.routes["chain"] = { deadlineMs: 20_000, targets: [{ provider: "openrouter", model: "a" }, { provider: "ollama", model: "mistral" }] };
+    config.routes["chain"] = {
+      deadlineMs: 20_000,
+      targets: [{ provider: "openrouter", model: "a" }, { provider: "ollama", model: "mistral", continuation: "prefill" }],
+    };
     (config.providers.ollama as Record<string, unknown>).firstTokenTimeoutMs = 30_000;
     const parsed = parseConfig(config, ENV);
     const defaults = { firstTokenTimeoutMs: 10_000, tokenGapTimeoutMs: 8_000 };
     assert.deepEqual(resolveRoute(parsed, "default"), {
       name: "default",
       deadlineMs: 60_000,
-      targets: [{ providerName: "ollama", provider: { baseUrl: "http://localhost:11434/v1", ...defaults, firstTokenTimeoutMs: 30_000 }, model: "mistral" }],
+      targets: [
+        {
+          providerName: "ollama",
+          provider: { baseUrl: "http://localhost:11434/v1", ...defaults, firstTokenTimeoutMs: 30_000 },
+          model: "mistral",
+          continuation: "instruction",
+        },
+      ],
     });
     assert.deepEqual(resolveRoute(parsed, "chain"), {
       name: "chain",
       deadlineMs: 20_000,
       targets: [
-        { providerName: "openrouter", provider: { baseUrl: "https://openrouter.ai/api/v1", apiKeyEnv: "OPENROUTER_API_KEY", ...defaults }, model: "a" },
-        { providerName: "ollama", provider: { baseUrl: "http://localhost:11434/v1", ...defaults, firstTokenTimeoutMs: 30_000 }, model: "mistral" },
+        {
+          providerName: "openrouter",
+          provider: { baseUrl: "https://openrouter.ai/api/v1", apiKeyEnv: "OPENROUTER_API_KEY", ...defaults },
+          model: "a",
+          continuation: "instruction",
+        },
+        {
+          providerName: "ollama",
+          provider: { baseUrl: "http://localhost:11434/v1", ...defaults, firstTokenTimeoutMs: 30_000 },
+          model: "mistral",
+          continuation: "prefill",
+        },
       ],
     });
     for (const name of ["nope", "toString", "__proto__", "constructor"]) {
