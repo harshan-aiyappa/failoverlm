@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ChatRequest } from "../src/api/chat-request.ts";
-import type { ResolvedRoute } from "../src/config.ts";
+import type { ResolvedTarget } from "../src/config.ts";
 import { buildUpstreamCall } from "../src/providers/openai-compatible.ts";
 
-const ollama: ResolvedRoute = {
-  name: "default",
+const TIMERS = { firstTokenTimeoutMs: 10_000, tokenGapTimeoutMs: 10_000 };
+const ollama: ResolvedTarget = {
   providerName: "ollama",
-  provider: { baseUrl: "http://localhost:11434/v1/" },
+  provider: { baseUrl: "http://localhost:11434/v1/", ...TIMERS },
   model: "mistral",
 };
-const openrouter: ResolvedRoute = {
-  name: "hosted-free",
+const openrouter: ResolvedTarget = {
   providerName: "openrouter",
-  provider: { baseUrl: "https://openrouter.ai/api/v1", apiKeyEnv: "OPENROUTER_API_KEY" },
+  provider: { baseUrl: "https://openrouter.ai/api/v1", apiKeyEnv: "OPENROUTER_API_KEY", ...TIMERS },
   model: "google/gemma-4-26b-a4b-it:free",
 };
 const request: ChatRequest = {
@@ -25,7 +24,7 @@ const request: ChatRequest = {
 };
 
 describe("OpenAI-compatible upstream call", () => {
-  it("sends the route's model, always streams with usage, and forwards only known parameters", () => {
+  it("sends the target's model, always streams with usage, and forwards only known parameters", () => {
     const call = buildUpstreamCall(ollama, request, {});
     assert.equal(call.url, "http://localhost:11434/v1/chat/completions");
     assert.deepEqual(call.headers, { "content-type": "application/json", accept: "text/event-stream" });

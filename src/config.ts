@@ -1,10 +1,14 @@
 /**
  * Gateway configuration: providers, and routes that clients pick by name.
  *
- * A client sends `"model": "<route name>"`; the route says which provider and
- * model actually answer. API keys never go in the file: a provider names the
- * environment variable that holds its key, and startup fails if a route needs a
- * key that isn't set.
+ * A client sends `"model": "<route name>"`; the route is an ordered chain of
+ * targets (provider + model), tried in turn until one answers. API keys never
+ * go in the file: a provider names the environment variable that holds its
+ * key, and startup fails if a route needs a key that isn't set.
+ *
+ * Policy is checked here, at startup, not during a request: a `localOnly`
+ * route whose chain includes a provider off this machine is refused, so no
+ * fallback can ever carry its data to the cloud.
  */
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
@@ -17,6 +21,10 @@ const ProviderSchema = z.strictObject({
     .string()
     .regex(/^[A-Z][A-Z0-9_]*$/, "must be an environment variable name like OPENROUTER_API_KEY")
     .optional(),
+  /** Longest wait for the first answer text, per attempt. Keep-alive comments don't count as text. */
+  firstTokenTimeoutMs: z.number().int().min(100).max(300_000).default(10_000),
+  /** Longest gap between pieces of answer text once the answer is flowing (NUMBERS.md: stall detected in ≤ 8 s). */
+  tokenGapTimeoutMs: z.number().int().min(100).max(300_000).default(8_000),
 });
 
 const TargetSchema = z.strictObject({
@@ -25,7 +33,12 @@ const TargetSchema = z.strictObject({
 });
 
 const RouteSchema = z.strictObject({
-  targets: z.array(TargetSchema).min(1).max(1, "a route has one target until chains arrive in S2"),
+  /** Tried in this order until one answers. */
+  targets: z.array(TargetSchema).min(1).max(5),
+  /** The caller's whole wait, every attempt and the answer included. Each attempt gets what's left. */
+  deadlineMs: z.number().int().min(1_000).max(600_000).default(60_000),
+  /** The request may hold personal data: every target must run on this machine. */
+  localOnly: z.boolean().default(false),
 });
 
 const ConfigSchema = z.strictObject({
@@ -43,12 +56,18 @@ export type GatewayConfig = z.infer<typeof ConfigSchema>;
 export type ProviderConfig = z.infer<typeof ProviderSchema>;
 export type Env = Readonly<Record<string, string | undefined>>;
 
-/** A route with its provider looked up: everything needed to make the call. */
-export interface ResolvedRoute {
-  name: string;
+/** One link of a chain, with its provider looked up: everything needed to make the call. */
+export interface ResolvedTarget {
   providerName: string;
   provider: ProviderConfig;
   model: string;
+}
+
+/** A route as the chat handler sees it. */
+export interface ResolvedRoute {
+  name: string;
+  deadlineMs: number;
+  targets: ResolvedTarget[];
 }
 
 export class ConfigError extends Error {
@@ -58,6 +77,13 @@ export class ConfigError extends Error {
     this.name = "ConfigError";
     this.problems = problems;
   }
+}
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** True if the provider runs on this machine (a loopback address), so data sent to it stays here. */
+export function isLocal(provider: ProviderConfig): boolean {
+  return LOOPBACK_HOSTS.has(new URL(provider.baseUrl).hostname);
 }
 
 /** Validates a parsed config file. Throws ConfigError listing every problem at once. */
@@ -71,12 +97,21 @@ export function parseConfig(value: unknown, env: Env): GatewayConfig {
   if (Object.keys(config.routes).length === 0) problems.push("routes: add at least one route");
 
   for (const [routeName, route] of Object.entries(config.routes)) {
+    const seen = new Set<string>();
     for (const target of route.targets) {
+      const label = `${target.provider}/${target.model}`;
+      if (seen.has(label)) problems.push(`routes.${routeName}: ${label} is in the chain twice (the gateway does the retrying)`);
+      seen.add(label);
       if (!Object.hasOwn(config.providers, target.provider)) {
         problems.push(`routes.${routeName}: provider "${target.provider}" is not in providers`);
         continue;
       }
-      const keyEnv = config.providers[target.provider]?.apiKeyEnv;
+      const provider = config.providers[target.provider];
+      if (provider === undefined) continue;
+      if (route.localOnly && !isLocal(provider)) {
+        problems.push(`routes.${routeName}: localOnly, but provider "${target.provider}" is not on this machine (${new URL(provider.baseUrl).host})`);
+      }
+      const keyEnv = provider.apiKeyEnv;
       if (keyEnv !== undefined && !env[keyEnv]) {
         problems.push(`routes.${routeName}: provider "${target.provider}" needs ${keyEnv}, which is not set`);
       }
@@ -105,11 +140,15 @@ export async function loadConfig(path: string, env: Env): Promise<GatewayConfig>
 /** Looks up a route by the name a client sent. Undefined if there's no such route. */
 export function resolveRoute(config: GatewayConfig, name: string): ResolvedRoute | undefined {
   if (!Object.hasOwn(config.routes, name)) return undefined;
-  const target = config.routes[name]?.targets[0];
-  if (target === undefined || !Object.hasOwn(config.providers, target.provider)) return undefined;
-  const provider = config.providers[target.provider];
-  if (provider === undefined) return undefined;
-  return { name, providerName: target.provider, provider, model: target.model };
+  const route = config.routes[name];
+  if (route === undefined) return undefined;
+  const targets: ResolvedTarget[] = [];
+  for (const target of route.targets) {
+    const provider = Object.hasOwn(config.providers, target.provider) ? config.providers[target.provider] : undefined;
+    if (provider === undefined) return undefined;
+    targets.push({ providerName: target.provider, provider, model: target.model });
+  }
+  return { name, deadlineMs: route.deadlineMs, targets };
 }
 
 export function routeNames(config: GatewayConfig): string[] {

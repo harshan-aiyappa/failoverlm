@@ -1,13 +1,18 @@
 {
   "server": { "host": "127.0.0.1", "port": 8080 },
   "providers": {
-    "ollama": { "baseUrl": "http://localhost:11434/v1" },
+    "ollama": { "baseUrl": "http://localhost:11434/v1", "firstTokenTimeoutMs": 30000 },
     "openrouter": { "baseUrl": "https://openrouter.ai/api/v1", "apiKeyEnv": "OPENROUTER_API_KEY" },
     "fake": { "baseUrl": "http://127.0.0.1:8787/v1" }
   },
   "routes": {
-    "default": { "targets": [{ "provider": "ollama", "model": "mistral" }] },
-    "hosted-free": { "targets": [{ "provider": "openrouter", "model": "google/gemma-4-26b-a4b-it:free" }] },
-    "test": { "targets": [{ "provider": "fake", "model": "fake" }] }
+    "default": { "localOnly": true, "targets": [{ "provider": "ollama", "model": "mistral" }] },
+    "hosted-free": {
+      "targets": [
+        { "provider": "openrouter", "model": "google/gemma-4-26b-a4b-it:free" },
+        { "provider": "ollama", "model": "mistral" }
+      ]
+    },
+    "test": { "targets": [{ "provider": "fake", "model": "fake" }, { "provider": "fake", "model": "fake-backup" }] }
   }
 }

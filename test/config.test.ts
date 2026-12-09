@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import { ConfigError, loadConfig, parseConfig, resolveRoute } from "../src/config.ts";
+import { ConfigError, isLocal, loadConfig, parseConfig, resolveRoute } from "../src/config.ts";
 
 const EXAMPLE = new URL("../config/failoverlm.example.json", import.meta.url);
 const ENV = { OPENROUTER_API_KEY: "test-key" };
@@ -54,10 +54,45 @@ describe("config", () => {
     ]);
   });
 
-  it("refuses chains until S2", () => {
+  it("takes a chain of up to five targets, each tried once (the gateway does the retrying)", () => {
     const config = base();
-    config.routes["default"] = { targets: [{ provider: "ollama", model: "a" }, { provider: "ollama", model: "b" }] };
-    assert.deepEqual(problemsOf(config), ["routes.default.targets: a route has one target until chains arrive in S2"]);
+    config.routes["chain"] = { targets: [{ provider: "openrouter", model: "a" }, { provider: "ollama", model: "mistral" }] };
+    assert.deepEqual(problemsOf(config), []);
+
+    const twice = base();
+    twice.routes["twice"] = { targets: [{ provider: "ollama", model: "a" }, { provider: "ollama", model: "a" }] };
+    assert.deepEqual(problemsOf(twice), ["routes.twice: ollama/a is in the chain twice (the gateway does the retrying)"]);
+
+    const long = base();
+    long.routes["long"] = { targets: Array.from({ length: 6 }, (_, i) => ({ provider: "ollama", model: `m${i}` })) };
+    assert.match(problemsOf(long)[0] ?? "", /^routes\.long\.targets:/);
+  });
+
+  it("refuses a localOnly route with any target off this machine, at startup", () => {
+    const config = base();
+    config.routes["private"] = {
+      localOnly: true,
+      targets: [{ provider: "ollama", model: "mistral" }, { provider: "openrouter", model: "a" }],
+    };
+    assert.deepEqual(problemsOf(config), ['routes.private: localOnly, but provider "openrouter" is not on this machine (openrouter.ai)']);
+
+    const local = base();
+    local.routes["private"] = { localOnly: true, targets: [{ provider: "ollama", model: "mistral" }] };
+    assert.deepEqual(problemsOf(local), []);
+  });
+
+  it("knows which providers are on this machine", () => {
+    const timers = { firstTokenTimeoutMs: 1, tokenGapTimeoutMs: 1 };
+    for (const [baseUrl, local] of [
+      ["http://localhost:11434/v1", true],
+      ["http://127.0.0.1:8787/v1", true],
+      ["http://[::1]:11434/v1", true],
+      ["http://192.168.1.20:11434/v1", false],
+      ["https://openrouter.ai/api/v1", false],
+      ["http://localhost.example.com/v1", false],
+    ] as const) {
+      assert.equal(isLocal({ baseUrl, ...timers }), local, baseUrl);
+    }
   });
 
   it("refuses unknown fields, bad URLs, a key written into the file, and no routes", () => {
@@ -84,16 +119,27 @@ describe("config", () => {
     await assert.rejects(loadConfig(path, ENV), /is not valid JSON/);
   });
 
-  it("resolves a route to its provider and model, and nothing else", () => {
-    const config = parseConfig(base(), ENV);
-    assert.deepEqual(resolveRoute(config, "default"), {
+  it("resolves a route to its chain, with the timer and deadline defaults filled in", () => {
+    const config = base();
+    config.routes["chain"] = { deadlineMs: 20_000, targets: [{ provider: "openrouter", model: "a" }, { provider: "ollama", model: "mistral" }] };
+    (config.providers.ollama as Record<string, unknown>).firstTokenTimeoutMs = 30_000;
+    const parsed = parseConfig(config, ENV);
+    const defaults = { firstTokenTimeoutMs: 10_000, tokenGapTimeoutMs: 8_000 };
+    assert.deepEqual(resolveRoute(parsed, "default"), {
       name: "default",
-      providerName: "ollama",
-      provider: { baseUrl: "http://localhost:11434/v1" },
-      model: "mistral",
+      deadlineMs: 60_000,
+      targets: [{ providerName: "ollama", provider: { baseUrl: "http://localhost:11434/v1", ...defaults, firstTokenTimeoutMs: 30_000 }, model: "mistral" }],
+    });
+    assert.deepEqual(resolveRoute(parsed, "chain"), {
+      name: "chain",
+      deadlineMs: 20_000,
+      targets: [
+        { providerName: "openrouter", provider: { baseUrl: "https://openrouter.ai/api/v1", apiKeyEnv: "OPENROUTER_API_KEY", ...defaults }, model: "a" },
+        { providerName: "ollama", provider: { baseUrl: "http://localhost:11434/v1", ...defaults, firstTokenTimeoutMs: 30_000 }, model: "mistral" },
+      ],
     });
     for (const name of ["nope", "toString", "__proto__", "constructor"]) {
-      assert.equal(resolveRoute(config, name), undefined, name);
+      assert.equal(resolveRoute(parsed, name), undefined, name);
     }
   });
 });
