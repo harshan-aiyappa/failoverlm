@@ -21,7 +21,7 @@ import type { ChatRequest } from "../api/chat-request.ts";
 import type { MoneyConfig, ResolvedRoute, ResolvedTarget } from "../config.ts";
 import type { Logger } from "../log.ts";
 import type { Usage } from "../usage.ts";
-import { estimateInputTokens } from "../usage.ts";
+import { estimateInputTokens, isTokenCount } from "../usage.ts";
 import type { BudgetStore } from "./budget-store.ts";
 import { nextUtcMidnight, scopesFor, utcDay } from "./budget-store.ts";
 import type { AttemptOutcome, AttemptRow, Ledger } from "./ledger.ts";
@@ -111,7 +111,8 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
         featureCap === undefined ? undefined : { name: attempt.feature, dailyMicros: featureCap.dailyMicros },
       );
       const inputWorstCase = Math.ceil(estimateInputTokens(sent.messages) * (1 + config.inputMargin));
-      const micros = costMicros(basisPrice(target), inputWorstCase, sent.max_tokens ?? route.maxOutputTokens);
+      const outputWorstCase = sent.max_tokens ?? route.maxOutputTokens;
+      const micros = costMicros(basisPrice(target), inputWorstCase, outputWorstCase);
       const attemptId = randomUUID();
       const where = { requestId: attempt.requestId, attemptId, tenant: attempt.tenant, feature: attempt.feature };
 
@@ -157,9 +158,17 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
             done = true;
             await settleCounters(0, "release");
           },
-          async settle({ usage, outcome, detail }) {
+          async settle({ usage: reported, outcome, detail }) {
             if (done) return;
             done = true;
+            // The parsers drop counts they can't trust, so this shouldn't happen. If one ever gets through, it's
+            // billed at this hold's worst case (what the tenant already agreed to), marked estimated and logged:
+            // never under-billed, never lost, and costMicros can't throw out of here.
+            const priceable = isTokenCount(reported.inputTokens) && isTokenCount(reported.outputTokens);
+            if (!priceable) {
+              log("usage_unpriceable", { ...where, inputType: typeof reported.inputTokens, outputType: typeof reported.outputTokens });
+            }
+            const usage = priceable ? reported : { inputTokens: inputWorstCase, outputTokens: outputWorstCase, estimated: true };
             const price = priceOf(target);
             const cost = costMicros(price, usage.inputTokens, usage.outputTokens);
             const shadow = costMicros(config.shadowPrice, usage.inputTokens, usage.outputTokens);
@@ -187,7 +196,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               budgetDay: utcDay(startedAt),
               holdMicros: micros,
               outcome,
-              detail,
+              detail: priceable ? detail : `${detail}; usage unpriceable, billed at the hold`,
               startedAt: new Date(startedAt),
               endedAt: new Date(now()),
             };

@@ -108,6 +108,7 @@ finish, usage, error), and HTTP statuses mean the same thing for both. See ADR 0
 | A request crashes holding budget | The hold expires after the deadline plus grace | — | Exercise 4: 32% of a cap stuck before it |
 | Valkey down | A small allowance per instance, then 503 | 503 `budget_store_unavailable` | Tested |
 | Postgres down at the end of an attempt | The row goes to the log; the counters still settle | Nothing | Tested |
+| A provider reports usage no bill can use (null, text, negative, fractional, missing, past 2^53) | The parser drops it and the gateway estimates, marked as such. If a bad count ever reached settle, the hold's worst case is billed and logged | The answer, with usage marked `estimated` | 6 shapes × 2 dialects, end to end (found 9 Dec: before, "02" reached the client and no ledger row was written) |
 | A model's output breaks its prompt's schema or rules | One repair with the exact errors, then an honest 502 | The checked value, or a 502 listing why | 2 of 240 got through the placeholder checks |
 | A caller tries to steer routes, budgets or prompts through text | Nothing a model writes can change them | — | 0 of 20 adversarial cases |
 | The telemetry collector is down | Spans are dropped off the request path; logged | Nothing | — |
