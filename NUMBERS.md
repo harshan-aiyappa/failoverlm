@@ -9,11 +9,11 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 | Metric | Target | Measured | Date | How it's measured |
 |---|---|---|---|---|
-| Failed requests when a provider dies before the first token | 0 | — | — | Fake provider fails the primary on N requests |
+| Failed requests when a provider dies before the first token | 0 | **0 of 2,700** | 2026-12-08 | `npm run measure:failover -- --requests 300`: a two-target route whose first target fails every call in one of 9 ways (503, 500, reset, error event, stream ends, empty answer, no text within the 300 ms first-token limit, unreachable, 429), 300 requests each, one at a time, against the fake provider. Breaker cool-down shortened to 500 ms so probes happen in the run |
 | Failed requests when a provider dies mid-stream | 0 | — | — | Fake provider cuts the stream after K tokens |
 | Requests charged twice after a mid-stream failover | 0 | — | — | Cost record vs provider usage, per request ID |
 | Time to detect a stalled stream | ≤ 8 s (*proposed*) | — | — | Injected silence; time from last token to failover |
-| Requests sent to a provider while its circuit is open | 0 | — | — | Breaker state vs the fake provider's request log |
+| Requests sent to a provider while its circuit is open | 0 | **0** (calls to the dead target: 10 to trip its breaker, then 1 per probe) | 2026-12-08 | Same run: each upstream call checks its target's breaker as it leaves; the fake provider's request log agrees with the count |
 | Clean joins when continuing on a prefill-capable model | ≥ 95% (*proposed*) | — | — | Join test set: cut points × model pairs, checked by rules plus a spot check |
 
 ## Cost and budgets

@@ -15,7 +15,8 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "fake": "node scripts/fake-provider.ts",
     "gateway": "node scripts/gateway.ts",
-    "measure:overhead": "node scripts/measure-overhead.ts"
+    "measure:overhead": "node scripts/measure-overhead.ts",
+    "measure:failover": "node scripts/measure-failover.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
