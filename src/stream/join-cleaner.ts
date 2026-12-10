@@ -6,8 +6,9 @@
  * test/join-cleaner.test.ts passes with its `todo` marker removed. That file is
  * the spec; its cases are the joins measured in docs/learn/04-mid-stream-failover.md.
  *
- * Until then the gateway runs with no cleaning at all, and the clean-join rate
- * measured with this placeholder is the "before" number.
+ * Until then the gateway runs with no cleaning at all (the placeholder decides
+ * at once, so a failover adds no wait), and the clean-join rate measured with
+ * this placeholder is the "before" number.
  */
 
 export type JoinResult =
@@ -20,12 +21,20 @@ export type JoinResult =
    */
   | { ok: false; reason: "restarted_sentence"; text: string };
 
+/** Not enough of the opening to decide yet: the gateway calls again with more. */
+export type JoinWait = { wait: true };
+
 /**
  * seen: the text the caller already has. It never ends in whitespace: the
  *   gateway holds back the unfinished last word, so a failover lands on a word
  *   boundary.
- * next: the continuing model's opening, about the first 64 characters (all of
- *   it, if the continuation is shorter).
+ * next: the continuing model's opening so far. The gateway calls again each
+ *   time more arrives, until the cleaner decides (ADR 0003, checkpoint 1: text
+ *   flows as soon as the cleaner can decide, not after a fixed buffer).
+ * complete: true when `next` is all the cleaner will get: the opening reached
+ *   64 characters, or the continuation ended. Then it must decide, never wait.
+ *   While false, return { wait: true } if more text could change the answer
+ *   (a preface or a repeat still being written); decide as soon as it can't.
  *
  * The checks, in the order the spec expects them:
  * 1. Strip a preface ("Sure, here's the rest:", "Continuing:").
@@ -38,7 +47,10 @@ export type JoinResult =
  * 5. Flag a restarted sentence: `seen` stops mid-sentence and `next` opens with
  *    a capitalised word ("When", "By"); acronyms like "API" and the word "I" are fine.
  */
-export function cleanJoin(seen: string, next: string): JoinResult {
+export function cleanJoin(seen: string, next: string): JoinResult;
+export function cleanJoin(seen: string, next: string, complete: boolean): JoinResult | JoinWait;
+export function cleanJoin(seen: string, next: string, complete = true): JoinResult | JoinWait {
   void seen;
+  void complete;
   return { ok: true, text: next };
 }

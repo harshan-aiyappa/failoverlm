@@ -23,9 +23,10 @@
  *   than the provider's token-gap limit), the same chain walk runs again over
  *   the targets that can continue it (prefill first), sending what the client
  *   has seen as the start of the new target's reply.
- * - The new target's opening is buffered and cleaned at the join (exercise 3)
- *   before any of it goes out. The client gets a `failover` chunk, keep-alives
- *   while the new target starts, and one unbroken answer.
+ * - The new target's opening goes through the join cleaner (exercise 3), which
+ *   holds it only until it can decide (at most 64 characters), then cleans it.
+ *   The client gets a `failover` chunk, keep-alives while the new target
+ *   starts, and one unbroken answer.
  * - Each attempt's usage is settled on its own (exact if the provider sent it,
  *   otherwise estimated and marked); the client's usage is their sum.
  * - Running out of the deadline, or the client leaving, ends the answer: no
@@ -72,7 +73,7 @@ import { createRetryBudget, fullJitterMs } from "./routing/retry.ts";
 import type { RetryBudget } from "./routing/retry.ts";
 import { createHoldBack } from "./stream/hold-back.ts";
 import { cleanJoin as defaultCleanJoin } from "./stream/join-cleaner.ts";
-import type { JoinResult } from "./stream/join-cleaner.ts";
+import type { JoinResult, JoinWait } from "./stream/join-cleaner.ts";
 import { createSseEncoder } from "./stream/sse-encoder.ts";
 import type { FailoverInfo } from "./stream/sse-encoder.ts";
 import type { StreamEvent } from "./stream/sse-parser.ts";
@@ -92,8 +93,8 @@ export interface ChatHandlerOptions {
   retryBudget?: RetryBudget;
   /** The randomness behind retry backoff. Default Math.random. */
   random?: () => number;
-  /** Cleans the join after a failover. Default: src/stream/join-cleaner.ts. */
-  cleanJoin?: (seen: string, next: string) => JoinResult;
+  /** Cleans the join after a failover; may wait for more of the opening. Default: src/stream/join-cleaner.ts. */
+  cleanJoin?: (seen: string, next: string, complete: boolean) => JoinResult | JoinWait;
   /** How often the client gets a keep-alive while the next target starts after a failover. Default 3 s. */
   keepAliveMs?: number;
   /** Budgets and the ledger. Without it nothing is reserved or recorded. */
@@ -125,7 +126,7 @@ const RETRY_CAP_MS = 2_000;
 const MAX_RETRY_WAIT_MS = 2_000;
 /** Don't start an attempt with less time than this left before the deadline. */
 const MIN_USEFUL_MS = 500;
-/** How much of a continuing target's opening is buffered for the join cleaner (about 15–20 tokens). */
+/** The most of a continuing target's opening the join cleaner can wait for before it must decide (about 15–20 tokens). */
 const JOIN_BUFFER_CHARS = 64;
 const DEFAULT_KEEP_ALIVE_MS = 3_000;
 
@@ -483,9 +484,13 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       let connectionLost = false;
       let lastTextAt = performance.now();
 
-      const resolveJoin = () => {
+      /** Asks the cleaner about the opening so far; on a decision, sends it. `complete`: no more opening is coming. */
+      const resolveJoin = (complete: boolean) => {
+        const decided = cleanJoin(joinSeen ?? "", opening, complete);
+        if ("wait" in decided && !complete) return;
+        // A cleaner that still waits on a complete opening breaks its contract: show the opening as it came.
+        const join: JoinResult = "wait" in decided ? { ok: true, text: opening } : decided;
         joinPending = false;
-        const join = cleanJoin(joinSeen ?? "", opening);
         if (!join.ok) {
           joinsBroken += 1;
           context.log("join_broken", { requestId: context.requestId, provider: target.providerName, model: target.model, reason: join.reason });
@@ -506,7 +511,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             received += event.text;
             if (joinPending) {
               opening += event.text;
-              if (opening.length >= JOIN_BUFFER_CHARS) resolveJoin();
+              resolveJoin(opening.length >= JOIN_BUFFER_CHARS);
             } else {
               emit(holdBack.push(event.text));
             }
@@ -546,7 +551,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       }
       const { endedCleanly } = upstream.parser.end();
       if (endedCleanly && finishReason !== undefined) {
-        if (joinPending) resolveJoin(); // a continuation shorter than the join buffer
+        if (joinPending) resolveJoin(true); // a continuation that ended before the cleaner decided
         return { ...base, kind: "finished", finishReason };
       }
       const cut = upstream.cutReason();

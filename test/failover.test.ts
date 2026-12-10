@@ -218,16 +218,28 @@ describe("mid-stream failover, end to end against the fake provider", () => {
       assert.equal(textOf(events), "The quick brown");
     });
 
-    it("a second break is survived too; a continuation that dies inside its join buffer adds nothing", async () => {
+    it("a second break is survived too; the third continues from all the client has, the second's words included", async () => {
       fake.script("primary", dies("error-event", 3));
       fake.script("second", { text: REST, failAfterTokens: 2, failMode: "end-early" }); // " brown fox", then gone
-      fake.script("third", { text: REST });
+      fake.script("third", { text: " fox jumps over the lazy dog." }); // carries on after " brown"
       const { res, events } = await streamed("three");
       assertComplete(res, events, DEFAULT_TEXT);
       const [one, two] = failoverChunks(events);
       assert.equal(one?.to, "fake/second");
       assert.equal(two?.from, "fake/second");
       assert.equal(two?.to, "fake/third");
+      assert.equal(two?.seenChars, "The quick brown".length, "the cleaner decided at once, so ' brown' went out");
+      assert.deepEqual(sentTo("third")[0]?.messages.at(-1), { role: "assistant", content: "The quick brown" });
+    });
+
+    it("a continuation that dies while its cleaner is still waiting adds nothing", async () => {
+      useHandler({ cleanJoin: (_seen, next, complete) => (complete ? { ok: true, text: next } : { wait: true }) });
+      fake.script("primary", dies("error-event", 3));
+      fake.script("second", { text: REST, failAfterTokens: 2, failMode: "end-early" });
+      fake.script("third", { text: REST });
+      const { res, events } = await streamed("three");
+      assertComplete(res, events, DEFAULT_TEXT);
+      const [, two] = failoverChunks(events);
       assert.equal(two?.seenChars, "The quick".length, "the second's opening never reached the client");
       assert.deepEqual(sentTo("third")[0]?.messages.at(-1), { role: "assistant", content: "The quick" });
     });
@@ -242,23 +254,56 @@ describe("mid-stream failover, end to end against the fake provider", () => {
   });
 
   describe("the join", () => {
-    it("only the continuation's opening goes through the join cleaner; the rest streams as it comes", async () => {
-      const calls: [string, string][] = [];
+    it("a cleaner that keeps waiting gets at most 64 characters of the opening; the rest streams as it comes", async () => {
+      const calls: [string, string, boolean][] = [];
       useHandler({
-        cleanJoin: (seen, next) => {
-          calls.push([seen, next]);
-          return { ok: true, text: next.toUpperCase() };
+        cleanJoin: (seen, next, complete) => {
+          calls.push([seen, next, complete]);
+          return complete ? { ok: true, text: next.toUpperCase() } : { wait: true };
         },
       });
       const long = `${REST} Then it naps in the warm afternoon sun for a long while.`;
       fake.script("primary", dies("error-event", 3));
       fake.script("backup", { text: long });
       const { events } = await streamed("pair");
-      assert.equal(calls.length, 1);
-      const [seen, opening] = calls[0] ?? ["", ""];
+      assert.ok(calls.length > 1, "asked again as the opening grew");
+      const [seen, opening, complete] = calls.at(-1) ?? ["", "", false];
       assert.equal(seen, "The quick");
+      assert.equal(complete, true);
       assert.ok(opening.length >= 64 && long.startsWith(opening), `buffered ${opening.length} chars`);
+      assert.ok(calls.slice(0, -1).every(([, , done]) => !done), "complete only on the last call");
       assert.equal(textOf(events), seen + opening.toUpperCase() + long.slice(opening.length));
+    });
+
+    it("text flows as soon as the cleaner decides (checkpoint 1: no fixed 64-character wait)", async () => {
+      const calls: string[] = [];
+      useHandler({
+        cleanJoin: (_seen, next) => {
+          calls.push(next);
+          return { ok: true, text: next };
+        },
+      });
+      fake.script("primary", dies("error-event", 3));
+      fake.script("backup", { text: REST });
+      const { res, events } = await streamed("pair");
+      assertComplete(res, events, DEFAULT_TEXT);
+      assert.equal(calls.length, 1, "asked once");
+      assert.ok((calls[0] ?? "").length < 64, `decided on the first chunk (${(calls[0] ?? "").length} chars)`);
+    });
+
+    it("a continuation that ends while the cleaner waits is decided as complete", async () => {
+      const calls: boolean[] = [];
+      useHandler({
+        cleanJoin: (_seen, next, complete) => {
+          calls.push(complete);
+          return complete ? { ok: true, text: next } : { wait: true };
+        },
+      });
+      fake.script("primary", dies("error-event", 3));
+      fake.script("backup", { text: REST });
+      const { res, events } = await streamed("pair");
+      assertComplete(res, events, DEFAULT_TEXT);
+      assert.equal(calls.at(-1), true);
     });
 
     it("a join the cleaner can't fix is still shown, and counted", async () => {
