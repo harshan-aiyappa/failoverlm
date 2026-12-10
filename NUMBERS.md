@@ -9,12 +9,12 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 | Metric | Target | Measured | Date | How it's measured |
 |---|---|---|---|---|
-| Failed requests when a provider dies before the first token | 0 | **0 of 2,700** | 2026-12-08 | `npm run measure:failover -- --requests 300`: a two-target route whose first target fails every call in one of 9 ways (503, 500, reset, error event, stream ends, empty answer, no text within the 300 ms first-token limit, unreachable, 429), 300 requests each, one at a time, against the fake provider. Breaker cool-down shortened to 500 ms so probes happen in the run |
-| Failed requests when a provider dies mid-stream | 0 | **0 of 2,400** | 2026-12-09 | `npm run measure:midstream -- --requests 300`: the primary streams the answer and breaks after 1–9 tokens (cycling) in one of 4 ways (error event, stream ends, connection reset, stall past a 300 ms gap limit), continued by prefill or by instruction: 8 rows × 300 requests, one at a time, against the fake provider. The backup is a fake that continues from the partial answer it's sent, so a request only passes if the client gets exactly the full answer, a clean end and one `failover` chunk. 272 of the 2,400 broke before a whole word reached the client and became unseen restarts. Breakers set never to trip, so every request goes through a failover |
-| Failed requests when a stream dies on one dialect and continues on another | 0 | **0 of 2,400** (OpenAI → Gemini by instruction, Gemini → OpenAI by prefill; 4 ways each, 300 requests each) | 2026-12-09 | `npm run measure:midstream -- --requests 300 --stalls 0 --cross-dialect`: the same rules as the row above, with one side of every route speaking the Gemini dialect (ADR 0008) on the fake provider's `/v1beta`. 272 of the 2,400 broke before a whole word reached the client and became unseen restarts. Against the fake's reading of Google's reference; no real Gemini call yet (needs a free key) |
+| Failed requests when a provider dies before the first token | 0 | **0 of 2,700** | 2026-12-10 (first 2026-12-08) | `npm run measure:failover -- --requests 300`: a two-target route whose first target fails every call in one of 9 ways (503, 500, reset, error event, stream ends, empty answer, no text within the 300 ms first-token limit, unreachable, 429), 300 requests each, one at a time, against the fake provider. Breaker cool-down shortened to 500 ms so probes happen in the run. Record: [2026-12-10-failover.md](docs/measurements/2026-12-10-failover.md). |
+| Failed requests when a provider dies mid-stream | 0 | **0 of 2,400** | 2026-12-10 (first 2026-12-09) | `npm run measure:midstream -- --requests 300`: the primary streams the answer and breaks after 1–9 tokens (cycling) in one of 4 ways (error event, stream ends, connection reset, stall past a 300 ms gap limit), continued by prefill or by instruction: 8 rows × 300 requests, one at a time, against the fake provider. The backup is a fake that continues from the partial answer it's sent, so a request only passes if the client gets exactly the full answer, a clean end and one `failover` chunk. 272 of the 2,400 broke before a whole word reached the client and became unseen restarts. Breakers set never to trip, so every request goes through a failover. Record: [2026-12-10-midstream.md](docs/measurements/2026-12-10-midstream.md). |
+| Failed requests when a stream dies on one dialect and continues on another | 0 | **0 of 2,400** (OpenAI → Gemini by instruction, Gemini → OpenAI by prefill; 4 ways each, 300 requests each) | 2026-12-10 (first 2026-12-09) | `npm run measure:midstream -- --requests 300 --stalls 0 --cross-dialect`: the same rules as the row above, with one side of every route speaking the Gemini dialect (ADR 0008) on the fake provider's `/v1beta`. 272 of the 2,400 broke before a whole word reached the client and became unseen restarts. Against the fake's reading of Google's reference; no real Gemini call yet (needs a free key). Record: [2026-12-10-midstream-cross-dialect.md](docs/measurements/2026-12-10-midstream-cross-dialect.md). |
 | Requests charged twice after a mid-stream failover | 0 | **0 of 300** | 2026-12-09 | `npm run measure:money`, part 3: 300 requests, 10 at a time, whose primary breaks after 1–9 tokens (4 ways, cycling) and a backup continues. Per request ID, the ledger has one row per attempt that answered (600 rows for 600 answering attempts in the gateway's log, one per attempt number); the Valkey counter equals the ledger total; nothing left held. Against the fake: matching rows to a real provider's own usage figures is S7's reconciliation. [Record](docs/measurements/2026-12-09-money.md) |
-| Time to detect a stalled stream | ≤ 8 s (*proposed*) | **8.0 s** (8,000–8,004 ms over 10 stalls: the 8 s token-gap limit + ≤ 4 ms) | 2026-12-09 | Same script, `--stalls 10`, default 8 s token-gap limit: time from the last text the gateway received to giving up on the stream (the failover line's `silentMs`). Detection is the configured limit plus timer delay by construction, so the proposed target needs restating (see Changes to targets) |
-| Requests sent to a provider while its circuit is open | 0 | **0** (calls to the dead target: 10 to trip its breaker, then 1 per probe) | 2026-12-08 | Same run: each upstream call checks its target's breaker as it leaves; the fake provider's request log agrees with the count |
+| Time to detect a stalled stream | The token-gap limit + ≤ 50 ms (restated at checkpoint 1) | **limit + 2 ms** (8,001–8,002 ms over 10 stalls with the default 8 s limit; 9 Dec: + ≤ 4 ms) | 2026-12-10 | Same script, `--stalls 10`, default 8 s token-gap limit: time from the last text the gateway received to giving up on the stream (the failover line's `silentMs`). Detection is the configured limit plus timer delay by construction, so the target is stated as the margin over the limit (see Changes to targets). Record: [2026-12-10-midstream.md](docs/measurements/2026-12-10-midstream.md). |
+| Requests sent to a provider while its circuit is open | 0 | **0** (calls to the dead target: 10 to trip its breaker, then 1 per probe) | 2026-12-10 (first 2026-12-08) | Same run: each upstream call checks its target's breaker as it leaves; the fake provider's request log agrees with the count. Record: [2026-12-10-failover.md](docs/measurements/2026-12-10-failover.md). |
 | Clean joins when continuing on a prefill-capable model | ≥ 95% (*proposed*) | **51 / 54 (94%)** by prefill without the join cleaner (mistral 16/18, llama3 18/18, deepseek-coder 6.7B 17/18); by instruction 15 / 54 (28%). With the cleaner (exercise 3): not measured yet. Spot check: not done yet | 2026-12-09 | `npm run measure:joins`: 6 prompts, each answer recorded from mistral (temperature 0) and cut at 25/50/75% through the real gateway; three local models continue it through Ollama by prefill and by instruction. Joins judged by `scripts/joins/join-rules.ts` (lost or doubled space, stray list marker, repeated word, preface, restarted sentence, empty); every join listed in [`docs/measurements/2026-12-09-joins.md`](docs/measurements/2026-12-09-joins.md). 54 joins per method is direction, not proof |
 
 ## Cost and budgets
@@ -75,10 +75,15 @@ Targets marked *proposed* are confirmed when the measurement method is written d
   realistic. Added from the project plan: the adversarial set, the planted personal data, the cap at
   10× volume. Added from `docs/learn/04`: the clean-join rate.
 
-- **2026-12-09 (S3), open, to decide at checkpoint 1:** "time to detect a stalled stream ≤ 8 s" can't
-  be met exactly with the default 8 s token-gap limit: detection is the limit plus a few ms of timer
-  delay (measured 8,000–8,004 ms). Either restate the target as "the token-gap limit + ≤ 50 ms" (the
-  limit is per provider, in config), or lower the default limit below 8 s. Not changed yet.
+- **2026-12-09 (S3), decided at checkpoint 1 (2026-12-10):** "time to detect a stalled stream ≤ 8 s"
+  couldn't be met exactly with the default 8 s token-gap limit: detection is the limit plus a few ms of
+  timer delay (measured 8,000–8,004 ms). Restated as "the token-gap limit + ≤ 50 ms" (the limit is per
+  provider, in config), so it measures the code, not the config.
+
+- **2026-12-10 (checkpoint 1):** the reliability rows were rerun at full size and now point at dated
+  records (before, `measure:failover` and `measure:midstream` only printed). Same results as the first
+  runs. The records name the commit measured; these say "plus uncommitted changes", because the
+  checkpoint 1 changes weren't committed yet.
 
 - **2026-12-09 (S4):** added "budget stuck in holds after crashes", target 0, to carry exercise 4's
   before and after (Lesson 5 measured 21% of a cap leaked; the placeholder here leaks 32%).
@@ -93,4 +98,12 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 - **2026-12-09 (S3):** the first-token overhead now includes the hold-back of the unfinished word
   (ADR 0003), one token gap on every answer. On the fake that's 5 ms; on a real model it's its own
-  token gap, which the black-box method can't separate from the gateway's own cost. Still within target.
+  token gap, which the black-box method can't separate from the gateway's own cost. Still within target
+  on the fake only: on warm local mistral the hold-back added +96 / +107 ms (p50 / p95) before the first
+  visible character (Stop 6, 10 Dec), because an answer often opens with two short tokens.
+
+- **2026-12-10 (checkpoint 1):** the hold-back now applies only to streamed answers on routes where
+  another target could continue, so one-target routes pay nothing for it. The two numbers are reported
+  apart: `ttftMs` (the provider's first token) and `firstVisibleMs` (the client's first visible text),
+  both in the request's log line. The overhead harness now times the first visible character; before,
+  a chunk holding only a space counted as the first text. Latency rows not rerun yet.

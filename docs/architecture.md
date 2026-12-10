@@ -75,12 +75,15 @@ whole provider account rests until its Retry-After. A 400 stops the chain (every
 refuse it).
 
 **Failure mid-stream:** the stream errors, ends early, drops its connection, or goes silent past
-the token-gap limit after some text → the gateway takes what the caller has seen (it always ends on
-a word boundary, because the unfinished word is held back) → the same chain walk picks a target
-that can continue it, prefill-capable ones first → that target gets the answer so far as the start
-of its own reply → its opening is cleaned at the join → the caller gets a `failover` chunk and one
-unbroken answer → each attempt's usage is recorded on its own. No failover when the deadline runs
-out or the caller leaves. See ADR 0003 and `docs/learn/04-mid-stream-failover.md`.
+the token-gap limit after some text → the gateway takes what the caller has seen (it ends on a word
+boundary, because on a route that can continue, the unfinished word is held back) → the same chain
+walk picks a target that can continue it, prefill-capable ones first → that target gets the answer
+so far as the start of its own reply → the join cleaner holds its opening only until it can decide,
+then cleans it → the caller gets a `failover` chunk and one unbroken answer → each attempt's usage
+is recorded on its own. A prompt run (an answer with an output schema) is never continued: nobody
+has seen it, so it restarts on the next target. No failover when the deadline runs out or the caller
+leaves. When nobody can continue, the stream ends with an error chunk whose code names the cause, as
+a 502 would. See ADR 0003 and `docs/learn/04-mid-stream-failover.md`.
 
 **Telemetry on every path (S7):** a chat or prompt request opens a server span → each call sent
 upstream is a client span under it (or under the prompt run's span), ending with its outcome, tokens
@@ -101,9 +104,9 @@ finish, usage, error), and HTTP statuses mean the same thing for both. See ADR 0
 | What fails | What the gateway does | What the caller sees | Measured |
 |---|---|---|---|
 | A provider before its first token (5xx, reset, timeout, empty answer, unreachable) | One retry of a transient 5xx, then the next target; the breaker counts it | One answer | 0 of 2,700 failed |
-| A provider rate-limits us (429) | The whole provider account rests until its Retry-After (30 s if it sends none, at most 10 min); the breaker ignores it | One answer from another provider, or a 429 if all rest, with Retry-After set to when the first rest ends | — |
+| A provider rate-limits us (429) | The whole provider account rests until its Retry-After (30 s if it sends none, at most 10 min); the breaker ignores it | One answer from another provider, or a 429 if all rest, with Retry-After set to when the first rest ends. A 502 after mixed failures carries it too when a rest is known | — |
 | A provider mid-stream (error event, early end, reset, stall) | Continue on another target from the last whole word, prefill first | One unbroken answer, plus a `failover` chunk | 0 of 2,400; 0 of 2,400 across dialects |
-| A provider keeps failing | Its breaker opens; probes after a cool-down | Nothing: it's skipped | 0 calls while open |
+| A provider keeps failing | Its breaker opens; probes after a cool-down | Nothing: it's skipped. If every circuit is open, a 503 with Retry-After set to when the first one lets a probe through | 0 calls while open |
 | A tenant's budget runs out | No attempt starts that the budget can't cover | 402 `budget_exhausted` with the reset time | 0 of 50 started; $0 over |
 | A request crashes holding budget | The hold expires after the deadline plus grace | — | Exercise 4: 32% of a cap stuck before it |
 | Valkey down | A small allowance per instance, then 503 | 503 `budget_store_unavailable` | Tested |

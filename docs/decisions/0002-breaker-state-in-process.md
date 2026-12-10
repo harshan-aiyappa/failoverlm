@@ -1,6 +1,7 @@
 # ADR 0002: Circuit-breaker state lives in each process
 
-- **Status:** Proposed, 2026-12-08. Built this way in S2; to be accepted or changed when S2 closes.
+- **Status:** Accepted, 2026-12-10 (checkpoint 1): option A, state in each process, for v1. Proposed
+  2026-12-08 and built this way in S2. The revisit triggers are under Consequences.
 - **Decides:** where the gateway keeps what it knows about its targets' health (circuit breakers and
   rate-limit rests), now and once there is more than one gateway instance.
 
