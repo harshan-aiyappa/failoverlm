@@ -179,5 +179,54 @@ describe("stream parser", () => {
       assert.equal(events.filter((event) => event.type === "error").length, 1);
       assert.equal(endedCleanly, false);
     });
+
+    it("reports JSON that isn't an object (null, a number, an array) as an error instead of throwing", () => {
+      for (const data of ["null", "5", '"text"', "[1,2]"]) {
+        const { events, endedCleanly } = run(delta("Hi") + `data: ${data}\n\n` + finish() + DONE);
+        assert.deepEqual(events, [
+          { type: "delta", text: "Hi" },
+          { type: "error", message: "event data is not a JSON object" },
+          { type: "finish", reason: "stop" },
+        ], data);
+        assert.equal(endedCleanly, false, data);
+      }
+    });
+  });
+
+  describe("usage it can't trust", () => {
+    // Found in the checkpoint 1 walkthrough: usage typed as numbers but never checked reached the client
+    // as "02" and -3.5, marked exact, and with budgets on, the settle threw and no ledger row was written.
+    const usage = (fields: Record<string, unknown>) => chunk({ choices: [], usage: fields });
+
+    it("drops usage whose counts aren't whole numbers, 0 or more, so the gateway estimates instead", () => {
+      const bad: Record<string, unknown>[] = [
+        { prompt_tokens: null, completion_tokens: null, total_tokens: null },
+        { prompt_tokens: "9", completion_tokens: "2", total_tokens: "11" },
+        { prompt_tokens: -5, completion_tokens: 2, total_tokens: -3 },
+        { prompt_tokens: 9.5, completion_tokens: 2, total_tokens: 11.5 },
+        { prompt_tokens: 9, completion_tokens: 1.5, total_tokens: 10.5 },
+        { total_tokens: 11 },
+        { prompt_tokens: 9 },
+        { prompt_tokens: 2 ** 53, completion_tokens: 2, total_tokens: 2 ** 53 + 2 },
+      ];
+      for (const fields of bad) {
+        const { events, endedCleanly } = run(delta("Hi") + finish() + usage(fields) + DONE);
+        assert.deepEqual(events, [
+          { type: "delta", text: "Hi" },
+          { type: "finish", reason: "stop" },
+        ], JSON.stringify(fields));
+        // A bad count isn't a broken stream: the answer arrived whole, only its bill is estimated.
+        assert.equal(endedCleanly, true, JSON.stringify(fields));
+      }
+      assert.deepEqual(run(delta("Hi") + finish() + chunk({ choices: [], usage: null }) + DONE).events.length, 2);
+    });
+
+    it("keeps counts of 0", () => {
+      assert.deepEqual(run(finish() + usage({ prompt_tokens: 7, completion_tokens: 0, total_tokens: 7 }) + DONE).events.at(-1), {
+        type: "usage",
+        inputTokens: 7,
+        outputTokens: 0,
+      });
+    });
   });
 });

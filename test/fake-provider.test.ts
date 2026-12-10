@@ -274,6 +274,7 @@ describe("fake provider", () => {
       for (const [header, message] of [
         ["not json", "x-fake-scenario is not valid JSON"],
         ['{"failMode":"explode"}', 'x-fake-scenario: scenario field "failMode" must be one of error-event, end-early, reset, stall'],
+        ['{"badUsage":"zero"}', 'x-fake-scenario: scenario field "badUsage" must be one of null, text, negative, fraction, missing, huge'],
         ['{"delay":5}', 'x-fake-scenario: unknown scenario field "delay"'],
         ['{"tokenDelayMs":-1}', 'x-fake-scenario: scenario field "tokenDelayMs" must be a whole number, 0 or more'],
       ] as const) {

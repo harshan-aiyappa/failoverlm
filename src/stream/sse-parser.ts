@@ -5,15 +5,19 @@
  * Exercise 1 (S1): implement createStreamParser so `npm test` passes
  * test/sse-parser.test.ts. That file is the spec.
  */
+import { isTokenCount } from "../usage.ts";
 
 export type StreamEvent =
   /** Answer text: choices[0].delta.content, when it's a non-empty string. */
   | { type: "delta"; text: string }
   /** choices[0].finish_reason, when it's a string other than "error". */
   | { type: "finish"; reason: string }
-  /** usage.prompt_tokens and usage.completion_tokens, from whichever chunk carries them. */
+  /**
+   * usage.prompt_tokens and usage.completion_tokens, from whichever chunk carries them, and only
+   * when both are whole numbers, 0 or more. Otherwise there's no usage event and the gateway estimates.
+   */
   | { type: "usage"; inputTokens: number; outputTokens: number }
-  /** An error object inside the stream, or data that isn't JSON. */
+  /** An error object inside the stream, or data that isn't a JSON object. */
   | { type: "error"; message: string };
 
 export interface StreamParser {
@@ -26,10 +30,13 @@ export interface StreamParser {
   end(): { endedCleanly: boolean };
 }
 
-/** The parts of an OpenAI-style chunk the parser reads. All optional: never trust a provider's shape. */
+/**
+ * The parts of an OpenAI-style chunk the parser reads. All optional and all unknown: never trust a
+ * provider's shape. (Typing usage as numbers once let null, "2" and -5 through as exact counts.)
+ */
 interface Chunk {
   choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[];
-  usage?: { prompt_tokens: number; completion_tokens: number };
+  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } | null;
   error?: { message?: unknown };
 }
 
@@ -64,14 +71,21 @@ export function createStreamParser(): StreamParser {
       sawDone = true;
       return;
     }
-    let chunk: Chunk;
+    let parsed: unknown;
     try {
-      chunk = JSON.parse(payload) as Chunk;
+      parsed = JSON.parse(payload);
     } catch {
       sawError = true;
       events.push({ type: "error", message: "event data is not JSON" });
       return;
     }
+    // `data: null` or `data: 5` is valid JSON but not a chunk; reading fields off null would throw.
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      sawError = true;
+      events.push({ type: "error", message: "event data is not a JSON object" });
+      return;
+    }
+    const chunk = parsed as Chunk;
     const choice = chunk.choices?.[0];
     // An error object, or finish_reason "error" without one, is an error event, never a finish.
     if (chunk.error !== undefined || choice?.finish_reason === "error") {
@@ -86,8 +100,12 @@ export function createStreamParser(): StreamParser {
       sawFinish = true;
       events.push({ type: "finish", reason: choice.finish_reason });
     }
-    if (chunk.usage) {
-      events.push({ type: "usage", inputTokens: chunk.usage.prompt_tokens, outputTokens: chunk.usage.completion_tokens });
+    // Usage is believed only when both counts are whole and not negative. A count that's null, text,
+    // negative or fractional is dropped whole, so the gateway estimates and says so; it never reaches a bill.
+    const inputTokens = chunk.usage?.prompt_tokens;
+    const outputTokens = chunk.usage?.completion_tokens;
+    if (isTokenCount(inputTokens) && isTokenCount(outputTokens)) {
+      events.push({ type: "usage", inputTokens, outputTokens });
     }
   }
 

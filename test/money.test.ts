@@ -113,6 +113,32 @@ describe("money", () => {
     assert.equal(store.settles.length, 1);
   });
 
+  it("bills counts it can't price at the hold's worst case, marked estimated and logged, and never throws", async () => {
+    // The parsers drop untrusted usage, so this is the second line of defence. Before it, costMicros threw
+    // out of settle(): no ledger row, and the whole hold stuck until it expired.
+    build({ budgetBasis: "cost", tenants: { acme: { dailyMicros: 10_000 } } });
+    const unpriceable = [
+      { inputTokens: null, outputTokens: "2" },
+      { inputTokens: -5, outputTokens: 1 },
+      { inputTokens: 104, outputTokens: 2.5 },
+    ];
+    for (const [index, counts] of unpriceable.entries()) {
+      const hold = await reserved({ attemptNo: index + 1 });
+      await hold.settle({ usage: { ...counts, estimated: false } as unknown as typeof USAGE, outcome: "ok", detail: "stop" });
+    }
+    // 115 × $1/M + 1,000 × $2/M = 2,115 each: the hold, billed as it was reserved.
+    assert.deepEqual(
+      ledger.rows.map((row) => [row.inputTokens, row.outputTokens, row.usageSource, row.costMicros, row.holdMicros, row.detail]),
+      Array(3).fill([115, 1_000, "estimated", 2_115, 2_115, "stop; usage unpriceable, billed at the hold"]),
+    );
+    assert.deepEqual(tenantCounter(), { spent: 3 * 2_115, held: 0 });
+    assert.deepEqual(events("usage_unpriceable").map((fields) => [fields.inputType, fields.outputType]), [
+      ["object", "string"],
+      ["number", "number"],
+      ["number", "number"],
+    ]);
+  });
+
   it("releases a hold with no ledger row when the attempt never answered", async () => {
     const hold = await reserved();
     await hold.release();

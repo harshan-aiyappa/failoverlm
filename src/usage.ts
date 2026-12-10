@@ -24,6 +24,15 @@ export interface Usage {
   estimated: boolean;
 }
 
+/**
+ * A token count a bill can be built on: a whole number, 0 or more, small enough
+ * to add exactly. Every count a provider sends is checked with this before it's
+ * believed; a count that fails is treated as missing, so the estimate is used.
+ */
+export function isTokenCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 /** Chat-template tokens around each message (measured: 4 for mistral). */
 const PER_MESSAGE_TOKENS = 4;
 

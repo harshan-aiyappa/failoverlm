@@ -28,6 +28,13 @@ export type FailMode =
 
 export type FinishReason = "stop" | "length" | "content_filter";
 
+/**
+ * Usage counts no bill can use: null, numbers sent as text, a negative or fractional prompt count,
+ * no input and output counts at all (only a total), or a prompt count past 2^53 − 1.
+ */
+export type BadUsage = "null" | "text" | "negative" | "fraction" | "missing" | "huge";
+export const BAD_USAGE: readonly BadUsage[] = ["null", "text", "negative", "fraction", "missing", "huge"];
+
 export interface Scenario {
   /** The answer. Default: "The quick brown fox jumps over the lazy dog." (10 tokens). */
   text?: string;
@@ -49,6 +56,8 @@ export interface Scenario {
   finishReason?: FinishReason;
   /** Leave usage out even when the request asks for it, as some providers do. */
   omitUsage?: boolean;
+  /** Send usage whose counts can't be trusted, in either dialect: the gateway must never bill from them. */
+  badUsage?: BadUsage;
   /**
    * Hidden reasoning tokens billed as output: added to completion_tokens (OpenAI counts reasoning
    * there) or sent as thoughtsTokenCount (Gemini counts it apart). Never part of the text.
@@ -132,6 +141,7 @@ const SCENARIO_FIELDS = new Map<string, "string" | "number" | "boolean">([
   ["failMode", "string"],
   ["finishReason", "string"],
   ["omitUsage", "boolean"],
+  ["badUsage", "string"],
   ["thoughtTokens", "number"],
   ["continues", "boolean"],
 ]);
@@ -173,6 +183,9 @@ export function scenarioProblem(value: unknown): string | undefined {
   }
   if (value.finishReason !== undefined && !FINISH_REASONS.includes(String(value.finishReason))) {
     return `scenario field "finishReason" must be one of ${FINISH_REASONS.join(", ")}`;
+  }
+  if (value.badUsage !== undefined && !(BAD_USAGE as readonly string[]).includes(String(value.badUsage))) {
+    return `scenario field "badUsage" must be one of ${BAD_USAGE.join(", ")}`;
   }
   return undefined;
 }
@@ -348,7 +361,7 @@ function openAiFrames(reply: Reply): Frames {
     end(reason) {
       let frames = chunk([{ index: 0, delta: {}, finish_reason: reason }]);
       if (body.stream_options?.include_usage === true && scenario.omitUsage !== true) {
-        frames += chunk([], { usage: usage(body, tokens.length, scenario) });
+        frames += chunk([], { usage: openAiUsage(usage(body, tokens.length, scenario), scenario.badUsage) });
       }
       return `${frames}data: [DONE]\n\n`;
     },
@@ -372,14 +385,15 @@ function geminiFrames(reply: Reply): Frames {
     end(reason) {
       const counted = usage(body, tokens.length, { ...scenario, thoughtTokens: 0 });
       const thoughts = scenario.thoughtTokens ?? 0;
+      const sent = spoilt(counted.prompt_tokens, counted.completion_tokens, scenario.badUsage);
       return event({
         candidates: [{ content: { parts: [{ text: "" }], role: "model" }, finishReason: GEMINI_FINISH[reason], index: 0 }],
         ...(scenario.omitUsage === true
           ? {}
           : {
               usageMetadata: {
-                promptTokenCount: counted.prompt_tokens,
-                candidatesTokenCount: counted.completion_tokens,
+                promptTokenCount: sent.prompt,
+                candidatesTokenCount: sent.completion,
                 totalTokenCount: counted.prompt_tokens + counted.completion_tokens + thoughts,
                 ...(thoughts > 0 ? { thoughtsTokenCount: thoughts } : {}),
               },
@@ -488,7 +502,7 @@ async function answerOnce(reply: Reply): Promise<void> {
           finish_reason: reply.cutAtMaxTokens ? "length" : (scenario.finishReason ?? "stop"),
         },
       ],
-      usage: usage(body, tokens.length, scenario),
+      usage: openAiUsage(usage(body, tokens.length, scenario), scenario.badUsage),
     }),
   );
 }
@@ -530,6 +544,32 @@ function usage(body: ChatRequest, answerTokens: number, scenario: Scenario) {
     completion_tokens: completionTokens,
     total_tokens: promptTokens + completionTokens,
   };
+}
+
+/** The prompt and completion counts as sent: the real ones, or spoilt the way the scenario asks. */
+function spoilt(prompt: number, completion: number, bad: BadUsage | undefined): { prompt: unknown; completion: unknown } {
+  switch (bad) {
+    case undefined:
+      return { prompt, completion };
+    case "null":
+      return { prompt: null, completion: null };
+    case "text":
+      return { prompt: String(prompt), completion: String(completion) };
+    case "negative":
+      return { prompt: -prompt, completion };
+    case "fraction":
+      return { prompt: prompt + 0.5, completion };
+    case "missing":
+      return { prompt: undefined, completion: undefined }; // left out of the JSON: only the total is sent
+    case "huge":
+      return { prompt: 2 ** 53, completion };
+  }
+}
+
+/** OpenAI's usage object, with the counts spoilt if the scenario asks; the total stays a real number. */
+function openAiUsage(counted: ReturnType<typeof usage>, bad: BadUsage | undefined) {
+  const sent = spoilt(counted.prompt_tokens, counted.completion_tokens, bad);
+  return { prompt_tokens: sent.prompt, completion_tokens: sent.completion, total_tokens: counted.total_tokens };
 }
 
 const GEMINI_STREAM_PATH = /^\/v1beta\/models\/([^/:]+):streamGenerateContent$/;
