@@ -14,6 +14,8 @@
  * breaker for its state at that moment: a call made while it says "open" is a
  * violation. The fake's own request log is the cross-check on the call count.
  *
+ * Each run is saved as a dated record in docs/measurements/ (<date>-failover.md).
+ *
  *   npm run measure:failover
  *   npm run measure:failover -- --requests 300
  */
@@ -29,6 +31,7 @@ import type { LogFields } from "../src/log.ts";
 import { createHealth } from "../src/routing/health.ts";
 import { startFakeProvider } from "../src/testing/fake-provider.ts";
 import type { Scenario } from "../src/testing/fake-provider.ts";
+import { createReport, writeRecord } from "./measure-record.ts";
 
 const { values } = parseArgs({ options: { requests: { type: "string", default: "100" } } });
 const REQUESTS = Number(values.requests);
@@ -136,18 +139,21 @@ for (const mode of MODES) {
 }
 await fake.close();
 
-console.log(`\n${REQUESTS} requests per mode, one at a time; breaker cool-down ${BREAKER.coolDownMs} ms (default 30 s), otherwise defaults.\n`);
-console.log("| How the primary dies | Failed for the client | Calls to the primary | of which probes | Calls while its circuit was open | Fake's count agrees | Slowest request |");
-console.log("|---|---|---|---|---|---|---|");
+const report = createReport();
+
+report.say(`\n${REQUESTS} requests per mode, one at a time; breaker cool-down ${BREAKER.coolDownMs} ms (default 30 s), otherwise defaults.\n`);
+report.say("| How the primary dies | Failed for the client | Calls to the primary | of which probes | Calls while its circuit was open | Fake's count agrees | Slowest request |");
+report.say("|---|---|---|---|---|---|---|");
 for (const row of rows) {
-  console.log(
+  report.say(
     `| ${row.mode} | ${row.failedForClient} of ${REQUESTS} | ${row.callsToPrimary} | ${row.probes} | ${row.callsWhileOpen} | ${row.fakeCountMatches === "n/a" ? "n/a" : row.fakeCountMatches ? "yes" : "NO"} | ${row.slowestMs} ms |`,
   );
 }
 const failed = rows.reduce((sum, row) => sum + row.failedForClient, 0);
 const whileOpen = rows.reduce((sum, row) => sum + row.callsWhileOpen, 0);
 const countsAgree = rows.every((row) => row.fakeCountMatches !== false);
-console.log(`\nFailed requests (target 0): ${failed} of ${REQUESTS * rows.length}`);
-console.log(`Calls to an open circuit (target 0): ${whileOpen}`);
-console.log(`Fake's request log agrees with the gateway's count: ${countsAgree ? "yes" : "NO"}`);
+report.say(`\nFailed requests (target 0): ${failed} of ${REQUESTS * rows.length}`);
+report.say(`Calls to an open circuit (target 0): ${whileOpen}`);
+report.say(`Fake's request log agrees with the gateway's count: ${countsAgree ? "yes" : "NO"}`);
+await writeRecord("failover", "Failover before the first token, and calls to an open circuit", report.lines);
 process.exitCode = failed === 0 && whileOpen === 0 && countsAgree ? 0 : 1;

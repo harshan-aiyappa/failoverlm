@@ -22,6 +22,9 @@
  * other instead (S8, ADR 0008): an OpenAI-dialect primary continued by a
  * Gemini-dialect backup (by instruction), and the other way round (by prefill).
  *
+ * Each run is saved as a dated record in docs/measurements/ (<date>-midstream.md,
+ * or <date>-midstream-cross-dialect.md).
+ *
  *   npm run measure:midstream
  *   npm run measure:midstream -- --requests 300 --stalls 10
  *   npm run measure:midstream -- --requests 300 --stalls 0 --cross-dialect
@@ -36,6 +39,7 @@ import type { LogFields } from "../src/log.ts";
 import { createHealth } from "../src/routing/health.ts";
 import { DEFAULT_TEXT, startFakeProvider } from "../src/testing/fake-provider.ts";
 import type { FailMode } from "../src/testing/fake-provider.ts";
+import { createReport, writeRecord } from "./measure-record.ts";
 
 const { values } = parseArgs({
   options: {
@@ -150,20 +154,29 @@ gateway.closeAllConnections();
 gateway.close();
 await fake.close();
 
-console.log(`\n${REQUESTS} requests per row, one at a time; the primary breaks after 1–9 tokens (cycling).\n`);
-console.log(`| How the primary breaks | ${values["cross-dialect"] ? "Dialects (continued by)" : "Continued by"} | Failed for the client | Of which unseen restarts | First problem |`);
-console.log("|---|---|---|---|---|");
+const report = createReport();
+
+report.say(`\n${REQUESTS} requests per row, one at a time; the primary breaks after 1–9 tokens (cycling).\n`);
+report.say(`| How the primary breaks | ${values["cross-dialect"] ? "Dialects (continued by)" : "Continued by"} | Failed for the client | Of which unseen restarts | First problem |`);
+report.say("|---|---|---|---|---|");
 for (const row of rows) {
   const label = row.method === "openai-to-gemini" ? "OpenAI → Gemini (instruction)" : row.method === "gemini-to-openai" ? "Gemini → OpenAI (prefill)" : row.method;
-  console.log(`| ${row.mode} | ${label} | ${row.failed} of ${REQUESTS} | ${row.restarts} | ${row.firstProblem ?? "—"} |`);
+  report.say(`| ${row.mode} | ${label} | ${row.failed} of ${REQUESTS} | ${row.restarts} | ${row.firstProblem ?? "—"} |`);
 }
 const failed = rows.reduce((sum, row) => sum + row.failed, 0);
-console.log(`\nFailed requests mid-stream (target 0): ${failed} of ${REQUESTS * rows.length}`);
+report.say(`\nFailed requests mid-stream (target 0): ${failed} of ${REQUESTS * rows.length}`);
 if (STALLS > 0) {
   const sorted = [...silences].sort((a, b) => a - b);
-  console.log(
+  report.say(
     `Stall detection with the default 8 s token-gap limit, ${STALLS} stalls: ` +
-      `min ${sorted[0]} ms, median ${sorted[Math.floor(sorted.length / 2)]} ms, max ${sorted.at(-1)} ms; ${stallFailures} failed for the client`,
+      `min ${sorted[0]} ms, median ${sorted[Math.floor(sorted.length / 2)]} ms, max ${sorted.at(-1)} ms; ` +
+      `at most ${(sorted.at(-1) ?? 0) - 8_000} ms past the limit (target ≤ 50 ms); ${stallFailures} failed for the client`,
   );
 }
+const crossDialect = values["cross-dialect"] === true;
+await writeRecord(
+  crossDialect ? "midstream-cross-dialect" : "midstream",
+  crossDialect ? "Mid-stream failover across dialects" : "Mid-stream failover, and time to detect a stall",
+  report.lines,
+);
 process.exitCode = failed === 0 && stallFailures === 0 ? 0 : 1;
