@@ -141,7 +141,8 @@ type Tried =
   // restUntil: when a 429 rested the provider account, when that rest ends (performance.now() clock),
   // read back from health so it's the rest the gateway enforces, not a second guess at it.
   | { target: ResolvedTarget; failure: AttemptFailure; code: string; retried: boolean; restUntil?: number }
-  | { target: ResolvedTarget; skipped: "circuit_open" }
+  // reopensAt: when the open circuit lets its probe through (performance.now() clock), if known.
+  | { target: ResolvedTarget; skipped: "circuit_open"; reopensAt?: number }
   | { target: ResolvedTarget; skipped: "rate_limited"; until: number }
   | { target: ResolvedTarget; skipped: "budget"; scope: string; resetsAt: number }
   | { target: ResolvedTarget; skipped: "budget_store_unavailable" };
@@ -290,7 +291,8 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           }
           const skipOpenCircuit = () => {
             if (retry === 0) {
-              tried.push({ target, skipped: "circuit_open" });
+              const reopensAt = breaker.reopensAt(performance.now());
+              tried.push({ target, skipped: "circuit_open", ...(reopensAt !== undefined ? { reopensAt } : {}) });
               logAttempt("attempt", target, "skipped_circuit_open");
             }
           };
@@ -838,17 +840,24 @@ function chainError(tried: Tried[], attempts: number, stoppedByDeadline: boolean
   }
   const lastFailure = [...tried].reverse().find((entry) => "failure" in entry);
   const code = (lastFailure !== undefined && "failure" in lastFailure ? lastFailure.code : "upstream_status") as Outcome;
-  return { status: 502, type: "upstream_error", code, message: `no target could answer: ${list}` };
+  // A rest or a cool-down already known says when a retry could get further (checkpoint 1).
+  const retryAfterSeconds = soonestRetrySeconds(tried, now);
+  return { status: 502, type: "upstream_error", code, message: `no target could answer: ${list}`, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) };
 }
 
 /**
- * When the first rest ends, in whole seconds (at least 1). Each rest is the one the gateway
- * enforces: a skipped account's rest, or the rest a 429 started (30 s when it sent no
- * Retry-After, and never past 10 min), so a caller who obeys it isn't refused again.
+ * When the first rest or cool-down ends, in whole seconds (at least 1). Each rest is the one
+ * the gateway enforces: a skipped account's rest, or the rest a 429 started (30 s when it sent
+ * no Retry-After, and never past 10 min), so a caller who obeys it isn't refused again. A
+ * cool-down is an open circuit's, until its probe is let through.
  */
 function soonestRetrySeconds(tried: Tried[], now: number): number | undefined {
   const all = tried.flatMap((entry) => {
-    if ("skipped" in entry) return entry.skipped === "rate_limited" ? [entry.until] : [];
+    if ("skipped" in entry) {
+      if (entry.skipped === "rate_limited") return [entry.until];
+      if (entry.skipped === "circuit_open" && entry.reopensAt !== undefined) return [entry.reopensAt];
+      return [];
+    }
     return entry.restUntil !== undefined ? [entry.restUntil] : [];
   });
   if (all.length === 0) return undefined;

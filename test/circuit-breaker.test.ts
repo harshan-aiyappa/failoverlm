@@ -109,6 +109,14 @@ describe("open", () => {
     assert.equal(b.state(30_000), "half_open");
   });
 
+  it("says when the probe will be let through, and only while open (checkpoint 1: Retry-After)", () => {
+    const b = breaker();
+    assert.equal(b.reopensAt(0), undefined, "closed");
+    trip(b, 0);
+    assert.equal(b.reopensAt(1), 30_000);
+    assert.equal(b.reopensAt(30_000), undefined, "half-open: the probe can go now");
+  });
+
   it("ignores outcomes recorded while open (calls that started before it opened)", () => {
     const b = breaker();
     trip(b, 0);

@@ -66,6 +66,11 @@ export interface CircuitBreaker {
   record(now: number, outcome: CallOutcome): void;
   /** The state at `now`, for logs and metrics. Only looks: never uses up the probe. */
   state(now: number): BreakerState;
+  /**
+   * While OPEN: when the probe will be let through, so an error can say when to
+   * retry (checkpoint 1). Otherwise undefined. Only looks, like state().
+   */
+  reopensAt(now: number): number | undefined;
 }
 
 export function createCircuitBreaker(options: Partial<BreakerOptions> = {}): CircuitBreaker {
@@ -89,6 +94,7 @@ export function createCircuitBreaker(options: Partial<BreakerOptions> = {}): Cir
 
   return {
     state,
+    reopensAt: (now) => (state(now) === "open" ? openUntil : undefined),
     allow(now) {
       const current = state(now);
       if (current === "closed") return true;

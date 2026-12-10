@@ -230,6 +230,15 @@ describe("the chain, end to end against the fake provider", () => {
       assert.equal((await errorOf(res)).code, "upstream_rate_limited");
     });
 
+    it("a 503 then a 429: the 502 says when the rested account can be tried again (checkpoint 1)", async () => {
+      fake.script("primary", { status: 503 }, { status: 503 });
+      fake.script("backup", { status: 429 });
+      const res = await ask("cross");
+      assert.equal(res.status, 502);
+      assert.equal(res.headers.get("retry-after"), String(DEFAULT_RATE_LIMIT_COOL_DOWN_MS / 1000));
+      assert.equal((await errorOf(res)).code, "upstream_rate_limited");
+    });
+
     it("a Retry-After past the 10-minute cap: the client is told the capped rest the gateway enforces", async () => {
       // Two accounts, both asking for an hour: no shorter rest on the route can hide the cap.
       fake.script("primary", { status: 429, retryAfterSeconds: 3_600 });
@@ -298,9 +307,14 @@ describe("the chain, end to end against the fake provider", () => {
     it("with every circuit open: 503 at once, and nothing is called", async () => {
       fake.script("primary", { failMode: "error-event" }, { failMode: "error-event" });
       fake.script("backup", { failMode: "error-event" }, { failMode: "error-event" });
-      for (let i = 0; i < 2; i++) assert.equal((await ask("chain")).status, 502);
+      for (let i = 0; i < 2; i++) {
+        const failed = await ask("chain");
+        assert.equal(failed.status, 502);
+        assert.equal(failed.headers.get("retry-after"), null, "no rest or cool-down known yet");
+      }
       const res = await ask("chain");
       assert.equal(res.status, 503);
+      assert.equal(res.headers.get("retry-after"), "1", "when the first circuit lets its probe through (checkpoint 1)");
       const error = await errorOf(res);
       assert.equal(error.code, "no_target_available");
       assert.equal(error.message, "no target is available right now: fake/primary skipped (circuit open); fake/backup skipped (circuit open)");
