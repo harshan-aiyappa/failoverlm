@@ -101,7 +101,7 @@ finish, usage, error), and HTTP statuses mean the same thing for both. See ADR 0
 | What fails | What the gateway does | What the caller sees | Measured |
 |---|---|---|---|
 | A provider before its first token (5xx, reset, timeout, empty answer, unreachable) | One retry of a transient 5xx, then the next target; the breaker counts it | One answer | 0 of 2,700 failed |
-| A provider rate-limits us (429) | The whole provider account rests until its Retry-After; the breaker ignores it | One answer from another provider, or a 429 if all rest | — |
+| A provider rate-limits us (429) | The whole provider account rests until its Retry-After (30 s if it sends none, at most 10 min); the breaker ignores it | One answer from another provider, or a 429 if all rest, with Retry-After set to when the first rest ends | — |
 | A provider mid-stream (error event, early end, reset, stall) | Continue on another target from the last whole word, prefill first | One unbroken answer, plus a `failover` chunk | 0 of 2,400; 0 of 2,400 across dialects |
 | A provider keeps failing | Its breaker opens; probes after a cool-down | Nothing: it's skipped | 0 calls while open |
 | A tenant's budget runs out | No attempt starts that the budget can't cover | 402 `budget_exhausted` with the reset time | 0 of 50 started; $0 over |
