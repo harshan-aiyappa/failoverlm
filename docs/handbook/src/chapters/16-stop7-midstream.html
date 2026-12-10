@@ -26,12 +26,12 @@
     <li><strong>Settle the broken attempt first,</strong> so its own hold can't block its continuation.</li>
     <li><strong>Under 500 ms left: no failover,</strong> just the held word and an error.</li>
     <li><strong>Prefill</strong> (the partial answer starts the model's reply) goes before <strong>instruction</strong> (a user message asks it to continue).</li>
-    <li><strong>The join:</strong> the backup's opening goes through <code>cleanJoin()</code> as it arrives, until it decides (64 characters at most): your exercise 3 (<a class="file" data-path="test/join-cleaner.test.ts">the spec</a>), a pass-through today.</li>
+    <li><strong>The join:</strong> the backup's opening goes through <code>cleanJoin()</code> as it arrives, until it decides (64 characters at most): exercise 3 (<a class="file" data-path="test/join-cleaner.test.ts">the spec</a>), in since 10 Dec.</li>
   </ul>
 
   <div class="callout measured">
     <div class="label">Measured (9 Dec 2026)</div>
-    <p><strong>0 of 2,400</strong> failed mid-stream, <strong>0 of 2,400</strong> across dialects, 0 of 300 charged twice; stall detection <strong>8.0 s</strong>. Clean joins without the cleaner: prefill 51 / 54, instruction 15 / 54.</p>
+    <p><strong>0 of 2,400</strong> failed mid-stream, <strong>0 of 2,400</strong> across dialects, 0 of 300 charged twice; stall detection <strong>8.0 s</strong>. Clean joins: prefill 51 → 52 of 54, instruction 15 → 43 of 54 with the cleaner (10 Dec).</p>
   </div>
 
   <div class="callout finding">

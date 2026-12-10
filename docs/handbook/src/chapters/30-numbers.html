@@ -15,7 +15,7 @@
       <tr><td>Requests charged twice after a failover</td><td>0</td><td><span class="pill good">0 of 300</span></td><td>Fake; ledger matched against the gateway's log</td></tr>
       <tr><td>Time to detect a stalled stream</td><td>Limit + ≤ 50 ms</td><td><span class="pill good">Limit + 2 ms</span></td><td>8,001–8,002 ms with the default 8 s limit; restated at checkpoint 1</td></tr>
       <tr><td>Calls to a target while its circuit is open</td><td>0</td><td><span class="pill good">0</span></td><td>10 calls to trip, then 1 per probe</td></tr>
-      <tr><td>Clean joins, continuing by prefill</td><td>≥ 95% (proposed)</td><td><span class="pill warn">51 / 54 (94%)</span></td><td>Real models, without the join cleaner (exercise 3)</td></tr>
+      <tr><td>Clean joins, continuing by prefill</td><td>≥ 95% (proposed)</td><td><span class="pill good">52 / 54 (96%)</span></td><td>Real models, with the join cleaner; without it 51 / 54. By instruction: 15 → 43 of 54</td></tr>
       <tr><td>Requests with cost, customer and feature</td><td>100%</td><td><span class="pill good">504 of 504</span></td><td>The schema refuses a row without them</td></tr>
       <tr><td>Requests started after the budget is used up</td><td>0</td><td><span class="pill good">0 of 50</span></td><td></td></tr>
       <tr><td>Overspend past a cap</td><td>≤ 1 request's max</td><td><span class="pill good">$0</span></td><td>Four bursts; also at 10× volume</td></tr>
