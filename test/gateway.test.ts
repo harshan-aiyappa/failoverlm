@@ -215,7 +215,7 @@ describe("gateway, end to end against the fake provider", () => {
           assert.equal(text, "The quick brown");
         }
         const last = chunksOf(events).at(-1) as Record<string, unknown>;
-        assert.equal((last.error as Record<string, unknown>).code, "upstream_error");
+        assert.equal((last.error as Record<string, unknown>).code, outcome, "the same code a 502 would carry");
         assert.ok(streamContractProblems(events).includes("the stream does not end with data: [DONE]"));
         assert.equal(traceLine().outcome, outcome);
       });

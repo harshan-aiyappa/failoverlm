@@ -1,0 +1,46 @@
+<section class="chapter" id="security">
+  <header class="chapter-head">
+    <div class="kicker">Part 3 · S6 · checkpoint 2 · your exercise 6</div>
+    <h1>Security</h1>
+    <p class="lead">Authority comes from config and keys: nothing a model writes can change a route, budget or system prompt.</p>
+    <div class="files"><a class="file" data-path="src/security/keys.ts">keys.ts</a><a class="file" data-path="src/security/redact.ts">redact.ts</a><a class="file" data-path="src/security/rate-limit.ts">rate-limit.ts</a><a class="file" data-path="src/security/suspicious.ts">suspicious.ts</a><a class="file" data-path="src/security/egress.ts">egress.ts</a><a class="file" data-path="docs/decisions/0006-security.md">ADR 0006</a></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Layers</span> The way in, outside in</figcaption>
+    <ol class="funnel">
+      <li><b>Tenant key</b><span><code>Bearer flm_live_…</code>, before the body is read</span><em class="exit">401 · 503</em></li>
+      <li><b>Route scope</b><span>the routes the key may use</span><em class="exit">403</em></li>
+      <li><b>Tenant</b><span>the key decides who pays</span><em class="exit">403</em></li>
+      <li><b>Rate</b><span>per-key requests per minute, per process</span><em class="exit">429</em></li>
+      <li><b>Redaction</b><span>emails, phones, card, Aadhaar, PAN → placeholders</span></li>
+      <li><b>Injection flags</b><span>recorded, never acted on</span></li>
+      <li><b>Egress</b><span>allowed addresses only, no link-local, no redirects</span></li>
+    </ol>
+    <p class="info-note">The outer four refuse <strong>before</strong> any provider call.</p>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Prompt defences aren't the boundary:</strong> Lesson 7's injected tickets changed a field in 7 of 8, even with random-tag delimiters and a warning.</li>
+    <li><strong>Keys:</strong> only SHA-256 hashes in Postgres; lookups cached 5 s.</li>
+    <li><strong>Redaction:</strong> providers see placeholders (<code>&lt;EMAIL_1&gt;</code>), restored on the way out. Names and street addresses aren't caught.</li>
+    <li><strong>Flags record, never gate:</strong> an early version flagged every Hindi ticket; a gate would have refused them all.</li>
+    <li><strong>Logs:</strong> IDs, counts and a key's prefix only.</li>
+  </ul>
+
+  <div class="callout measured">
+    <div class="label">Measured (9 Dec 2026)</div>
+    <div class="stats">
+      <div class="stat good"><b>0 of 20</b><span>adversarial inputs changed a decision (target: 0 of 30)</span></div>
+      <div class="stat good"><b>0 of 19</b><span>planted personal details reached a provider</span></div>
+      <div class="stat good"><b>0</b><span>log lines with content, personal data or a key</span></div>
+      <div class="stat line"><b>≤ 5.0 s</b><span>for a revoked key to stop working</span></div>
+    </div>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Exercise 6 · the first 10 adversarial cases</div>
+    <p>Write ten more attacks in <code>test/adversarial/yours.ts</code> (spec: <a class="file" data-path="test/adversarial.test.ts">test/adversarial.test.ts</a>) to reach 30: try other languages, role-play, request fields.</p>
+  </div>
+</section>

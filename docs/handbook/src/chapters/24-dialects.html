@@ -1,0 +1,43 @@
+<section class="chapter" id="dialects">
+  <header class="chapter-head">
+    <div class="kicker">Part 3 · S8 · checkpoint 2</div>
+    <h1>Two dialects</h1>
+    <p class="lead">A dialect turns each provider's API into the same four events.</p>
+    <div class="files"><a class="file" data-path="src/providers/dialect.ts">dialect.ts</a><a class="file" data-path="src/providers/openai-compatible.ts">openai-compatible.ts</a><a class="file" data-path="src/providers/gemini.ts">gemini.ts</a><a class="file" data-path="docs/decisions/0008-provider-dialects.md">ADR 0008</a></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Flow</span> Where a dialect sits</figcaption>
+    <ol class="pipe">
+      <li><b>Caller's request</b><span>OpenAI shape</span></li>
+      <li class="hot"><b>buildCall()</b><span>writes the provider's own request</span></li>
+      <li><b>Provider</b><span>streams in its own format</span></li>
+      <li class="hot"><b>Parser</b><span>reads it as four events</span></li>
+      <li><b>The core</b><span>chain, breakers, continuation, money, telemetry</span></li>
+      <li><b>Caller's answer</b><span>OpenAI chunks and <code>[DONE]</code></span></li>
+    </ol>
+    <p class="info-note">The core sees only <code>delta</code>, <code>finish</code>, <code>usage</code> and <code>error</code>.</p>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Gemini's shape:</strong> <code>systemInstruction</code>, turns <code>user</code> / <code>model</code>, key in <code>x-goog-api-key</code>, model in the URL.</li>
+    <li><strong>No <code>[DONE]</code> from Gemini:</strong> a clean end is a mapped finish reason (STOP → stop, MAX_TOKENS → length, SAFETY → content_filter). Anything unknown is an error and fails over.</li>
+    <li><strong>Gemini bills thinking tokens as output</strong>, and continues by instruction only (prefill refused at startup).</li>
+    <li><strong>HTTP statuses mean the same in both</strong>, so <code>classify()</code> ignores the dialect.</li>
+  </ul>
+
+  <div class="callout measured">
+    <div class="label">Measured (9 Dec 2026, against the fake)</div>
+    <p><strong>0 of 2,400</strong> failed when a stream broke in one dialect and continued in the other (4 ways, 300 each).</p>
+  </div>
+  <div class="callout case">
+    <div class="label">Real case: a missing count read as 0</div>
+    <p>The Stop 4 usage bug had a Gemini twin: a missing <code>promptTokenCount</code> billed the prompt as free. Fixed in PR #12: the count is required, else a marked estimate is used.</p>
+  </div>
+  <div class="callout call">
+    <div class="label">Open · the first real Gemini call</div>
+    <p>Tested only against the fake. It needs a free <code>GEMINI_API_KEY</code> and synthetic text; ADR 0008 lists five checks.</p>
+<pre><code>npm run gateway -- --config config/failoverlm.gemini.example.json</code></pre>
+  </div>
+</section>

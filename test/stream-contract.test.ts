@@ -2,8 +2,9 @@
  * Contract test: the fake and real providers must follow the same stream rules.
  *
  * Fixtures in test/fixtures/ are real streams, recorded once and checked in.
- * When a provider is added (OpenRouter is next), record a stream, add the file
- * to FIXTURES, and the same rules run against it.
+ * When a provider is added, record a stream, add the file to FIXTURES, and the
+ * same rules run against it. Ollama (8 Dec) and OpenRouter (10 Dec) are recorded;
+ * Gemini waits for a free key.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -13,7 +14,11 @@ import type { FakeProvider } from "../src/testing/fake-provider.ts";
 import { parseSse, textOf } from "./helpers/sse.ts";
 import { streamContractProblems } from "./helpers/stream-contract.ts";
 
-const FIXTURES = [{ file: "ollama-openai-stream.sse", text: " Hello there!" }];
+const FIXTURES = [
+  { file: "ollama-openai-stream.sse", text: " Hello there!" },
+  // A thinking model: 155 reasoning tokens stream first, and never reach the answer.
+  { file: "openrouter-nemotron-stream.sse", text: "Hello there!" },
+];
 
 describe("stream contract", () => {
   it("a recorded Gemini stream reads cleanly through the gemini parser", {

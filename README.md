@@ -193,6 +193,7 @@ decides.
 | [`evals/`](evals/) | Labelled test sets that prompt versions and models are compared on |
 | [`observability/`](observability/) | The Grafana dashboard, provisioned into the local stack |
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
+| [`docs/handbook/`](docs/handbook/) | A study handbook that walks the code one stop at a time: `npm run handbook` builds it as a PDF and an HTML page (needs Chrome). Demos for each stop are in [`scripts/walkthrough/`](scripts/walkthrough/) |
 | [`docs/architecture.md`](docs/architecture.md) | Components, request lifecycle, failure modes, measured limits |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records, and [where each one stands](docs/decisions/README.md) |
 | [`docs/measurements/`](docs/measurements/) | Dated records behind the numbers: each run, its method and what it shows |

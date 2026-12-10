@@ -1,0 +1,56 @@
+<section class="chapter" id="stop5">
+  <header class="chapter-head">
+    <div class="kicker">Stop 5 · S2 · your exercise 2</div>
+    <h1>Failures, retries, breakers</h1>
+    <p class="lead">Four files judge, retry and remember failures.</p>
+    <div class="files"><a class="file" data-path="src/routing/failures.ts">failures.ts</a><a class="file" data-path="src/routing/retry.ts">retry.ts</a><a class="file" data-path="src/routing/health.ts">health.ts</a><a class="file" data-path="src/routing/circuit-breaker.ts">circuit-breaker.ts</a></div>
+    <div class="mini-line"><span></span><span></span><span></span><span></span><span class="here"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span></div>
+  </header>
+
+  <h2>What <code>classify()</code> says</h2>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>What happened</th><th>Breaker</th><th>Then</th><th>Rest</th></tr>
+      <tr><td>Unreachable; broke before text; empty answer</td><td><span class="pill bad">failure</span></td><td>next</td><td></td></tr>
+      <tr><td>First-token timeout</td><td><span class="pill bad">failure</span> or <span class="pill plain">neutral</span> if <code>cutByDeadline</code></td><td>next</td><td></td></tr>
+      <tr><td><strong>429</strong></td><td><span class="pill plain">neutral</span></td><td>next</td><td>whole account: Retry-After, clamped 1 s to 10 min (30 s if absent)</td></tr>
+      <tr><td><strong>400, 422</strong></td><td><span class="pill plain">neutral</span></td><td><strong>stop</strong> (first walk)</td><td></td></tr>
+      <tr><td><strong>500, 502, 503, 504</strong></td><td><span class="pill bad">failure</span></td><td><strong>retry once</strong></td><td></td></tr>
+      <tr><td>408, other 5xx</td><td><span class="pill bad">failure</span></td><td>next</td><td></td></tr>
+      <tr><td>401, 403, 404, other 4xx</td><td><span class="pill plain">neutral</span></td><td>next</td><td></td></tr>
+    </table>
+  </div>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Failure</strong> = sick target; <strong>neutral</strong> = ours (quota, key, request). A 400 stops: every target would refuse it.</li>
+    <li><strong>Retry</strong> if the wait <code>max(random(0, 250 ms), Retry-After)</code> is ≤ 2 s, ≥ 500 ms stays left, and the retry budget (~10% of requests) allows.</li>
+    <li><strong>Breaker</strong> (provider + model): ≥ 50% failed of ≥ 10 calls in 30 s opens it for 30 s × (0.8 to 1.2). One probe, judged when its answer ends; failure doubles the cool-down, max 5 min.</li>
+  </ul>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code># terminal 1
+node scripts/walkthrough/stop5-fake.ts
+
+# terminal 2
+node scripts/gateway.ts --config scripts/walkthrough/stop5.json
+
+ask() { curl -s http://127.0.0.1:8098/v1/chat/completions -H 'content-type: application/json' \
+  -d "{\"model\":\"$1\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}" | jq -c '{model, error: .error.code}'; }
+for r in blip short-wait long-wait bad rest rest; do echo "$r: $(ask $r)"; done
+for i in $(seq 1 11); do echo "down $i: $(ask down)"; done; sleep 37; echo "down 12: $(ask down)"</code></pre>
+    <p>10 Dec 2026: each route showed one rule; <code>down</code> opened after 10 × 501, closed after 37 s.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <ol>
+      <li>Why does a 429 rest a whole provider, but a 503 count against one model's breaker?</li>
+      <li>Why does a 400 stop the first walk but not a continuation?</li>
+      <li>Primary down, 100 requests a second: how many calls reach it in a minute, with and without your breaker? What do retries add, with and without the budget?</li>
+      <li>A mistyped provider key: what happens on each request, and what would catch it in minutes?</li>
+      <li>Four instances with their own breakers: how many calls reach a dead target before all trip? When would breaker state move to Valkey?</li>
+    </ol>
+  </div>
+</section>

@@ -40,7 +40,8 @@ export interface OverheadReport {
 
 // Crude on purpose: enough to spot the first non-empty content in an OpenAI-style
 // stream. The gateway's real parser is src/stream/sse-parser.ts.
-const FIRST_CONTENT = /"content":"[^"]/;
+// Visible text only: a chunk that is just a space or a line break doesn't count.
+const FIRST_CONTENT = /"content":"(?:\s|\\[nrt])*[^\s"\\]/;
 
 /** Sends one streaming chat request and times its first answer text and its end. */
 export async function timeStream(url: string, body: unknown, headers: Record<string, string> = {}): Promise<Sample> {

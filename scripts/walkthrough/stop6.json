@@ -1,0 +1,12 @@
+{
+  "server": { "host": "127.0.0.1", "port": 8097 },
+  "providers": {
+    "ollama": { "baseUrl": "http://localhost:11434/v1", "firstTokenTimeoutMs": 60000 },
+    "fake": { "baseUrl": "http://127.0.0.1:8788/v1" }
+  },
+  "routes": {
+    "m": { "targets": [{ "provider": "ollama", "model": "mistral" }] },
+    "breaks": { "targets": [{ "provider": "fake", "model": "breaks" }] },
+    "no-usage": { "targets": [{ "provider": "fake", "model": "no-usage" }] }
+  }
+}

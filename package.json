@@ -24,13 +24,15 @@
     "money:rebuild": "node scripts/money-rebuild.ts",
     "keys": "node scripts/keys.ts",
     "prompts:lock": "node scripts/prompts-lock.ts",
-    "eval:prompts": "node scripts/eval-prompts.ts"
+    "eval:prompts": "node scripts/eval-prompts.ts",
+    "handbook": "node scripts/handbook.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "~24.19.4",
     "@types/pg": "^8.23.1",
     "eslint": "^10.16.0",
+    "playwright-core": "~1.65.2",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.75.0"
   },

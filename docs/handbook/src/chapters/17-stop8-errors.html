@@ -1,0 +1,50 @@
+<section class="chapter" id="stop8">
+  <header class="chapter-head">
+    <div class="kicker">Stop 8 · S2, S4</div>
+    <h1>When nothing answers</h1>
+    <p class="lead">If no target starts answering, the caller gets one honest error that says what to do next.</p>
+    <div class="files"><a class="file" data-path="src/chat-handler.ts" data-line="718-822">chat-handler.ts · chainError()</a></div>
+    <div class="mini-line"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span class="here"></span><span class="later"></span></div>
+  </header>
+
+  <h2>The first rule that matches wins</h2>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>If</th><th>Status</th><th>Code</th><th>The caller should</th></tr>
+      <tr><td>A provider rejected the request (last failure)</td><td class="n">400</td><td><code>upstream_rejected_request</code></td><td>Fix the request</td></tr>
+      <tr><td>A target was skipped: the budget is used up</td><td class="n">402</td><td><code>budget_exhausted</code></td><td>Wait for the reset (<code>Retry-After</code>) or raise the budget</td></tr>
+      <tr><td>Budget store unreachable, allowance spent</td><td class="n">503</td><td><code>budget_store_unavailable</code></td><td>Retry later</td></tr>
+      <tr><td>Every target is rate-limited or resting</td><td class="n">429</td><td><code>upstream_rate_limited</code></td><td>Retry when the soonest rest ends (<code>Retry-After</code>)</td></tr>
+      <tr><td>Nothing was called (all circuits open or resting)</td><td class="n">503</td><td><code>no_target_available</code></td><td>Retry later (<code>Retry-After</code> when known)</td></tr>
+      <tr><td>The deadline ended the walk or its last attempts</td><td class="n">504</td><td><code>deadline_exceeded</code></td><td>Retry, perhaps with a longer deadline</td></tr>
+      <tr><td>Anything else</td><td class="n">502</td><td>the last failure's code</td><td>Retry later</td></tr>
+    </table>
+  </div>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Nothing was streamed, so the status is still free;</strong> the message lists every target tried and why it failed or was skipped.</li>
+    <li><strong>The gateway's 429 carries its own rest</strong> as Retry-After: 30 s without a provider header, never past 10 min.</li>
+  </ul>
+
+  <div class="callout finding">
+    <div class="label">Found in the walkthrough (10 Dec 2026) · fixed in PR #13</div>
+    <p>A 429 with no Retry-After rested the account 30 s but told the caller 1 s; an hour-long Retry-After told it 3,600 s, past the gateway's 600 s cap. The fix reads the gateway's own rest back from health; two new tests failed on the old code.</p>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided · checkpoint 1, 10 Dec</div>
+    <p><strong>Retry-After whenever a rest or cool-down end is known.</strong> The [503, then 429] 502 now says 30 s; an all-circuits-open 503 says when the first circuit lets its probe through (your breaker gained <code>reopensAt()</code>). The streamed error chunk now carries the 502's specific code.</p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>node scripts/walkthrough/stop8.ts   # no Docker</code></pre>
+    <p>Each case gets its rule's status; the 1,800 ms deadline gave a 504 in 1,803 ms.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>A route [A, B]: A's circuit is open and B answers 503 twice. Which rule matches?</p>
+  </div>
+</section>

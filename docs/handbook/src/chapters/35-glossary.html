@@ -1,0 +1,34 @@
+<section class="chapter" id="glossary">
+  <header class="chapter-head">
+    <div class="kicker">Part 4 · reference</div>
+    <h1>Glossary</h1>
+    <p class="lead">The words this project uses.</p>
+  </header>
+  <dl class="gloss">
+    <dt>Route</dt><dd>A name sent as <code>"model"</code>, mapped to an ordered chain of targets.</dd>
+    <dt>Target</dt><dd>One provider + model in a chain.</dd>
+    <dt>Attempt</dt><dd>One call to one target.</dd>
+    <dt>Failover (mid-stream)</dt><dd>Another target finishes an answer already streaming; before any text, a fallback.</dd>
+    <dt>SSE</dt><dd>Server-sent events: <code>data: …</code> lines over one HTTP response.</dd>
+    <dt><code>[DONE]</code></dt><dd>The OpenAI end-of-stream marker; missing means an unclean end.</dd>
+    <dt>TTFT</dt><dd>Time to the provider's first text, not the client's first word.</dd>
+    <dt>Token gap</dt><dd>Silence between pieces of text; past 8 s (default), stalled.</dd>
+    <dt>Deadline</dt><dd>The caller's whole wait, across every attempt.</dd>
+    <dt>Circuit breaker</dt><dd>Closed, open or half-open, per target; opens at ≥ 50% failures over ≥ 10 calls in 30 s.</dd>
+    <dt>Probe</dt><dd>The one call a half-open breaker allows.</dd>
+    <dt>Rest</dt><dd>After a 429, the provider account is skipped until Retry-After.</dd>
+    <dt>Retry budget</dt><dd>Retries capped at about 10% of requests.</dd>
+    <dt>Prefill</dt><dd>The partial answer becomes the start of the next model's reply.</dd>
+    <dt>Instruction continuation</dt><dd>Sending the partial answer and asking for the rest.</dd>
+    <dt>Hold-back</dt><dd>Holding the unfinished last word so a failover lands on a word boundary.</dd>
+    <dt>Join cleaner</dt><dd>Checks on the continuing model's opening; decides as soon as it can, 64 characters at most.</dd>
+    <dt>Usage, estimated</dt><dd>The gateway's own count when the provider's isn't usable; labelled.</dd>
+    <dt>Hold, reserve, settle</dt><dd>Hold the worst case before an attempt; settle to the real cost after.</dd>
+    <dt>Ledger</dt><dd>Postgres table <code>attempts</code>: one priced row per answering attempt.</dd>
+    <dt>Micro-dollars</dt><dd>Millionths of a dollar, as whole numbers.</dd>
+    <dt>Shadow price</dt><dd>A reference price for budgets when real cost is 0.</dd>
+    <dt>SLI · SLO · error budget</dt><dd>A good request · the share that must be good · the bad ones allowed.</dd>
+    <dt>Redaction</dt><dd>Personal data swapped for placeholders before a provider sees it.</dd>
+    <dt>ADR</dt><dd>Architecture decision record: a decision, its options, and why.</dd>
+  </dl>
+</section>

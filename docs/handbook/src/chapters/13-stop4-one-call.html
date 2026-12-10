@@ -1,0 +1,48 @@
+<section class="chapter" id="stop4">
+  <header class="chapter-head">
+    <div class="kicker">Stop 4 · S1, S8 · your exercise 1</div>
+    <h1>One call</h1>
+    <p class="lead">One attempt, up to its first answer text, before anything reaches the client.</p>
+    <div class="files"><a class="file" data-path="src/routing/attempt.ts">src/routing/attempt.ts</a><a class="file" data-path="src/providers/dialect.ts">src/providers/dialect.ts</a><a class="file" data-path="src/providers/openai-compatible.ts">openai-compatible.ts</a><a class="file" data-path="src/stream/sse-parser.ts">src/stream/sse-parser.ts</a></div>
+    <div class="mini-line"><span></span><span></span><span></span><span class="here"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span></div>
+  </header>
+
+  <h2>How <code>startAttempt()</code> ends</h2>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>What happened</th><th>Result</th></tr>
+      <tr><td>No connection (refused, DNS, TLS)</td><td><span class="pill bad">unreachable</span></td></tr>
+      <tr><td>Non-2xx status</td><td><span class="pill bad">status</span>, with code and <code>Retry-After</code></td></tr>
+      <tr><td>Error event before any text</td><td><span class="pill bad">upstream_error_event</span></td></tr>
+      <tr><td>Connection dropped before any text</td><td><span class="pill bad">upstream_connection_lost</span></td></tr>
+      <tr><td>Body ended with no text: uncleanly, or cleanly</td><td><span class="pill bad">upstream_ended_early</span> · <span class="pill bad">empty_answer</span></td></tr>
+      <tr><td>No answer text within the limit</td><td><span class="pill bad">first_token_timeout</span></td></tr>
+      <tr><td>The client leaves</td><td><span class="pill plain">client_closed</span></td></tr>
+      <tr><td>First answer text</td><td><span class="pill good">answering</span>: stream handed back</td></tr>
+    </table>
+  </div>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Timers:</strong> first token, the smaller of 10 s and time left (if the deadline set it: <code>cutByDeadline</code>, neutral at Stop 5); gap, 8 s (worst local: 49 ms); deadline, 60 s over all.</li>
+    <li><strong>Only answer text stops the first-token timer</strong>, not keep-alive comments or role-only chunks.</li>
+    <li><strong>Only the timer reliably ends a dead connection:</strong> on Node 24.14.1, <code>fetch</code> resolved a 200 despite a TCP reset with the headers.</li>
+    <li><strong><code>AbortSignal.any</code></strong> joins client and timer; the first reason sticks, so a late cut can't relabel it.</li>
+    <li><strong>A dialect</strong> builds the call and parses the stream into <code>delta</code>, <code>finish</code>, <code>usage</code>, <code>error</code>; clean end (openai): finish reason, <code>[DONE]</code>, no error.</li>
+  </ul>
+
+  <div class="callout finding">
+    <div class="label">Found in the walkthrough · fixed in PR #12 (10 Dec 2026)</div>
+    <p>Unchecked usage (<code>null</code>, <code>"2"</code>, <code>-5</code>) reached the client as exact counts and, with budgets on, made <code>settle()</code> throw, leaving the hold stuck. Now a count that isn't a whole number, 0 or more, is estimated and marked, <code>settle()</code> never throws, and Gemini usage needs the prompt count.</p>
+  </div>
+
+  <div class="callout measured">
+    <div class="label">Tested</div>
+    <p><a class="file" data-path="test/sse-parser.test.ts">sse-parser.test.ts</a> (your spec), <a class="file" data-path="test/stream-contract.test.ts">stream-contract.test.ts</a> (real Ollama stream), <a class="file" data-path="test/gemini.test.ts">gemini.test.ts</a> (six bad usage shapes).</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>Why does the first-token timer ignore keep-alive comments? What would go wrong if any arriving byte reset it?</p>
+  </div>
+</section>

@@ -1,0 +1,43 @@
+<section class="chapter" id="prompts">
+  <header class="chapter-head">
+    <div class="kicker">Part 3 · S5 · checkpoint 2 · your exercise 5</div>
+    <h1>Prompts and output checks</h1>
+    <p class="lead">Every answer is checked before the caller sees it, so a broken one is never a 200.</p>
+    <div class="files"><a class="file" data-path="src/prompts/registry.ts">registry.ts</a><a class="file" data-path="src/prompts/runner.ts">runner.ts</a><a class="file" data-path="src/checks/output-checks.ts">output-checks.ts</a><a class="file" data-path="prompts/prompts.lock.json">prompts/</a><a class="file" data-path="docs/decisions/0005-prompts-and-checks.md">ADR 0005</a></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Decision</span> Five checks, cheapest first</figcaption>
+    <ol class="decide">
+      <li><b>Did it finish?</b><span class="out"><span class="o stop">Cut off or filtered → 502, no repair</span><span class="o go">Finished → next</span></span></li>
+      <li><b>Empty, or only whitespace?</b><span class="out"><span class="o skip">Yes → repair</span><span class="o go">No → next</span></span></li>
+      <li><b>JSON inside fences or prose?</b><span class="out"><span class="o go">Yes → strip it, mark <code>cheap_fix</code></span><span class="o go">No → next</span></span></li>
+      <li><b>Valid against the prompt's schema (ajv)?</b><span class="out"><span class="o skip">No → repair</span><span class="o go">Yes → next</span></span></li>
+      <li><b>Do its rules hold?</b><span class="out"><span class="o skip">No → repair</span><span class="o ok">Yes → return it</span></span></li>
+    </ol>
+    <p class="info-note">Until exercise 5, the placeholder only parses JSON.</p>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Versions:</strong> <code>"ticket-triage"</code> uses the config's pin (or a canary share); <code>"ticket-triage@2"</code> runs version 2.</li>
+    <li><strong>Locked by hash:</strong> <code>npm run prompts:lock</code> freezes released versions; a changed file stops startup.</li>
+    <li><strong>Variables are untrusted:</strong> signs of injection are only recorded.</li>
+    <li><strong>One repair, then a 502</strong> (<code>output_check_failed</code>, listing why). The repair has its own ledger row.</li>
+    <li><strong>Compare ticket by ticket:</strong> Lesson 6's triage v2 still scored 11 of 12, but only moved the error to another field.</li>
+  </ul>
+
+  <div class="callout measured">
+    <div class="label">Measured (9 Dec 2026, mistral, 40 labelled tickets)</div>
+    <ul>
+      <li><strong>240 runs</strong> of 3 task types: 0 upstream errors.</li>
+      <li><strong>2 of 240</strong> rule-breaking outputs got through: exercise 5's "before".</li>
+      <li><strong>McNemar:</strong> triage v1 → v2 +1 / −0 (p = 1.0); v2 → v3 +3 / −3 (p = 1.0); sentiment v1 → v2 +8 / −2 (p = 0.11). None is proof at 40 tickets.</li>
+    </ul>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Exercise 5 and open calls</div>
+    <p>Write <code>src/checks/output-checks.ts</code> against <a class="file" data-path="test/output-checks.test.ts">test/output-checks.test.ts</a> (15 to-do), then re-run <code>npm run eval:prompts</code>. <strong>Open:</strong> which pins move; sentiment labels for t04 and t06.</p>
+  </div>
+</section>

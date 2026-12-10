@@ -1,0 +1,10 @@
+{
+  "server": { "host": "127.0.0.1", "port": 8099 },
+  "providers": {
+    "dead": { "baseUrl": "http://127.0.0.1:9/v1" },
+    "ollama": { "baseUrl": "http://localhost:11434/v1", "firstTokenTimeoutMs": 30000 }
+  },
+  "routes": {
+    "chain": { "targets": [{ "provider": "dead", "model": "mistral" }, { "provider": "ollama", "model": "mistral" }] }
+  }
+}

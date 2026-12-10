@@ -5,6 +5,10 @@
  * prefill joins that were already clean, the lost space, the stray list marker
  * after an unfinished sentence, and the "2." that isn't a sentence end.
  *
+ * The last group is the checkpoint 1 rule (ADR 0003): the gateway asks again as
+ * the opening grows, and the cleaner says "wait" only while more text could
+ * change its answer.
+ *
  * While the exercise is open these run as `todo`: failures are reported but
  * don't fail the suite. When the cleaner is written, set EXERCISE to {}.
  */
@@ -98,5 +102,21 @@ describe("join cleaner: joins it can't fix", EXERCISE, () => {
   });
   it('a capital right after a list marker is not a restart', () => {
     clean("1. Count the failures.\n2.", " Open the circuit.", " Open the circuit.");
+  });
+});
+
+describe("join cleaner: deciding early (checkpoint 1: text flows as soon as the cleaner can decide)", EXERCISE, () => {
+  it("waits while the opening could still be a preface", () => {
+    assert.deepEqual(cleanJoin("It monitors the", "Sure, here", false), { wait: true });
+  });
+  it("waits while the opening could still repeat the end of seen", () => {
+    assert.deepEqual(cleanJoin("It monitors the health", " the", false), { wait: true });
+  });
+  it("decides before 64 characters once more text can't change the answer", () => {
+    assert.deepEqual(cleanJoin("It monitors the", " response and error patterns", false), { ok: true, text: " response and error patterns" });
+  });
+  it("never waits when the opening is complete", () => {
+    assert.ok(!("wait" in cleanJoin("It monitors the", "Sure, here", true)));
+    assert.ok(!("wait" in cleanJoin("It monitors the health", " the", true)));
   });
 });

@@ -23,9 +23,10 @@
  *   than the provider's token-gap limit), the same chain walk runs again over
  *   the targets that can continue it (prefill first), sending what the client
  *   has seen as the start of the new target's reply.
- * - The new target's opening is buffered and cleaned at the join (exercise 3)
- *   before any of it goes out. The client gets a `failover` chunk, keep-alives
- *   while the new target starts, and one unbroken answer.
+ * - The new target's opening goes through the join cleaner (exercise 3), which
+ *   holds it only until it can decide (at most 64 characters), then cleans it.
+ *   The client gets a `failover` chunk, keep-alives while the new target
+ *   starts, and one unbroken answer.
  * - Each attempt's usage is settled on its own (exact if the provider sent it,
  *   otherwise estimated and marked); the client's usage is their sum.
  * - Running out of the deadline, or the client leaving, ends the answer: no
@@ -70,9 +71,9 @@ import { createHealth } from "./routing/health.ts";
 import type { Health } from "./routing/health.ts";
 import { createRetryBudget, fullJitterMs } from "./routing/retry.ts";
 import type { RetryBudget } from "./routing/retry.ts";
-import { createHoldBack } from "./stream/hold-back.ts";
+import { createHoldBack, createPassThrough } from "./stream/hold-back.ts";
 import { cleanJoin as defaultCleanJoin } from "./stream/join-cleaner.ts";
-import type { JoinResult } from "./stream/join-cleaner.ts";
+import type { JoinResult, JoinWait } from "./stream/join-cleaner.ts";
 import { createSseEncoder } from "./stream/sse-encoder.ts";
 import type { FailoverInfo } from "./stream/sse-encoder.ts";
 import type { StreamEvent } from "./stream/sse-parser.ts";
@@ -92,8 +93,8 @@ export interface ChatHandlerOptions {
   retryBudget?: RetryBudget;
   /** The randomness behind retry backoff. Default Math.random. */
   random?: () => number;
-  /** Cleans the join after a failover. Default: src/stream/join-cleaner.ts. */
-  cleanJoin?: (seen: string, next: string) => JoinResult;
+  /** Cleans the join after a failover; may wait for more of the opening. Default: src/stream/join-cleaner.ts. */
+  cleanJoin?: (seen: string, next: string, complete: boolean) => JoinResult | JoinWait;
   /** How often the client gets a keep-alive while the next target starts after a failover. Default 3 s. */
   keepAliveMs?: number;
   /** Budgets and the ledger. Without it nothing is reserved or recorded. */
@@ -125,7 +126,7 @@ const RETRY_CAP_MS = 2_000;
 const MAX_RETRY_WAIT_MS = 2_000;
 /** Don't start an attempt with less time than this left before the deadline. */
 const MIN_USEFUL_MS = 500;
-/** How much of a continuing target's opening is buffered for the join cleaner (about 15–20 tokens). */
+/** The most of a continuing target's opening the join cleaner can wait for before it must decide (about 15–20 tokens). */
 const JOIN_BUFFER_CHARS = 64;
 const DEFAULT_KEEP_ALIVE_MS = 3_000;
 
@@ -140,7 +141,8 @@ type Tried =
   // restUntil: when a 429 rested the provider account, when that rest ends (performance.now() clock),
   // read back from health so it's the rest the gateway enforces, not a second guess at it.
   | { target: ResolvedTarget; failure: AttemptFailure; code: string; retried: boolean; restUntil?: number }
-  | { target: ResolvedTarget; skipped: "circuit_open" }
+  // reopensAt: when the open circuit lets its probe through (performance.now() clock), if known.
+  | { target: ResolvedTarget; skipped: "circuit_open"; reopensAt?: number }
   | { target: ResolvedTarget; skipped: "rate_limited"; until: number }
   | { target: ResolvedTarget; skipped: "budget"; scope: string; resetsAt: number }
   | { target: ResolvedTarget; skipped: "budget_store_unavailable" };
@@ -289,7 +291,8 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           }
           const skipOpenCircuit = () => {
             if (retry === 0) {
-              tried.push({ target, skipped: "circuit_open" });
+              const reopensAt = breaker.reopensAt(performance.now());
+              tried.push({ target, skipped: "circuit_open", ...(reopensAt !== undefined ? { reopensAt } : {}) });
               logAttempt("attempt", target, "skipped_circuit_open");
             }
           };
@@ -426,7 +429,13 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     const ttftMs = elapsed();
     if (first.target !== route.targets[0]) meters().fallbacks.add(1, { route: route.name });
     const encoder = createSseEncoder({ id: `chatcmpl-${context.requestId}`, model: first.target.model, created: Math.floor(Date.now() / 1000) });
-    const holdBack = createHoldBack();
+    // The last word is held back only if another target could carry the answer on (checkpoint 1):
+    // otherwise it just delays the first word. A single reply keeps it, since nobody sees the wait,
+    // and a break inside the first word can still restart unseen.
+    const someoneCanContinue = continuationCandidates(route.targets, new Set([targetKey(first.target)])).length > 0;
+    const holdBack = streaming && !someoneCanContinue ? createPassThrough() : createHoldBack();
+    /** When the client got its first visible text (streaming): ttftMs is the provider's first token. */
+    let firstVisibleMs: number | undefined;
     /**
      * Everything the client has been sent (streaming), or will be sent (a single reply), in the
      * model's form: with placeholders, if personal data was redacted. Continuations are built from it.
@@ -449,6 +458,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       if (!streaming) return;
       const out = restoring === undefined ? text : restoring.push(text);
       if (out !== "") write(encoder.delta(out));
+      if (firstVisibleMs === undefined && /\S/.test(out)) firstVisibleMs = elapsed();
     };
     /** Before a stream's last chunk: whatever the restorer still holds. */
     const flushRestoring = () => {
@@ -459,6 +469,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       const total = sumUsage(usages);
       return {
         ttftMs,
+        firstVisibleMs,
         inputTokens: total.inputTokens,
         outputTokens: total.outputTokens,
         usageEstimated: total.estimated,
@@ -483,9 +494,13 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       let connectionLost = false;
       let lastTextAt = performance.now();
 
-      const resolveJoin = () => {
+      /** Asks the cleaner about the opening so far; on a decision, sends it. `complete`: no more opening is coming. */
+      const resolveJoin = (complete: boolean) => {
+        const decided = cleanJoin(joinSeen ?? "", opening, complete);
+        if ("wait" in decided && !complete) return;
+        // A cleaner that still waits on a complete opening breaks its contract: show the opening as it came.
+        const join: JoinResult = "wait" in decided ? { ok: true, text: opening } : decided;
         joinPending = false;
-        const join = cleanJoin(joinSeen ?? "", opening);
         if (!join.ok) {
           joinsBroken += 1;
           context.log("join_broken", { requestId: context.requestId, provider: target.providerName, model: target.model, reason: join.reason });
@@ -506,7 +521,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             received += event.text;
             if (joinPending) {
               opening += event.text;
-              if (opening.length >= JOIN_BUFFER_CHARS) resolveJoin();
+              resolveJoin(opening.length >= JOIN_BUFFER_CHARS);
             } else {
               emit(holdBack.push(event.text));
             }
@@ -546,7 +561,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       }
       const { endedCleanly } = upstream.parser.end();
       if (endedCleanly && finishReason !== undefined) {
-        if (joinPending) resolveJoin(); // a continuation shorter than the join buffer
+        if (joinPending) resolveJoin(true); // a continuation that ended before the cleaner decided
         return { ...base, kind: "finished", finishReason };
       }
       const cut = upstream.cutReason();
@@ -575,7 +590,8 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         FAILURE_MESSAGES[outcome] + (continuationTried.length > 0 ? `, and no target could continue it: ${describeTried(continuationTried)}` : "");
       if (streaming && res.headersSent) {
         // Part of the answer is already with the client: end with an error chunk and no [DONE].
-        res.end(encoder.error(message));
+        // Its code names the cause, as the 502 or 504 would (checkpoint 1).
+        res.end(encoder.error(message, outcome));
         return;
       }
       if (outcome === "deadline_exceeded") return sendError(res, 504, "server_error", message, undefined, outcome);
@@ -672,6 +688,11 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       const held = holdBack.flush();
       if (result.outcome === "deadline_exceeded" || deadline - performance.now() < MIN_USEFUL_MS) return fail(result.outcome, target, held, []);
 
+      // An answer with an output schema (a prompt run) is never continued: another model writes a
+      // different object (ADR 0003, checkpoint 1). It's a single reply nobody has seen yet, so it's
+      // thrown away and the next target starts the answer again.
+      const discardedChars = context.prompt !== undefined && !streaming ? emitted.length : 0;
+      if (discardedChars > 0) emitted = "";
       const seen = emitted;
       if (seen !== "" && request.max_tokens !== undefined && request.max_tokens - estimateTokens(seen) < 1) {
         return finish(target, "length"); // it broke right at the caller's limit: nothing left to continue
@@ -701,7 +722,14 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         seenChars: seen.length,
       };
       failovers.push(info);
-      context.log("failover", { requestId: context.requestId, route: route.name, ...info, silentMs: result.silentMs, atMs: elapsed() });
+      context.log("failover", {
+        requestId: context.requestId,
+        route: route.name,
+        ...info,
+        ...(discardedChars > 0 ? { discardedChars } : {}),
+        silentMs: result.silentMs,
+        atMs: elapsed(),
+      });
       meters().failovers.add(1, { route: route.name, reason: info.reason, method: info.method });
       next.span.setAttributes(asAttributes({ continuation: info.method, failoverReason: info.reason, seenChars: info.seenChars, from: info.from }));
       if (streaming) write(encoder.failover(info, next.target.model));
@@ -812,17 +840,24 @@ function chainError(tried: Tried[], attempts: number, stoppedByDeadline: boolean
   }
   const lastFailure = [...tried].reverse().find((entry) => "failure" in entry);
   const code = (lastFailure !== undefined && "failure" in lastFailure ? lastFailure.code : "upstream_status") as Outcome;
-  return { status: 502, type: "upstream_error", code, message: `no target could answer: ${list}` };
+  // A rest or a cool-down already known says when a retry could get further (checkpoint 1).
+  const retryAfterSeconds = soonestRetrySeconds(tried, now);
+  return { status: 502, type: "upstream_error", code, message: `no target could answer: ${list}`, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) };
 }
 
 /**
- * When the first rest ends, in whole seconds (at least 1). Each rest is the one the gateway
- * enforces: a skipped account's rest, or the rest a 429 started (30 s when it sent no
- * Retry-After, and never past 10 min), so a caller who obeys it isn't refused again.
+ * When the first rest or cool-down ends, in whole seconds (at least 1). Each rest is the one
+ * the gateway enforces: a skipped account's rest, or the rest a 429 started (30 s when it sent
+ * no Retry-After, and never past 10 min), so a caller who obeys it isn't refused again. A
+ * cool-down is an open circuit's, until its probe is let through.
  */
 function soonestRetrySeconds(tried: Tried[], now: number): number | undefined {
   const all = tried.flatMap((entry) => {
-    if ("skipped" in entry) return entry.skipped === "rate_limited" ? [entry.until] : [];
+    if ("skipped" in entry) {
+      if (entry.skipped === "rate_limited") return [entry.until];
+      if (entry.skipped === "circuit_open" && entry.reopensAt !== undefined) return [entry.reopensAt];
+      return [];
+    }
     return entry.restUntil !== undefined ? [entry.restUntil] : [];
   });
   if (all.length === 0) return undefined;

@@ -1,0 +1,49 @@
+<section class="chapter" id="stop2">
+  <header class="chapter-head">
+    <div class="kicker">Stop 2 · S1, S6</div>
+    <h1>Request in</h1>
+    <p class="lead">Every refusal comes before any provider call, cheapest and most dangerous checks first.</p>
+    <div class="files"><a class="file" data-path="src/api/server.ts">src/api/server.ts</a><a class="file" data-path="src/api/chat-request.ts">src/api/chat-request.ts</a><a class="file" data-path="src/log.ts">src/log.ts</a></div>
+    <div class="mini-line"><span></span><span class="here"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Layers</span> Outside in</figcaption>
+    <ol class="funnel">
+      <li><b>Path and method</b><span><code>/health</code> (GET); <code>/v1/chat/completions</code>, <code>/v1/prompts/run</code> (POST)</span><em class="exit">404 · 405</em></li>
+      <li><b>The key, before the body</b><span>with keys on: no valid key; key store down</span><em class="exit">401 · 503</em></li>
+      <li><b>Size, then JSON</b><span>up to 1,000,000 bytes</span><em class="exit">413 · 400</em></li>
+      <li><b>The schema</b><span>unknown parameters refused by name; OpenAI-shaped error, first problem only</span><em class="exit">400</em></li>
+      <li><b>The route</b><span><code>"model"</code> names a route; unknown ones refused</span><em class="exit">404</em></li>
+      <li><b>Is the caller allowed?</b><span>key's routes, payer headers, key's rate, tenant's budget</span><em class="exit">403 · 400 · 429</em></li>
+    </ol>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Request ID:</strong> <code>x-request-id</code> if it matches <code>[A-Za-z0-9._-]{1,64}</code>, else a new UUID; echoed and logged.</li>
+    <li><strong>Refuse, never drop:</strong> a dropped <code>response_format</code> gives prose where JSON is expected.</li>
+    <li><strong>1 MB, about 250,000 tokens, is the real size limit:</strong> a huge prompt passes and gets a provider 400, stopping the chain.</li>
+    <li><strong>Logs hold no content;</strong> a key appears only as its 8-character prefix. A revoked key may work up to 5 s more (cached; <a class="file" data-path="docs/measurements/2026-12-09-security.md">security record</a>).</li>
+  </ul>
+
+  <div class="callout measured">
+    <div class="label">Measured (9 Dec 2026)</div>
+    <p>Up to 5 MB: a clean 413. At 20 MB the connection closes at 1 MB; clients may see a reset.</p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>npm run gateway -- --config scripts/walkthrough/stop2.json
+U=http://127.0.0.1:8099/v1/chat/completions; H='content-type: application/json'
+curl -s $U -H "$H" -d '{"model":"default","messages":[{"role":"user","content":"hi"}],"tools":[]}'
+curl -s $U -H "$H" -d '{"model":"defualt","messages":[{"role":"user","content":"hi"}]}'
+curl -s -D - -o /dev/null $U -H 'x-request-id: {"admin":true}' -d '{}' | grep -i x-request-id</code></pre>
+    <p>Predict each status first.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>Why can the key check run before the body is read, when the route check must wait until after it? What does that order protect against?</p>
+  </div>
+</section>

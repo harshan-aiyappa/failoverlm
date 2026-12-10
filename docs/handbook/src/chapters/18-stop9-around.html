@@ -1,0 +1,61 @@
+<section class="chapter" id="stop9">
+  <header class="chapter-head">
+    <div class="kicker">Stop 9 · S0 to S8</div>
+    <h1>Around the code</h1>
+    <p class="lead">What makes the numbers trustworthy: a fake provider, tests, measurement scripts and CI.</p>
+    <div class="files"><a class="file" data-path="src/testing/fake-provider.ts">src/testing/fake-provider.ts</a><a class="file" data-path="test/chain.test.ts">test/</a><a class="file" data-path="scripts/measure-failover.ts">scripts/measure-*.ts</a><a class="file" data-path=".github/workflows/ci.yml">ci.yml</a></div>
+    <div class="mini-line"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span class="here"></span></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Flow</span> How a number earns its row in NUMBERS.md</figcaption>
+    <ol class="pipe">
+      <li><b>Target</b><span>set before the code</span></li>
+      <li><b>Fake provider</b><span>fails on command, no key</span></li>
+      <li><b>Tests + CI</b><span>the spec, real stores</span></li>
+      <li class="hot"><b>measure script</b><span>runs it many times, counts</span></li>
+      <li class="good"><b>NUMBERS.md</b><span>number, date, command</span></li>
+    </ol>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>The fake fails on command:</strong> tests queue scenarios with <code>fake.script()</code>; by hand, use the <code>x-fake-scenario</code> header.</li>
+    <li><strong>On main: 471 tests, 426 pass, 0 fail, 45 to-do.</strong> The to-dos are your exercises' specs.</li>
+    <li><strong>NUMBERS.md:</strong> targets come before the code. Every run has a dated record in <code>docs/measurements/</code> (the reliability rows since 10 Dec).</li>
+  </ul>
+
+  <div class="callout finding">
+    <div class="label">Found in the walkthrough (10 Dec 2026) · no dated record</div>
+    <p>The headline reliability numbers (0 of 2,700, both 0 of 2,400, the 8.0 s stall, 0 calls while a circuit is open) have no dated record: <code>measure:failover</code> and <code>measure:midstream</code> only print to the screen.</p>
+  </div>
+  <div class="callout finding">
+    <div class="label">Found in the walkthrough (10 Dec 2026) · skipped 0</div>
+    <p>Without Docker the summary says "skipped 0" while 19 store tests didn't run: the 3 store suites skip as suites; the summary counts tests. To quote a count: <code>docker compose up -d</code>, then <code>FAILOVERLM_REQUIRE_STORES=1 npm run check</code>.</p>
+  </div>
+  <div class="callout finding">
+    <div class="label">Found in the walkthrough (10 Dec 2026) · one recording</div>
+    <p><a class="file" data-path="test/stream-contract.test.ts">The contract test</a> has one real recording (Ollama): OpenRouter, a v1 provider, has none, and Gemini is a to-do until a key exists.</p>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided · checkpoint 1, 10 Dec</div>
+    <p><strong>(a), and the recording.</strong> Both scripts write dated records (<code>&lt;date&gt;-failover.md</code>, <code>-midstream.md</code>, <code>-midstream-cross-dialect.md</code>), rerun at full size on 10 Dec. OpenRouter's gemma-4 free model was rate-limited again, so <code>nemotron-3.5-lightning:free</code> was recorded: 155 thinking tokens first, and <code>finish_reason</code> sent twice.</p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>npm run fake
+curl -N http://127.0.0.1:8787/v1/chat/completions -H 'content-type: application/json' \
+  -H 'x-fake-scenario: {"tokenDelayMs":200,"failAfterTokens":4,"failMode":"error-event"}' \
+  -d '{"model":"fake","stream":true,"messages":[{"role":"user","content":"hi"}]}'
+npm run measure:failover -- --requests 20
+npm run measure:midstream -- --requests 20 --stalls 0</code></pre>
+    <p>Varying the header: an error event mid-answer, a reset (curl exit 56), a 429 with retry-after 7, a 400 naming a misspelt field; the scripts: 0 of 180 in 9 s, 0 of 160 in 18 s.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>Why measure reliability against a fake? What can't a fake tell you?</p>
+  </div>
+</section>

@@ -1,0 +1,17 @@
+{
+  "server": { "host": "127.0.0.1", "port": 8096 },
+  "providers": {
+    "fake": { "baseUrl": "http://127.0.0.1:8788/v1" },
+    "fake-short-gap": { "baseUrl": "http://127.0.0.1:8788/v1", "tokenGapTimeoutMs": 1500 },
+    "ollama": { "baseUrl": "http://localhost:11434/v1", "firstTokenTimeoutMs": 60000 }
+  },
+  "routes": {
+    "prefill": { "targets": [{ "provider": "fake", "model": "a-prefill" }, { "provider": "fake", "model": "b-continues", "continuation": "prefill" }] },
+    "instruction": { "targets": [{ "provider": "fake", "model": "a-instruction" }, { "provider": "fake", "model": "b-continues" }] },
+    "early": { "targets": [{ "provider": "fake", "model": "a-early" }, { "provider": "fake", "model": "b-continues", "continuation": "prefill" }] },
+    "stall": { "targets": [{ "provider": "fake-short-gap", "model": "a-stall" }, { "provider": "fake", "model": "b-continues", "continuation": "prefill" }] },
+    "none": { "targets": [{ "provider": "fake", "model": "a-none" }, { "provider": "fake", "model": "b-none", "continuation": "none" }] },
+    "real": { "targets": [{ "provider": "fake", "model": "a-real" }, { "provider": "ollama", "model": "mistral", "continuation": "prefill" }] },
+    "json": { "targets": [{ "provider": "fake", "model": "a-json" }, { "provider": "ollama", "model": "mistral", "continuation": "prefill" }] }
+  }
+}

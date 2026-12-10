@@ -51,8 +51,14 @@ describe("running a registered prompt", () => {
     const config = parseConfig(
       {
         providers: { fake: { baseUrl: fake.baseUrl } },
-        routes: { local: { targets: [{ provider: "fake", model: "m" }] } },
-        prices: { "fake/m": { id: "free", inputMicrosPerMTok: 0, outputMicrosPerMTok: 0 } },
+        routes: {
+          local: { targets: [{ provider: "fake", model: "m" }] },
+          pair: { targets: [{ provider: "fake", model: "m" }, { provider: "fake", model: "b" }] },
+        },
+        prices: {
+          "fake/m": { id: "free", inputMicrosPerMTok: 0, outputMicrosPerMTok: 0 },
+          "fake/b": { id: "free", inputMicrosPerMTok: 0, outputMicrosPerMTok: 0 },
+        },
         money: { shadowPrice: { id: "ref", inputMicrosPerMTok: 150_000, outputMicrosPerMTok: 600_000 }, tenants: { default: { dailyMicros: 1_000_000 } } },
         prompts: { "ticket-triage": { version: 1 } },
       },
@@ -189,6 +195,24 @@ describe("running a registered prompt", () => {
     verdicts = [{ status: "fail", reason: "truncated", errors: [] }];
     await run({});
     assert.equal(checked[0]?.finishReason, "length");
+  });
+
+  it("an answer that breaks part way is restarted on the next target, never continued (ADR 0003)", async () => {
+    // Pretty-printed, so whole words go out before the break: without the restart rule this would be continued.
+    fake.script("m", { text: JSON.stringify(TRIAGE, null, 2), failAfterTokens: 6, failMode: "error-event" });
+    fake.script("b", { text: JSON.stringify(TRIAGE) });
+    const { res, body } = await run({ route: "pair" });
+    assert.equal(res.status, 200);
+    assert.deepEqual(body.output, TRIAGE);
+    const [first, second] = sent();
+    assert.equal(second?.model, "b");
+    assert.deepEqual(second?.messages, first?.messages, "the original request: no prefill, no instruction");
+    const failover = lines("failover")[0];
+    assert.equal(failover?.method, "restart");
+    assert.equal(failover?.seenChars, 0);
+    assert.ok(Number(failover?.discardedChars) > 0, "the broken opening was thrown away");
+    assert.equal(checked.length, 1, "only the backup's whole answer is checked");
+    assert.equal(checked[0]?.text, JSON.stringify(TRIAGE));
   });
 
   it("relays an upstream error as the chat handler wrote it", async () => {
