@@ -22,6 +22,16 @@ export interface HoldBack {
 
 export const DEFAULT_MAX_HELD_CHARS = 48;
 
+/**
+ * Holds nothing back. For a streamed answer that no other target could carry
+ * on (checkpoint 1): there, holding back the last word only delays the first
+ * one the caller sees, by one or two token gaps (Stop 6: about 96 ms p50 on
+ * local mistral).
+ */
+export function createPassThrough(): HoldBack {
+  return { push: (text) => text, flush: () => "", held: () => "" };
+}
+
 export function createHoldBack(maxHeldChars = DEFAULT_MAX_HELD_CHARS): HoldBack {
   let held = "";
   return {

@@ -71,7 +71,7 @@ import { createHealth } from "./routing/health.ts";
 import type { Health } from "./routing/health.ts";
 import { createRetryBudget, fullJitterMs } from "./routing/retry.ts";
 import type { RetryBudget } from "./routing/retry.ts";
-import { createHoldBack } from "./stream/hold-back.ts";
+import { createHoldBack, createPassThrough } from "./stream/hold-back.ts";
 import { cleanJoin as defaultCleanJoin } from "./stream/join-cleaner.ts";
 import type { JoinResult, JoinWait } from "./stream/join-cleaner.ts";
 import { createSseEncoder } from "./stream/sse-encoder.ts";
@@ -427,7 +427,13 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     const ttftMs = elapsed();
     if (first.target !== route.targets[0]) meters().fallbacks.add(1, { route: route.name });
     const encoder = createSseEncoder({ id: `chatcmpl-${context.requestId}`, model: first.target.model, created: Math.floor(Date.now() / 1000) });
-    const holdBack = createHoldBack();
+    // The last word is held back only if another target could carry the answer on (checkpoint 1):
+    // otherwise it just delays the first word. A single reply keeps it, since nobody sees the wait,
+    // and a break inside the first word can still restart unseen.
+    const someoneCanContinue = continuationCandidates(route.targets, new Set([targetKey(first.target)])).length > 0;
+    const holdBack = streaming && !someoneCanContinue ? createPassThrough() : createHoldBack();
+    /** When the client got its first visible text (streaming): ttftMs is the provider's first token. */
+    let firstVisibleMs: number | undefined;
     /**
      * Everything the client has been sent (streaming), or will be sent (a single reply), in the
      * model's form: with placeholders, if personal data was redacted. Continuations are built from it.
@@ -450,6 +456,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       if (!streaming) return;
       const out = restoring === undefined ? text : restoring.push(text);
       if (out !== "") write(encoder.delta(out));
+      if (firstVisibleMs === undefined && /\S/.test(out)) firstVisibleMs = elapsed();
     };
     /** Before a stream's last chunk: whatever the restorer still holds. */
     const flushRestoring = () => {
@@ -460,6 +467,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       const total = sumUsage(usages);
       return {
         ttftMs,
+        firstVisibleMs,
         inputTokens: total.inputTokens,
         outputTokens: total.outputTokens,
         usageEstimated: total.estimated,

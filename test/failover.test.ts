@@ -317,6 +317,26 @@ describe("mid-stream failover, end to end against the fake provider", () => {
     });
   });
 
+  describe("holding back the last word (checkpoint 1)", () => {
+    const gap = 60;
+    const firstWordWait = () => {
+      const trace = lastTrace();
+      return Number(trace.firstVisibleMs) - Number(trace.ttftMs);
+    };
+    it("holds it back when another target could carry the answer on: the first word waits one token gap", async () => {
+      fake.script("primary", { tokenDelayMs: gap });
+      const { res, events } = await streamed("pair");
+      assertComplete(res, events, DEFAULT_TEXT);
+      assert.ok(firstWordWait() >= gap - 15, `first visible ${firstWordWait()} ms after the first token`);
+    });
+    it("doesn't when nobody could continue it: the first word goes out as it arrives", async () => {
+      fake.script("primary", { tokenDelayMs: gap });
+      const { res, events } = await streamed("no-continue");
+      assertComplete(res, events, DEFAULT_TEXT);
+      assert.ok(firstWordWait() < gap / 2, `first visible ${firstWordWait()} ms after the first token`);
+    });
+  });
+
   describe("around the join", () => {
     it("keeps the client's connection alive while the backup starts", async () => {
       useHandler({ keepAliveMs: 50 });
