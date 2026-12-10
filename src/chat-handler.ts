@@ -580,7 +580,8 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         FAILURE_MESSAGES[outcome] + (continuationTried.length > 0 ? `, and no target could continue it: ${describeTried(continuationTried)}` : "");
       if (streaming && res.headersSent) {
         // Part of the answer is already with the client: end with an error chunk and no [DONE].
-        res.end(encoder.error(message));
+        // Its code names the cause, as the 502 or 504 would (checkpoint 1).
+        res.end(encoder.error(message, outcome));
         return;
       }
       if (outcome === "deadline_exceeded") return sendError(res, 504, "server_error", message, undefined, outcome);

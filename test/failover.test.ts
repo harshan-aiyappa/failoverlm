@@ -203,7 +203,7 @@ describe("mid-stream failover, end to end against the fake provider", () => {
       assert.equal(res.status, 200);
       assert.equal(textOf(events), "The quick brown", "the held-back word goes out when nobody continues");
       const last = chunksOf(events).at(-1) as Record<string, unknown>;
-      assert.equal((last.error as Record<string, unknown>).code, "upstream_error");
+      assert.equal((last.error as Record<string, unknown>).code, "upstream_error_event");
       assert.ok(streamContractProblems(events).includes("the stream does not end with data: [DONE]"));
       assert.equal(sentTo("starter").length, 0);
       assert.equal(lastTrace().outcome, "upstream_error_event");
