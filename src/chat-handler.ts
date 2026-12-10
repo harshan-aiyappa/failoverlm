@@ -678,6 +678,11 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       const held = holdBack.flush();
       if (result.outcome === "deadline_exceeded" || deadline - performance.now() < MIN_USEFUL_MS) return fail(result.outcome, target, held, []);
 
+      // An answer with an output schema (a prompt run) is never continued: another model writes a
+      // different object (ADR 0003, checkpoint 1). It's a single reply nobody has seen yet, so it's
+      // thrown away and the next target starts the answer again.
+      const discardedChars = context.prompt !== undefined && !streaming ? emitted.length : 0;
+      if (discardedChars > 0) emitted = "";
       const seen = emitted;
       if (seen !== "" && request.max_tokens !== undefined && request.max_tokens - estimateTokens(seen) < 1) {
         return finish(target, "length"); // it broke right at the caller's limit: nothing left to continue
@@ -707,7 +712,14 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         seenChars: seen.length,
       };
       failovers.push(info);
-      context.log("failover", { requestId: context.requestId, route: route.name, ...info, silentMs: result.silentMs, atMs: elapsed() });
+      context.log("failover", {
+        requestId: context.requestId,
+        route: route.name,
+        ...info,
+        ...(discardedChars > 0 ? { discardedChars } : {}),
+        silentMs: result.silentMs,
+        atMs: elapsed(),
+      });
       meters().failovers.add(1, { route: route.name, reason: info.reason, method: info.method });
       next.span.setAttributes(asAttributes({ continuation: info.method, failoverReason: info.reason, seenChars: info.seenChars, from: info.from }));
       if (streaming) write(encoder.failover(info, next.target.model));
