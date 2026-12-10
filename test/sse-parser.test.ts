@@ -60,6 +60,20 @@ describe("stream parser", () => {
       assert.deepEqual(run(fixture), { events: FIXTURE_EVENTS, endedCleanly: true });
     });
 
+    it("reads the recorded OpenRouter stream: thinking left out, the repeated finish read twice, usage", async () => {
+      const recorded = await readFile(new URL("fixtures/openrouter-nemotron-stream.sse", import.meta.url), "utf8");
+      assert.deepEqual(run(recorded), {
+        events: [
+          { type: "delta", text: "Hello" },
+          { type: "delta", text: " there!" },
+          { type: "finish", reason: "stop" },
+          { type: "finish", reason: "stop" },
+          { type: "usage", inputTokens: 23, outputTokens: 160 },
+        ],
+        endedCleanly: true,
+      });
+    });
+
     it("gives the same result when the bytes arrive 7 at a time", () => {
       const bytes = encoder.encode(fixture);
       assert.deepEqual(run(bytes, every(7, bytes.length)), { events: FIXTURE_EVENTS, endedCleanly: true });

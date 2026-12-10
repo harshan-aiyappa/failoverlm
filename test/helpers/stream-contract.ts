@@ -18,6 +18,7 @@ export function streamContractProblems(events: SseEvent[]): string[] {
 
   let sawContent = false;
   let sawFinish = false;
+  let finishReason: string | undefined;
   data.forEach((raw, index) => {
     if (raw === "[DONE]") return;
     const where = `chunk ${index}`;
@@ -73,7 +74,10 @@ export function streamContractProblems(events: SseEvent[]): string[] {
       sawContent = true;
     }
     if (typeof choice.finish_reason === "string") {
-      if (sawFinish) problems.push(`${where}: a second finish_reason`);
+      // OpenRouter repeats the same finish_reason on its usage chunk (recorded 10 Dec 2026), and the
+      // parser reads the last one, so only a second, different reason breaks the rule.
+      if (finishReason !== undefined && choice.finish_reason !== finishReason) problems.push(`${where}: a second, different finish_reason`);
+      finishReason = choice.finish_reason;
       sawFinish = true;
     }
   });
