@@ -20,6 +20,7 @@ import type { ChatHandlerOptions } from "../src/chat-handler.ts";
 import { parseConfig } from "../src/config.ts";
 import { memoryLogger } from "../src/log.ts";
 import type { LogFields } from "../src/log.ts";
+import { DEFAULT_RATE_LIMIT_COOL_DOWN_MS } from "../src/routing/failures.ts";
 import { createHealth } from "../src/routing/health.ts";
 import { createRetryBudget } from "../src/routing/retry.ts";
 import { DEFAULT_TEXT, startFakeProvider } from "../src/testing/fake-provider.ts";
@@ -219,6 +220,24 @@ describe("the chain, end to end against the fake provider", () => {
       assert.equal(res.headers.get("retry-after"), "5");
       assert.equal((await errorOf(res)).code, "upstream_rate_limited");
       assert.equal(callsTo("backup"), 0, "the backup shares the account, so it rests too");
+    });
+
+    it("a 429 with no Retry-After: the client is told the 30 s the account rests, not 1 s", async () => {
+      fake.script("primary", { status: 429 });
+      const res = await ask("chain");
+      assert.equal(res.status, 429);
+      assert.equal(res.headers.get("retry-after"), String(DEFAULT_RATE_LIMIT_COOL_DOWN_MS / 1000));
+      assert.equal((await errorOf(res)).code, "upstream_rate_limited");
+    });
+
+    it("a Retry-After past the 10-minute cap: the client is told the capped rest the gateway enforces", async () => {
+      // Two accounts, both asking for an hour: no shorter rest on the route can hide the cap.
+      fake.script("primary", { status: 429, retryAfterSeconds: 3_600 });
+      fake.script("backup", { status: 429, retryAfterSeconds: 3_600 });
+      const res = await ask("cross");
+      assert.equal(res.status, 429);
+      assert.equal(res.headers.get("retry-after"), "600");
+      assert.equal((await errorOf(res)).code, "upstream_rate_limited");
     });
   });
 

@@ -137,7 +137,9 @@ const SSE_HEADERS = {
 
 /** One line of the "what was tried" list. */
 type Tried =
-  | { target: ResolvedTarget; failure: AttemptFailure; code: string; retried: boolean }
+  // restUntil: when a 429 rested the provider account, when that rest ends (performance.now() clock),
+  // read back from health so it's the rest the gateway enforces, not a second guess at it.
+  | { target: ResolvedTarget; failure: AttemptFailure; code: string; retried: boolean; restUntil?: number }
   | { target: ResolvedTarget; skipped: "circuit_open" }
   | { target: ResolvedTarget; skipped: "rate_limited"; until: number }
   | { target: ResolvedTarget; skipped: "budget"; scope: string; resetsAt: number }
@@ -368,7 +370,11 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           const { failure } = start;
           const failureClass = classify(failure);
           report(target, breaker, probe, failureClass.health, failure.kind === "status" ? "success" : "failure");
-          if (failureClass.coolDownMs !== undefined) health.coolDown(target.providerName, performance.now() + failureClass.coolDownMs);
+          let restUntil: number | undefined;
+          if (failureClass.coolDownMs !== undefined) {
+            health.coolDown(target.providerName, performance.now() + failureClass.coolDownMs);
+            restUntil = health.restingUntil(target.providerName, performance.now());
+          }
           logAttempt("attempt", target, failureClass.code, {
             ms: attemptMs,
             probe,
@@ -379,7 +385,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             "failoverlm.ms": attemptMs,
             ...(failure.kind === "status" ? { "http.response.status_code": failure.status } : {}),
           });
-          tried.push({ target, failure, code: failureClass.code, retried: retry > 0 });
+          tried.push({ target, failure, code: failureClass.code, retried: retry > 0, ...(restUntil !== undefined ? { restUntil } : {}) });
           failed.add(targetKey(target));
 
           if (failureClass.then === "stop" && !continuing) break chain;
@@ -809,14 +815,16 @@ function chainError(tried: Tried[], attempts: number, stoppedByDeadline: boolean
   return { status: 502, type: "upstream_error", code, message: `no target could answer: ${list}` };
 }
 
+/**
+ * When the first rest ends, in whole seconds (at least 1). Each rest is the one the gateway
+ * enforces: a skipped account's rest, or the rest a 429 started (30 s when it sent no
+ * Retry-After, and never past 10 min), so a caller who obeys it isn't refused again.
+ */
 function soonestRetrySeconds(tried: Tried[], now: number): number | undefined {
-  const untils = tried.flatMap((entry) => ("skipped" in entry && entry.skipped === "rate_limited" ? [entry.until] : []));
-  const rests = tried.flatMap((entry) =>
-    "failure" in entry && entry.code === "upstream_rate_limited" && entry.failure.kind === "status"
-      ? [now + Math.max(1_000, entry.failure.retryAfterMs ?? 0)]
-      : [],
-  );
-  const all = [...untils, ...rests];
+  const all = tried.flatMap((entry) => {
+    if ("skipped" in entry) return entry.skipped === "rate_limited" ? [entry.until] : [];
+    return entry.restUntil !== undefined ? [entry.restUntil] : [];
+  });
   if (all.length === 0) return undefined;
   return Math.max(1, Math.ceil((Math.min(...all) - now) / 1000));
 }
