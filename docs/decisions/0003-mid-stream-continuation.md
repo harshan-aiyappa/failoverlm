@@ -1,8 +1,8 @@
 # ADR 0003: Continuing a broken answer on another model
 
 - **Status:** Proposed, 2026-12-09. Built this way in S3. Checkpoint 1 (2026-12-10) changed decisions
-  1, 4 and 8 and added 9 (marked below). Stays Proposed until exercise 3 is written and the clean-join
-  rate is measured with it.
+  1, 4 and 8 and added 9 (marked below). Exercise 3, the join cleaner, is in and measured (10 Dec):
+  clean joins by prefill 51 → 52 of 54, by instruction 15 → 43 of 54. Ready to be accepted.
 - **Decides:** what the gateway does when an answer breaks after text has reached the caller, what
   the caller sees, and how the attempts are counted. The options and the measured joins behind them
   are in [`docs/learn/04-mid-stream-failover.md`](../learn/04-mid-stream-failover.md).

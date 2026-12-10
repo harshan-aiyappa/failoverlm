@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { cleanJoin } from "../src/stream/join-cleaner.ts";
 
-const EXERCISE: { todo?: string } = { todo: "exercise 3: write cleanJoin in src/stream/join-cleaner.ts" };
+const EXERCISE: { todo?: string } = {};
 
 const clean = (seen: string, next: string, text: string) => assert.deepEqual(cleanJoin(seen, next), { ok: true, text });
 const broken = (seen: string, next: string, text: string) =>
