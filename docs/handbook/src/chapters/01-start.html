@@ -1,0 +1,69 @@
+<section class="chapter part-start" id="start">
+  <header class="chapter-head">
+    <div class="kicker">Start here</div>
+    <h1>How to use this handbook</h1>
+    <p class="lead">Study FailoverLM one stop at a time: read it, predict then run it, then check yourself against the <a href="#questions">Q&amp;A</a>.</p>
+  </header>
+
+  <h2>What the boxes mean</h2>
+  <div class="grid three legend-boxes">
+  <div class="callout run"><div class="label">Run it</div><p>Repo-root commands.</p></div>
+  <div class="callout measured"><div class="label">Measured</div><p>Fake provider unless stated.</p></div>
+  <div class="callout finding"><div class="label">Found in the walkthrough</div><p>Bug, gap or caveat.</p></div>
+  <div class="callout call"><div class="label">Your call</div><p>An open decision.</p></div>
+  <div class="callout check"><div class="label">Check yourself</div><p>Answer it first.</p></div>
+  <div class="callout case"><div class="label">Real case</div><p>It happened.</p></div>
+  </div>
+
+  <h2>Where things stand</h2>
+  <div class="progress">
+    <div class="row total"><span class="label">FailoverLM overall</span><span class="pct">59%</span><div class="bar" aria-hidden="true"><i style="width: 59%"></i></div><span class="note">About 21 of 35.5 planned hours, weighted as in the build plan. Ships 31 January 2027.</span></div>
+    <div class="row"><span class="label">Build, S0 to S8</span><span class="pct">100%</span><div class="bar" aria-hidden="true"><i style="width: 100%"></i></div><span class="note">PRs #1 to #11 (9 Dec 2026); fixes: usage #12, Retry-After #13 (10 Dec).</span></div>
+    <div class="row"><span class="label">Checkpoint reviews</span><span class="pct">50%</span><div class="bar" aria-hidden="true"><i style="width: 50%"></i></div><span class="note">Checkpoint 1: Stops 0 (the map) to 9 walked; all 8 calls made and built (10 Dec). Next: your answers and exercise 3, then checkpoint 2 (S4&nbsp;to&nbsp;S8).</span></div>
+    <div class="row"><span class="label">Your exercises</span><span class="pct">35%</span><div class="bar" aria-hidden="true"><i style="width: 35%"></i></div><span class="note">1 and 2 done with guidance; 3 to 7 open (<a href="#exercises">list</a>).</span></div>
+    <div class="row"><span class="label">Ship post and answers</span><span class="pct">0%</span><div class="bar" aria-hidden="true"><i style="width: 0%"></i></div><span class="note">Yours, after checkpoint 2.</span></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat good"><b>25 of 25</b><span>NUMBERS.md targets measured</span></div>
+    <div class="stat line"><b>2 of 8</b><span>decisions accepted (ADRs 0001, 0002)</span></div>
+    <div class="stat good"><b>422 of 466</b><span>tests pass, 0 fail (10 Dec, local, store tests off); 44 to-do are exercise specs</span></div>
+    <div class="stat line"><b>2 of 7</b><span>exercises done</span></div>
+  </div>
+
+  <h2>What's left, in order</h2>
+  <div class="flow tight">
+    <div class="step"><b>Your answers, then exercise 3</b><div>Stop 1 to 9, Lesson 1 to 4 questions, unaided; then the join cleaner.</div></div>
+    <div class="step"><b>Checkpoint 2: S4 to S8</b><div>Lesson 5 to 8 questions; ADRs 0004 to 0008; thinking as a sign of life (found 10 Dec). <a href="#decisions">Your calls</a>.</div></div>
+    <div class="step"><b>Exercises 4 to 7, first real Gemini call</b><div>Free key, synthetic text only.</div></div>
+    <div class="step"><b>Ship by 31 January 2027</b><div>Your ship post; going public is your call.</div></div>
+  </div>
+
+  <h2 class="toc-head">Contents</h2>
+  <ol class="toc">
+    <li><span class="where">Part 1</span><a href="#problem">The problem<span class="sub">Why a gateway, and why mid-stream failover is the hard part</span></a></li>
+    <li><span class="where">Part 1</span><a href="#scope">What FailoverLM does<span class="sub">v1 scope, and what's left out</span></a></li>
+    <li><span class="where">Part 1</span><a href="#map">The map<span class="sub">The line a request travels, in nine stops</span></a></li>
+    <li><span class="where">Stop 1</span><a href="#stop1">Startup and config<span class="sub">A bad config never serves a request</span></a></li>
+    <li><span class="where">Stop 2</span><a href="#stop2">Request in<span class="sub">Every refusal before any provider is called</span></a></li>
+    <li><span class="where">Stop 3</span><a href="#stop3">The chain walk<span class="sub">Trying targets in order, inside one deadline</span></a></li>
+    <li><span class="where">Stop 4</span><a href="#stop4">One call<span class="sub">Starting a call, timing it, reading its stream</span></a></li>
+    <li><span class="where">Stop 5</span><a href="#stop5">Failures, retries, breakers<span class="sub">What a failure means, and what the gateway remembers</span></a></li>
+    <li><span class="where">Stop 6</span><a href="#stop6">The stream out<span class="sub">The 200 rule, holding back a word, usage</span></a></li>
+    <li><span class="where">Stop 7</span><a href="#stop7">Mid-stream failover<span class="sub">Another model finishes the answer</span></a></li>
+    <li><span class="where">Stop 8</span><a href="#stop8">When nothing answers<span class="sub">One honest error, listing everything tried</span></a></li>
+    <li><span class="where">Stop 9</span><a href="#stop9">Around the code<span class="sub">The fake provider, tests, measurements, CI</span></a></li>
+    <li><span class="where">Part 3</span><a href="#money">Money: budgets and the ledger</a></li>
+    <li><span class="where">Part 3</span><a href="#prompts">Prompts and output checks</a></li>
+    <li><span class="where">Part 3</span><a href="#security">Security</a></li>
+    <li><span class="where">Part 3</span><a href="#observability">Observability and evaluation</a></li>
+    <li><span class="where">Part 3</span><a href="#dialects">Two dialects</a></li>
+    <li><span class="where">Part 4</span><a href="#numbers">The numbers, and failure modes</a></li>
+    <li><span class="where">Part 4</span><a href="#decisions">Decisions and your calls</a></li>
+    <li><span class="where">Part 4</span><a href="#exercises">Your exercises</a></li>
+    <li><span class="where">Part 4</span><a href="#questions">Questions and answers</a></li>
+    <li><span class="where">Part 4</span><a href="#commands">Commands and ports</a></li>
+    <li><span class="where">Part 4</span><a href="#glossary">Glossary</a></li>
+    <li><span class="where">Part 4</span><a href="#changelog">Keeping this handbook current</a></li>
+  </ol>
+</section>

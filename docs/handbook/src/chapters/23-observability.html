@@ -1,0 +1,42 @@
+<section class="chapter" id="observability">
+  <header class="chapter-head">
+    <div class="kicker">Part 3 · S7 · checkpoint 2 · your exercise 7</div>
+    <h1>Observability and evaluation</h1>
+    <p class="lead">Every request becomes one trace and one counted outcome, and every cost row points at its trace.</p>
+    <div class="files"><a class="file" data-path="src/telemetry.ts">telemetry.ts</a><a class="file" data-path="src/telemetry-sdk.ts">telemetry-sdk.ts</a><a class="file" data-path="observability/grafana-dashboards.yaml">observability/</a><a class="file" data-path="docs/slo.md">docs/slo.md</a><a class="file" data-path="docs/decisions/0007-observability.md">ADR 0007</a></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Decision</span> Good, bad or excluded</figcaption>
+    <ol class="decide">
+      <li><b>Did the caller get its answer (a finished chat, or checked output)?</b><span class="out"><span class="o ok">Yes → good</span><span class="o go">No → next</span></span></li>
+      <li><b>Did the caller cause it (bad body, key, route, its own rate or budget), or leave?</b><span class="out"><span class="o skip">Yes → excluded</span><span class="o stop">No → bad</span></span></li>
+    </ol>
+    <p class="info-note">The gateway decides this (<code>sli()</code> in <code>src/telemetry.ts</code>), not a dashboard query.</p>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Traces:</strong> a server span per request, a client span per upstream call, no content.</li>
+    <li><strong>Every ledger row and log line carries the trace ID</strong>; logs hold no content.</li>
+    <li><strong>Metric labels come from config</strong>, never a tenant.</li>
+    <li><strong>Failover isn't fallback:</strong> in the S7 run, 10 of 30 chats broke and were continued; the 10th opened the breaker, so the other 20 were fallbacks.</li>
+    <li><strong>Two dashboard bugs:</strong> a late-born counter read 0 (100% good shown, 99.33% true); range totals need an anchored <code>increase(…[$__range])</code>.</li>
+  </ul>
+
+  <div class="callout measured">
+    <div class="label">Measured (9 Dec 2026)</div>
+    <div class="stats">
+      <div class="stat good"><b>150 of 150</b><span>cost rows traced</span></div>
+      <div class="stat good"><b>152 of 152</b><span>counted (149 good, 1 bad, 2 excluded)</span></div>
+      <div class="stat good"><b>0 of 778</b><span>log lines held ticket text</span></div>
+      <div class="stat line"><b>≈ 0.3 ms</b><span>telemetry cost at the first token</span></div>
+    </div>
+    <p>Triage, 40 synthetic tickets: mistral 32/40 (in-sample), llama3 31/40, deepseek-coder 6.7B 17/40.</p>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Exercise 7 · docs/slo.md (design, not code)</div>
+    <p>The SLI and why, the SLO and why that number, the error budget, burn-rate alerts, and the first six dashboard panels (spec: <a class="file" data-path="test/slo-doc.test.ts">test/slo-doc.test.ts</a>).</p>
+  </div>
+</section>

@@ -1,0 +1,68 @@
+<section class="chapter" id="commands">
+  <header class="chapter-head">
+    <div class="kicker">Part 4 · reference</div>
+    <h1>Commands and ports</h1>
+    <p class="lead">Everything runs locally on 127.0.0.1, with Node 24 and Docker for the stores.</p>
+  </header>
+
+  <h2>Run everything</h2>
+<pre><code># Valkey, Postgres, Grafana, Prometheus, Tempo
+docker compose --profile observability up -d
+
+# the fake provider, :8787
+npm run fake
+
+# the gateway, :8080, budgets and telemetry on
+FAILOVERLM_VALKEY_URL=redis://127.0.0.1:6390 \
+FAILOVERLM_DATABASE_URL=postgres://failoverlm@127.0.0.1:5442/failoverlm \
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
+npm run gateway -- --config config/failoverlm.budgets.example.json
+
+curl -s http://127.0.0.1:8080/health
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/json' \
+  -d '{"model":"default","messages":[{"role":"user","content":"Say hello in five words."}]}'</code></pre>
+  <p class="small muted">Store URLs are also in <code>.env.example</code> (copy to <code>.env</code>). Any OpenAI client works: base URL http://127.0.0.1:8080/v1, a route name as the model.</p>
+
+  <h2>Ports</h2>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>Port</th><th>What</th></tr>
+      <tr><td class="n">8080</td><td>The gateway (example configs)</td></tr>
+      <tr><td class="n">8787</td><td>The fake provider (<code>npm run fake</code>)</td></tr>
+      <tr><td class="n">8097 · 8098 · 8099</td><td>Walkthrough gateways; 8788 is the walkthrough fake</td></tr>
+      <tr><td class="n">11434</td><td>Ollama (local models)</td></tr>
+      <tr><td class="n">6390</td><td>Valkey: budgets and holds</td></tr>
+      <tr><td class="n">5442</td><td>Postgres: the ledger and tenant keys</td></tr>
+      <tr><td class="n">3300</td><td>Grafana: http://127.0.0.1:3300</td></tr>
+      <tr><td class="n">4318 · 9095 · 3201</td><td>OTLP in · Prometheus API · Tempo API</td></tr>
+    </table>
+  </div>
+
+  <h2>npm scripts</h2>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>Command</th><th>What it does</th></tr>
+      <tr><td><code>npm run check</code></td><td>Type check, lint, every test</td></tr>
+      <tr><td><code>npm run gateway -- --config …</code></td><td>Start the gateway (<code>--drafts</code>: unreleased prompts too)</td></tr>
+      <tr><td><code>npm run fake</code></td><td>The fake provider</td></tr>
+      <tr><td><code>npm run measure:failover</code> · <code>:midstream</code> · <code>:joins</code></td><td>The reliability numbers</td></tr>
+      <tr><td><code>npm run measure:money</code></td><td>Bursts, double charges, the crash leak</td></tr>
+      <tr><td><code>npm run measure:overhead</code></td><td>Latency added; <code>--concurrency N</code>; <code>--self-check</code></td></tr>
+      <tr><td><code>npm run measure:telemetry</code></td><td>Ledger, traces, metrics matched</td></tr>
+      <tr><td><code>npm run eval:prompts</code> · <code>prompts:lock</code></td><td>Compare prompt versions · release them</td></tr>
+      <tr><td><code>npm run keys -- create --tenant demo --routes test --rate 60</code></td><td>A tenant key, shown once; also <code>list</code>, <code>revoke</code></td></tr>
+      <tr><td><code>npm run money:rebuild -- --config …</code></td><td>Reset today's counters from the ledger (<code>--dry-run</code> first)</td></tr>
+      <tr><td><code>npm run handbook</code></td><td>Rebuild and check this handbook</td></tr>
+    </table>
+  </div>
+
+  <h2>Stop and clean up</h2>
+<pre><code># keep the data
+docker compose --profile observability stop
+
+# wipe Valkey and Postgres data
+docker compose down -v
+
+# find a gateway's process to stop
+lsof -nP -iTCP:8080 -sTCP:LISTEN</code></pre>
+</section>

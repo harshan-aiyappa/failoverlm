@@ -1,0 +1,42 @@
+<section class="chapter part-start" id="stop1">
+  <header class="chapter-head">
+    <div class="kicker">Stop 1 · S0 to S8</div>
+    <h1>Startup and config</h1>
+    <p class="lead">Every rule that can be checked before traffic arrives is checked at startup, with all problems listed at once.</p>
+    <div class="files"><a class="file" data-path="scripts/gateway.ts">scripts/gateway.ts</a><a class="file" data-path="src/config.ts">src/config.ts</a><a class="file" data-path="config/failoverlm.example.json">config/failoverlm.example.json</a></div>
+    <div class="mini-line"><span class="here"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Flow</span> Start to listening, and the ways out</figcaption>
+    <ol class="pipe">
+      <li><b>Read <code>.env</code></b><span>a config names a key's variable (<code>apiKeyEnv</code>), never the key</span></li>
+      <li class="hot"><b>Check the config</b><span>strict schema, then policy rules; each pass lists every problem</span><em class="exit">exit 1, list</em></li>
+      <li><b>Connect stores</b><span>budgets: Valkey and Postgres; keys: Postgres</span><em class="exit">exit 1</em></li>
+      <li><b>Load prompts</b><span>a released prompt whose file changed, or a pin to a missing version</span><em class="exit">exit 1</em></li>
+      <li class="good"><b>Listen</b><span>one <code>listening</code> line</span></li>
+    </ol>
+    <p class="info-note">Every red exit comes <strong>before the port opens</strong>, so a bad config never serves a request.</p>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>The schema is strict</strong> (zod): an unknown or misspelt field is an error. Policy rules run only once it passes.</li>
+    <li><strong>A <code>localOnly</code> route uses only local providers:</strong> no fallback can carry its data to the cloud.</li>
+    <li><strong>A target appears in a chain at most once:</strong> retrying is the gateway's job.</li>
+    <li><strong>Caught at deploy time:</strong> a missing provider or key variable; a target with no price (budgets on); a Gemini target set to prefill; an address off the egress allow list, or link-local.</li>
+    <li><strong>Defaults:</strong> first token 10,000 ms, gap 8,000 ms, deadline 60,000 ms, <code>maxOutputTokens</code> 1,024.</li>
+  </ul>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+    <p>In a copy of the example config, misspell <code>targets</code> as <code>target</code> and add an undefined provider:</p>
+<pre><code>npm run gateway -- --config /path/to/broken.json</code></pre>
+    <p>It exits listing the schema problem; the undefined provider, a policy problem, shows only once <code>targets</code> is fixed.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>Why is "a localOnly route can't reach the cloud" enforced at startup and not during a request? What would a request-time check miss?</p>
+  </div>
+</section>

@@ -1,0 +1,16 @@
+{
+  "server": { "host": "127.0.0.1", "port": 8098 },
+  "providers": {
+    "flaky": { "baseUrl": "http://127.0.0.1:8788/v1" },
+    "shared": { "baseUrl": "http://127.0.0.1:8788/v1" },
+    "backup": { "baseUrl": "http://127.0.0.1:8788/v1" }
+  },
+  "routes": {
+    "blip": { "targets": [{ "provider": "flaky", "model": "blip" }, { "provider": "backup", "model": "ok" }] },
+    "short-wait": { "targets": [{ "provider": "flaky", "model": "short-wait" }, { "provider": "backup", "model": "ok" }] },
+    "long-wait": { "targets": [{ "provider": "flaky", "model": "long-wait" }, { "provider": "backup", "model": "ok" }] },
+    "bad": { "targets": [{ "provider": "flaky", "model": "bad" }, { "provider": "backup", "model": "ok" }] },
+    "rest": { "targets": [{ "provider": "shared", "model": "limited-a" }, { "provider": "shared", "model": "limited-b" }, { "provider": "backup", "model": "ok" }] },
+    "down": { "targets": [{ "provider": "flaky", "model": "down" }, { "provider": "backup", "model": "ok" }] }
+  }
+}

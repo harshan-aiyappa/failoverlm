@@ -1,0 +1,36 @@
+<section class="chapter" id="scope">
+  <header class="chapter-head">
+    <div class="kicker">Part 1</div>
+    <h1>What FailoverLM does</h1>
+    <p class="lead">One OpenAI-style API in front of several model providers and a local model: it picks the model, fails over, prices each request and caps spend.</p>
+    <div class="files"><a class="file" data-path="README.md">README.md</a><a class="file" data-path="NUMBERS.md">NUMBERS.md</a><a class="file" data-path="docs/learn/09-build-plan.md">docs/learn/09-build-plan.md</a></div>
+  </header>
+
+  <h2>v1, piece by piece</h2>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>Piece</th><th>What it's for</th><th>Slice</th></tr>
+      <tr><td><strong>One API</strong></td><td>One endpoint; each provider's dialect handled inside.</td><td>S1, S8</td></tr>
+      <tr><td><strong>Router</strong></td><td>Route name → ordered chain of targets.</td><td>S2</td></tr>
+      <tr><td><strong>Fallback chain</strong></td><td>Primary, secondary, local, then an honest error.</td><td>S2</td></tr>
+      <tr><td><strong>Mid-stream failover</strong></td><td>A broken stream continues elsewhere, never charged twice.</td><td>S3</td></tr>
+      <tr><td><strong>Timeouts, circuit breaker</strong></td><td>First-token, between-token, whole-call limits; skip failing targets.</td><td>S2</td></tr>
+      <tr><td><strong>Budgets</strong></td><td>Per customer and feature, reserved <em>before</em> spending.</td><td>S4</td></tr>
+      <tr><td><strong>Cost record</strong></td><td>Every attempt priced by day, customer, feature, model, prompt version.</td><td>S4</td></tr>
+      <tr><td><strong>Prompt registry</strong></td><td>Versioned prompt files; each request records which ran.</td><td>S5</td></tr>
+      <tr><td><strong>Output checks</strong></td><td>Empty, cut-off or schema-invalid fails: one repair, then fail loudly.</td><td>S5</td></tr>
+      <tr><td><strong>Keys, redaction</strong></td><td>Tenant keys set payer, routes, rate; personal data replaced before providers see it.</td><td>S6</td></tr>
+      <tr><td><strong>Tracing, metrics</strong></td><td>A trace per request, a span per call; trace ID on every cost row.</td><td>S7</td></tr>
+    </table>
+  </div>
+
+  <div class="tbl-wrap">
+    <table>
+      <tr><td><strong>v1 providers, ₹0</strong></td><td>Free OpenRouter models, Ollama locally, Gemini free tier (own dialect), a fake provider that fails on command.</td></tr>
+      <tr><td><strong>Later</strong></td><td>Paid providers (Claude, OpenAI), small capped spend.</td></tr>
+      <tr><td><strong>v1.1</strong></td><td>Routing by task difficulty, tools over MCP, a dashboard.</td></tr>
+      <tr><td><strong>Not in v1</strong></td><td>Response caching, routing by embeddings, multi-region.</td></tr>
+    </table>
+  </div>
+  <p><strong>Why not LiteLLM, Portkey or OpenRouter?</strong> You'd start on one in production; FailoverLM is the part on top: mid-stream failover with exactly-once cost accounting, measured in <a href="#numbers">The numbers</a>.</p>
+</section>

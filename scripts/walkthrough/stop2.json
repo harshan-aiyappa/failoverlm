@@ -1,0 +1,5 @@
+{
+  "server": { "host": "127.0.0.1", "port": 8099 },
+  "providers": { "ollama": { "baseUrl": "http://localhost:11434/v1", "firstTokenTimeoutMs": 30000 } },
+  "routes": { "default": { "localOnly": true, "targets": [{ "provider": "ollama", "model": "mistral" }] } }
+}

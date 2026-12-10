@@ -1,0 +1,46 @@
+<section class="chapter" id="decisions">
+  <header class="chapter-head">
+    <div class="kicker">Part 4 · reference</div>
+    <h1>Decisions and your calls</h1>
+    <p class="lead">Each decision record stays Proposed until it has been built, measured and defended.</p>
+    <div class="files"><a class="file" data-path="docs/decisions/README.md">docs/decisions/README.md</a></div>
+  </header>
+
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>ADR</th><th>Decision</th><th>Status</th><th>Still open</th></tr>
+      <tr><td><a class="file" data-path="docs/decisions/0001-language-and-runtime.md">0001</a></td><td>TypeScript on Node 24: a library plus a thin service</td><td><span class="pill good">Accepted</span></td><td>—</td></tr>
+      <tr><td><a class="file" data-path="docs/decisions/0002-breaker-state-in-process.md">0002</a></td><td>Breaker state in each process</td><td><span class="pill good">Accepted · 10 Dec</span></td><td>— (option C if instances grow past a handful)</td></tr>
+      <tr><td><a class="file" data-path="docs/decisions/0003-mid-stream-continuation.md">0003</a></td><td>Continuing a broken answer on another model</td><td><span class="pill warn">Proposed · cp 1 calls made</span></td><td>Exercise 3 and the join rate after it</td></tr>
+      <tr><td><a class="file" data-path="docs/decisions/0004-money.md">0004</a></td><td>Ledger in Postgres, budgets in Valkey</td><td><span class="pill plain">Proposed · cp 2</span></td><td>Exercise 4; whether a thinking model's hold covers its thinking</td></tr>
+      <tr><td><a class="file" data-path="docs/decisions/0005-prompts-and-checks.md">0005</a></td><td>Prompts as locked files, output checked first</td><td><span class="pill plain">Proposed · cp 2</span></td><td>Exercise 5; which pins move</td></tr>
+      <tr><td><a class="file" data-path="docs/decisions/0006-security.md">0006</a></td><td>Authority from config and keys, redaction, logs without content</td><td><span class="pill plain">Proposed · cp 2</span></td><td>Exercise 6; names and addresses still go through</td></tr>
+      <tr><td><a class="file" data-path="docs/decisions/0007-observability.md">0007</a></td><td>OpenTelemetry by hand, the SLI in the gateway</td><td><span class="pill plain">Proposed · cp 2</span></td><td>Exercise 7: the SLO, error budget and alerts</td></tr>
+      <tr><td><a class="file" data-path="docs/decisions/0008-provider-dialects.md">0008</a></td><td>Dialects behind one seam; Gemini second</td><td><span class="pill plain">Proposed · cp 2</span></td><td>The first real Gemini call</td></tr>
+    </table>
+  </div>
+
+  <h2>Your calls, all in one place</h2>
+  <div class="callout call">
+    <div class="label">Checkpoint 1 · decided 10 Dec</div>
+    <ol>
+      <li><strong>ADR 0002:</strong> accepted: breakers stay in each process for v1.</li>
+      <li><strong>Stall target:</strong> "the token-gap limit + ≤ 50 ms", not "≤ 8 s".</li>
+      <li><strong>Hold-back:</strong> a + b: hold back only when someone could continue; log <code>firstVisibleMs</code> beside <code>ttftMs</code>.</li>
+      <li><strong>Streamed error code:</strong> the 502's specific code.</li>
+      <li><strong>Answers with a schema:</strong> restarted, never continued.</li>
+      <li><strong>Join buffer:</strong> the cleaner releases text as soon as it can decide (64 characters at most).</li>
+      <li><strong>No-answer errors:</strong> Retry-After whenever a rest or cool-down end is known, the all-circuits-open 503 included.</li>
+      <li><strong>Records:</strong> dated records, rerun at full size; one OpenRouter stream recorded.</li>
+    </ol>
+  </div>
+  <div class="callout call">
+    <div class="label">Checkpoint 2</div>
+    <ol>
+      <li><strong>Thinking as a sign of life (found 10 Dec):</strong> thinking chunks don't reset the first-token or token-gap timers, so a model that thinks longer than the first-token limit is cut as dead. Count them as alive, or leave it to per-route limits?</li>
+      <li><strong>ADR 0004:</strong> whether a thinking model's hold must cover its hidden thinking tokens.</li>
+      <li><strong>ADR 0005:</strong> which prompt pins move; the sentiment labels for tickets t04 and t06.</li>
+      <li><strong>ADR 0008:</strong> the first real Gemini call, with a free key and synthetic text.</li>
+    </ol>
+  </div>
+</section>

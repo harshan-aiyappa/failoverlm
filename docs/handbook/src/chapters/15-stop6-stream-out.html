@@ -1,0 +1,61 @@
+<section class="chapter" id="stop6">
+  <header class="chapter-head">
+    <div class="kicker">Stop 6 · S1, S3</div>
+    <h1>The stream out</h1>
+    <p class="lead">From here on, answer text can be with the client, so the 200 goes out with the first word.</p>
+    <div class="files"><a class="file" data-path="src/chat-handler.ts" data-line="418-619">chat-handler.ts · pump(), finish(), fail()</a><a class="file" data-path="src/stream/hold-back.ts">hold-back.ts</a><a class="file" data-path="src/stream/sse-encoder.ts">sse-encoder.ts</a><a class="file" data-path="src/usage.ts">usage.ts</a></div>
+    <div class="mini-line"><span></span><span></span><span></span><span></span><span></span><span class="here"></span><span class="later"></span><span class="later"></span><span class="later"></span></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Sequence</span> One streamed answer (local mistral)</figcaption>
+    <div class="seq" style="--lanes: 3">
+      <span class="who">Client</span><span class="who">Gateway</span><span class="who">Provider</span>
+      <div class="r"><div class="m rtl" style="grid-column: 2 / 4; --span: 2" data-route="Provider → Gateway">tokens <code>" "</code> <code>"1"</code> <code>"."</code></div></div>
+      <div class="r"><div class="m self" style="grid-column: 2 / 3" data-route="Gateway">holds <code>" 1."</code></div></div>
+      <div class="r"><div class="m rtl" style="grid-column: 2 / 4; --span: 2" data-route="Provider → Gateway">token <code>" G"</code></div></div>
+      <div class="r"><div class="m rtl" style="grid-column: 1 / 3; --span: 2" data-route="Gateway → Client">200, then <code>" 1."</code> with the role</div></div>
+      <div class="r"><div class="m rtl" style="grid-column: 2 / 4; --span: 2" data-route="Provider → Gateway">the rest, finish, usage</div></div>
+      <div class="r"><div class="m rtl" style="grid-column: 1 / 3; --span: 2" data-route="Gateway → Client">held word, finish, usage, <code>[DONE]</code></div></div>
+    </div>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Before the first word, a failure is an honest status</strong> (502, 504, 429); after it, an error chunk with no <code>[DONE]</code>.</li>
+    <li><strong>Even a single reply is streamed from the provider:</strong> one code path.</li>
+    <li><strong>The last word is held back</strong> when another target could continue (since 10 Dec), so a broken answer ends on a word boundary (Lesson 4: 6 of 6 clean; mid-word, 1 of 2).</li>
+    <li><strong>Missing usage is estimated:</strong> ASCII characters ÷ 4, plus 1.5 per other character, plus 4 per message.</li>
+  </ul>
+
+  <div class="callout finding">
+    <div class="label">Found in the walkthrough (10 Dec 2026)</div>
+    <p>On warm local mistral, the hold-back adds <strong>+96 ms p50 / +107 ms p95</strong> before the first visible character; NUMBERS.md's "still within" 40 ms p95 holds only on the fake (tokens 5 ms apart). <code>measure:overhead</code> (a bare <code>" "</code> counts as text) and the logged <code>ttftMs</code> (the provider's first token) both hide it.</p>
+  </div>
+  <div class="callout call">
+    <div class="label">Decided · checkpoint 1, 10 Dec</div>
+    <p><strong>a + b.</strong> The gateway holds back only when another target could continue the answer, and logs <code>firstVisibleMs</code> (the client's first visible word) beside <code>ttftMs</code> (the provider's first token). The overhead harness now times the first visible character, not a bare space.</p>
+  </div>
+
+  <div class="callout measured">
+    <div class="label">Measured (8 Dec 2026)</div>
+    <p>Against mistral 7B's counts, characters ÷ 4 undercounts <strong>Hindi by 77%</strong> and <strong>Kannada by 82%</strong>; FailoverLM's estimate: +13% and −11%.</p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>node scripts/walkthrough/stop6-fake.ts
+node scripts/gateway.ts --config scripts/walkthrough/stop6.json   # second terminal
+
+ask() { curl -sN -w '\n[HTTP %{http_code}]\n' 127.0.0.1:8097/v1/chat/completions -H 'content-type: application/json' \
+  -d "{\"model\":\"$1\",\"stream\":$2,\"stream_options\":{\"include_usage\":true},\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"Name three rivers in India, one line each.\"}]}"; }
+ask breaks true; ask breaks false
+node scripts/walkthrough/stop6-visible.ts 30                        # the hold-back's cost</code></pre>
+    <p><code>breaks</code> streamed: four words, an error chunk, HTTP 200. As a single reply: HTTP 502.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>Why does a break inside the first word need no continuation?</p>
+  </div>
+</section>

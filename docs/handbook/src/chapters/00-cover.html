@@ -1,0 +1,63 @@
+<section class="cover" id="cover">
+  <svg class="cover-lines" viewBox="0 0 600 850" preserveAspectRatio="xMaxYMin slice" aria-hidden="true">
+    <g fill="none" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M640 120 H470 L380 210 V430 L300 510 H-40" stroke="#5132d1" stroke-opacity="0.07" />
+      <path d="M640 260 H540 L470 330 V700 L400 770 H-40" stroke="#4f7bff" stroke-opacity="0.07" />
+      <path d="M250 -40 V60 L330 140 H640" stroke="#7b61ff" stroke-opacity="0.06" />
+    </g>
+  </svg>
+
+  <div class="cover-main">
+    <div class="brand"><span class="brand-dot" aria-hidden="true"></span>Study handbook · v1 · reference edition</div>
+    <h1>Failover<em>LM</em></h1>
+    <p class="subtitle">How an LLM gateway keeps answering when a provider fails, even halfway through an answer.</p>
+    <figure class="cover-map" aria-label="A line with stops; at one stop the line breaks and a second line takes over">
+      <svg viewBox="0 0 600 130" role="img" aria-hidden="true">
+        <defs>
+          <linearGradient id="cover-line" gradientUnits="userSpaceOnUse" x1="20" y1="44" x2="454" y2="44">
+            <stop offset="0" stop-color="#7b61ff" />
+            <stop offset="1" stop-color="#5132d1" />
+          </linearGradient>
+        </defs>
+        <line x1="20" y1="44" x2="454" y2="44" stroke="url(#cover-line)" stroke-width="7" stroke-linecap="round" />
+        <line x1="454" y1="44" x2="530" y2="44" stroke="#cfcadd" stroke-width="7" stroke-linecap="round" stroke-dasharray="2 12" />
+        <path d="M454 44 C 484 44, 484 96, 514 96 L 580 96" fill="none" stroke="#3a1fa8" stroke-width="7" stroke-linecap="round" />
+        <g fill="#ffffff" stroke="#5132d1" stroke-width="4">
+          <circle cx="20" cy="44" r="8" /><circle cx="82" cy="44" r="8" /><circle cx="144" cy="44" r="8" />
+          <circle cx="206" cy="44" r="8" /><circle cx="268" cy="44" r="8" /><circle cx="330" cy="44" r="8" />
+          <circle cx="392" cy="44" r="8" />
+        </g>
+        <circle cx="454" cy="44" r="16" fill="#5132d1" fill-opacity="0.14" />
+        <circle cx="454" cy="44" r="10" fill="#5132d1" stroke="#ffffff" stroke-width="4" />
+        <g fill="#ffffff" stroke="#3a1fa8" stroke-width="4">
+          <circle cx="516" cy="96" r="8" /><circle cx="580" cy="96" r="8" />
+        </g>
+        <path d="M500 36 l14 16 M514 36 l-14 16" stroke="#b42318" stroke-width="3.5" stroke-linecap="round" />
+      </svg>
+    </figure>
+    <div class="stats">
+      <div class="stat good"><b>0 of 2,700</b><span>requests failed when a provider died before its first token</span></div>
+      <div class="stat good"><b>0 of 2,400</b><span>failed when it died halfway through the answer</span></div>
+      <div class="stat good"><b>0 of 300</b><span>charged twice after a mid-stream failover</span></div>
+      <div class="stat line"><b>+12.6 ms</b><span>p95 the gateway adds, at ~950 streamed requests a second (fake provider)</span></div>
+    </div>
+    <ol class="cover-parts">
+      <li><span>Part 1</span><b>The problem</b>Why a gateway, what v1 does, the map</li>
+      <li><span>Stops 1–9</span><b>The walkthrough</b>One request, from startup to the last byte</li>
+      <li><span>Part 3</span><b>The systems</b>Money, prompts, security, telemetry, dialects</li>
+      <li><span>Part 4</span><b>Reference</b>Numbers, decisions, exercises, Q&amp;A, commands</li>
+    </ol>
+  </div>
+
+  <footer class="cover-author">
+    <div class="who">
+      <span class="mono-badge" aria-hidden="true">HA</span>
+      <div><b>Harshan Aiyappa</b><span>Full-Stack AI Engineer</span></div>
+    </div>
+    <div class="edition">
+      <div>github.com/harshan-aiyappa/failoverlm · Apache 2.0</div>
+      <div>Built from <b>{{commit}}</b> ({{commit_date}}) on {{built}}</div>
+      <div>Numbers measured against the fake provider unless they say otherwise</div>
+    </div>
+  </footer>
+</section>

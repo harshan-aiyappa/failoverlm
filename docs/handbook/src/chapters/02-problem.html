@@ -1,0 +1,50 @@
+<section class="chapter part-start" id="problem">
+  <header class="chapter-head">
+    <div class="kicker">Part 1 · Lesson 1 and 2</div>
+    <h1>The problem</h1>
+    <p class="lead">Model providers break in ways a normal API doesn't; the worst break comes mid-answer.</p>
+    <div class="files"><a class="file" data-path="docs/learn/01-the-problem.md">docs/learn/01-the-problem.md</a><a class="file" data-path="docs/learn/02-on-the-wire.md">docs/learn/02-on-the-wire.md</a></div>
+  </header>
+
+  <h2>Five ways it goes wrong</h2>
+  <ul>
+    <li><strong>Partial failures:</strong> 429s, 5xx, 20-second first tokens, silent streams, empty 200s.</li>
+    <li><strong>Surprise bills:</strong> prompt changes, hidden reasoning tokens, unknown spenders.</li>
+    <li><strong>Retired models:</strong> short notice; new versions answer differently.</li>
+    <li><strong>Dialects:</strong> requests, streams, tool calls, finish reasons and errors all differ.</li>
+    <li><strong>No control:</strong> keys everywhere, no hard budget, no audit trail.</li>
+    <li><strong>Agents compound it:</strong> at 1 failure in 100 per call, 30-call tasks fail 26.0%.</li>
+  </ul>
+
+  <h2>The hard part: a failure halfway through</h2>
+  <p>Before the first word, try another provider. After it, the 200 is out: FailoverLM hands the half-finished answer to another model and charges each part exactly once.</p>
+  <figure class="info">
+    <figcaption><span class="info-tag">Infographic</span> One answer, two providers</figcaption>
+    <div class="tl-label">Behind the scenes</div>
+    <div class="tl">
+      <div class="v1" style="--w: 40"><b>Provider A</b><span>writes words 1 to 40</span></div>
+      <div class="bad" style="--w: 9"><b>A dies</b><span>stream cut</span></div>
+      <div class="v2" style="--w: 30"><b>Provider B</b><span>carries on from word 41</span></div>
+    </div>
+    <div class="tl-label">What the user sees</div>
+    <div class="tl">
+      <div class="good" style="--w: 1"><b>One answer, no visible gap</b><span>status 200, clean end</span></div>
+    </div>
+    <div class="tl-label">What gets billed</div>
+    <div class="tl">
+      <div class="v3" style="--w: 40"><b>Ledger row 1</b><span>A's real cost</span></div>
+      <div class="v3" style="--w: 39"><b>Ledger row 2</b><span>B's real cost</span></div>
+    </div>
+    <p class="info-note">B is sent the prompt again, so it's paid twice: a real, counted cost.</p>
+  </figure>
+
+  <div class="callout measured">
+    <div class="label">Measured on the wire (Lesson 2, 8 Dec 2026)</div>
+    <p>OpenRouter's free tier: 20 requests a minute, 50 a day. So the fake provider came first: every failure on demand, in milliseconds, no quota.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>Why can't a gateway "take back" a broken answer once streaming starts, and what are its only two honest options?</p>
+  </div>
+</section>

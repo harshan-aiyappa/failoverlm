@@ -1,0 +1,24 @@
+<section class="chapter" id="changelog">
+  <header class="chapter-head">
+    <div class="kicker">Part 4 · reference</div>
+    <h1>Keeping this handbook current</h1>
+    <p class="lead">This edition was built from commit {{commit}} ({{commit_date}}) on {{built}}.</p>
+    <div class="files"><a class="file" data-path="scripts/handbook.ts">scripts/handbook.ts</a><a class="file" data-path="docs/handbook/src/handbook.css">docs/handbook/src/</a></div>
+  </header>
+
+  <h2>How to update it</h2>
+  <div class="flow">
+    <div class="step"><b>Edit the chapter</b><div>After each walkthrough stop, slice, fix, decision or new number; one file per chapter in <code>docs/handbook/src/chapters/</code>, in name order. NUMBERS.md stays the source of truth.</div></div>
+    <div class="step"><b>Rebuild</b><div><code>npm run handbook</code> writes the HTML and the A4 PDF. It fails on a dead file link, sideways scroll from 360 to 1280 px, anything wider than the A4 column, or an image that doesn't load. Then flip through the PDF: the checks can't judge looks.</div></div>
+  </div>
+
+  <h2>Editions</h2>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>Date</th><th>What changed</th></tr>
+      <tr><td>10 Dec 2026</td><td>First edition. The same day, the reference edition: each chapter cut to what you need to know, in half the pages. The long first edition is kept outside the repo.</td></tr>
+      <tr><td>10 Dec 2026</td><td>Checkpoint 1 decided and built: Stops 6 to 9 and the Decisions chapter show what was chosen; the reliability numbers point at dated records; one OpenRouter stream recorded.</td></tr>
+    </table>
+  </div>
+  <p class="small muted">Typefaces: Inter and JetBrains Mono, both under the SIL Open Font License (copies in <code>docs/handbook/src/fonts/</code>).</p>
+</section>

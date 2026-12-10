@@ -1,0 +1,64 @@
+<section class="chapter" id="stop7">
+  <header class="chapter-head">
+    <div class="kicker">Stop 7 · S3 · your exercise 3</div>
+    <h1>Mid-stream failover</h1>
+    <p class="lead">When a stream breaks mid-answer, the gateway finds a target to continue what the user has seen.</p>
+    <div class="files"><a class="file" data-path="src/chat-handler.ts" data-line="659-704">chat-handler.ts · after a break</a><a class="file" data-path="src/routing/continuation.ts">continuation.ts</a><a class="file" data-path="src/stream/join-cleaner.ts">join-cleaner.ts</a><a class="file" data-path="docs/decisions/0003-mid-stream-continuation.md">ADR 0003</a></div>
+    <div class="mini-line"><span></span><span></span><span></span><span></span><span></span><span></span><span class="here"></span><span class="later"></span><span class="later"></span></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Sequence</span> A breaks; B finishes the sentence</figcaption>
+    <div class="seq" style="--lanes: 4">
+      <span class="who">Client</span><span class="who">Gateway</span><span class="who">Provider A</span><span class="who">Provider B</span>
+      <div class="r"><div class="m rtl" style="grid-column: 2 / 4; --span: 2" data-route="A → Gateway">tokens <code>The</code> <code>quick</code> <code>brown</code></div></div>
+      <div class="r"><div class="m rtl" style="grid-column: 1 / 3; --span: 2" data-route="Gateway → Client">200, then <code>"The quick"</code></div></div>
+      <div class="r"><div class="m bad" style="grid-column: 2 / 4; --span: 2" data-route="A → Gateway">error event</div></div>
+      <div class="r"><div class="m self" style="grid-column: 2 / 3" data-route="Gateway">settles A, drops <code>brown</code></div></div>
+      <div class="r"><div class="m ltr" style="grid-column: 2 / 5; --span: 3" data-route="Gateway → B">the question + assistant <code>"The quick"</code></div></div>
+      <div class="r"><div class="m rtl" style="grid-column: 2 / 5; --span: 3" data-route="B → Gateway"><code>" brown fox jumps over the lazy dog."</code></div></div>
+      <div class="r"><div class="m rtl" style="grid-column: 1 / 3; --span: 2" data-route="Gateway → Client"><code>failover</code>, the text, <code>[DONE]</code></div></div>
+    </div>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Settle the broken attempt first,</strong> so its own hold can't block its continuation.</li>
+    <li><strong>Under 500 ms left: no failover,</strong> just the held word and an error.</li>
+    <li><strong>Prefill</strong> (the partial answer starts the model's reply) goes before <strong>instruction</strong> (a user message asks it to continue).</li>
+    <li><strong>The join:</strong> the backup's opening goes through <code>cleanJoin()</code> as it arrives, until it decides (64 characters at most): your exercise 3 (<a class="file" data-path="test/join-cleaner.test.ts">the spec</a>), a pass-through today.</li>
+  </ul>
+
+  <div class="callout measured">
+    <div class="label">Measured (9 Dec 2026)</div>
+    <p><strong>0 of 2,400</strong> failed mid-stream, <strong>0 of 2,400</strong> across dialects, 0 of 300 charged twice; stall detection <strong>8.0 s</strong>. Clean joins without the cleaner: prefill 51 / 54, instruction 15 / 54.</p>
+  </div>
+
+  <div class="callout finding">
+    <div class="label">Found in the walkthrough (10 Dec 2026) · JSON is continued</div>
+    <p>ADR 0003 says schema answers must be restarted, never continued, yet on the <code>json</code> route 3 of 3 prompt runs were continued, and an off-list category got a 200 (exercise 5's checks only parse JSON). Straight to mistral (four tickets), <strong>4 of 4</strong> asked directly were valid, <strong>0 of 4</strong> continued: a direction, not a rate.</p>
+  </div>
+
+  <div class="callout finding">
+    <div class="label">Found in the walkthrough (10 Dec 2026) · the pause is the buffer</div>
+    <p>The failover pause is the backup's first token plus 64 buffered characters: <strong>735 ms</strong> on the fake (about 600 ms of it the buffer), <strong>about 1.1 s</strong> on warm mistral (about 0.8 s), <strong>5.6 s</strong> cold. Until exercise 3 the cleaner passes everything through: the wait buys nothing.</p>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided · checkpoint 1, 10 Dec</div>
+    <p><strong>Schema answers restart:</strong> a broken prompt run is thrown away and the next target starts again; nobody saw it. <strong>The cleaner releases text as soon as it can decide</strong>, at most 64 characters, so with the placeholder the pause is just the backup's first token.</p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>node scripts/walkthrough/stop7-fake.ts
+node scripts/gateway.ts --config scripts/walkthrough/stop7.json
+node scripts/walkthrough/sse-watch.ts prefill   # or instruction, early, stall, none, real</code></pre>
+    <p>On <code>prefill</code>: "To reset your password, open", a <code>failover</code> chunk, " Settings and tap Security…": one clean answer.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>Why is the broken attempt settled <em>before</em> the next target reserves?</p>
+  </div>
+</section>

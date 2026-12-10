@@ -1,0 +1,48 @@
+<section class="chapter part-start" id="money">
+  <header class="chapter-head">
+    <div class="kicker">Part 3 · S4 · checkpoint 2 · your exercise 4</div>
+    <h1>Money: budgets and the ledger</h1>
+    <p class="lead">FailoverLM reserves the worst case before every attempt and settles the real cost after.</p>
+    <div class="files"><a class="file" data-path="src/money/money.ts">money.ts</a><a class="file" data-path="src/money/budget-store.ts">budget-store.ts</a><a class="file" data-path="src/money/ledger.ts">ledger.ts</a><a class="file" data-path="src/money/prices.ts">prices.ts</a><a class="file" data-path="docs/decisions/0004-money.md">ADR 0004</a></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Infographic</span> One attempt's money: hold the worst case, keep the real cost</figcaption>
+    <div class="tl-label">Held before the call: 698 µ$ (tokens in each part)</div>
+    <div class="tl">
+      <div class="v2" style="--w: 83"><b>In</b><span>555</span></div>
+      <div class="v1" style="--w: 615"><b>Out: the route's whole limit</b><span>1,024</span></div>
+    </div>
+    <div class="tl-label">Kept after settle: 161 µ$</div>
+    <div class="tl">
+      <div class="v2" style="--w: 64.5"><b>In</b><span>430</span></div>
+      <div class="v1" style="--w: 96"><b>Out</b><span>160</span></div>
+      <div class="idle" style="--w: 537.5"><b>Freed: 537 µ$</b><span>back in the budget</span></div>
+    </div>
+    <p class="info-note">A 2,000-character ticket, <code>default</code> route, no <code>max_tokens</code>.</p>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>Reserve first:</strong> input estimate + 10%, plus the whole <code>max_tokens</code> (at most the route's <code>maxOutputTokens</code>), in Valkey. Over a daily budget: skip it.</li>
+    <li><strong>No answer, no cost:</strong> no text, no row, hold released. Otherwise one Postgres ledger row per attempt; settle keeps the real cost.</li>
+    <li><strong>Settled after the answer</strong>, so money adds no latency, but near the cap a request sent the instant the last ended can be refused.</li>
+    <li><strong>Whole micro-dollars</strong>, each row with its <code>price_id</code>. Free models budget on a <em>shadow price</em>; real cost stays 0.</li>
+    <li><strong>Store down:</strong> Valkey: 1,000 µ$ allowance per instance, then 503; Postgres sends rows to the log (<code>npm run money:rebuild</code> resets counters). Crash: holds expire after deadline + 30 s; until exercise 4, expired holds leak.</li>
+  </ul>
+
+  <div class="callout measured">
+    <div class="label">Measured (9 Dec 2026)</div>
+    <div class="stats">
+      <div class="stat good"><b>$0</b><span>over a $0.10 cap in bursts (Lesson 5's check-then-charge: 212%)</span></div>
+      <div class="stat good"><b>0 of 50</b><span>started once the cap was used up</span></div>
+      <div class="stat good"><b>0 of 300</b><span>charged twice after a failover</span></div>
+      <div class="stat call"><b>32%</b><span>of a cap stuck after 10% of requests crash</span></div>
+    </div>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Exercise 4 · crash-safe holds in Lua</div>
+    <p>Write <code>src/money/lua/reserve.lua</code> and <code>settle.lua</code> so an unsettled hold stops counting once it expires (spec: <a class="file" data-path="test/budget-holds.test.ts">test/budget-holds.test.ts</a>, 5 to-do). Re-run part 5 of <code>npm run measure:money</code>: 32% should fall to 0.</p>
+  </div>
+</section>

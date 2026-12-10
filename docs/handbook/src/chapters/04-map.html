@@ -1,0 +1,38 @@
+<section class="chapter" id="map">
+  <header class="chapter-head">
+    <div class="kicker">Part 1</div>
+    <h1>The map</h1>
+    <p class="lead">Every request rides one line: in through the API, down a chain of targets, back out as a stream.</p>
+    <div class="files"><a class="file" data-path="docs/architecture.md">docs/architecture.md</a><a class="file" data-path="src/chat-handler.ts">src/chat-handler.ts</a></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Flow</span> The line every request rides</figcaption>
+    <ol class="pipe">
+      <li><b>Caller</b><span>any OpenAI client</span></li>
+      <li><b>API + guard</b><span>key, size, schema, route</span><em class="exit">4xx here</em></li>
+      <li><b>Router</b><span>route name → chain of targets</span></li>
+      <li class="hot"><b>Chain walk</b><span>try targets in order, one deadline</span></li>
+      <li><b>Adapters</b><span>speak each provider's dialect</span></li>
+      <li><b>Providers</b><span>OpenRouter, Gemini, Ollama, fake</span></li>
+    </ol>
+    <p class="info-note">Every refusal (the red exit) happens <strong>before</strong> any provider is called, so a bad request costs nothing.</p>
+  </figure>
+  <ul>
+    <li><strong>Breaker state is per process</strong> (ADR 0002). Shared state lives outside: budgets in Valkey, ledger and keys in Postgres, prompts as files.</li>
+    <li><strong>Money adds no wait.</strong> The worst-case cost is reserved before the call; the ledger row and the settle come after the caller has its answer.</li>
+  </ul>
+
+  <h2>The line a request travels</h2>
+  <div class="flow tight">
+    <div class="step"><b><a href="#stop1">Startup and config</a></b><div>Whole config checked before listening.</div></div>
+    <div class="step"><b><a href="#stop2">Request in</a></b><div>Every refusal before any provider call.</div></div>
+    <div class="step"><b><a href="#stop3">The chain walk</a></b><div>Targets in order, one deadline.</div></div>
+    <div class="step"><b><a href="#stop4">One call</a></b><div>Start, time the first token, parse.</div></div>
+    <div class="step"><b><a href="#stop5">Failures, retries, breakers</a></b><div>What a failure means; one retry.</div></div>
+    <div class="step"><b><a href="#stop6">The stream out</a></b><div>200 with the first word; hold back the last.</div></div>
+    <div class="step"><b><a href="#stop7">Mid-stream failover</a></b><div>Another target continues from the last whole word.</div></div>
+    <div class="step"><b><a href="#stop8">When nothing answers</a></b><div>One honest error, every target listed.</div></div>
+    <div class="step"><b><a href="#stop9">Around the code</a></b><div>Fake provider, tests, measurements, CI.</div></div>
+  </div>
+</section>

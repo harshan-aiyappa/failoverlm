@@ -1,0 +1,34 @@
+<section class="chapter" id="exercises">
+  <header class="chapter-head">
+    <div class="kicker">Part 4 · reference</div>
+    <h1>Your exercises</h1>
+    <p class="lead">Seven parts are yours to write, each with a to-do spec test and a "before" number from a placeholder.</p>
+  </header>
+
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>#</th><th>What</th><th>Where it goes</th><th>Spec</th><th>State</th><th>Before</th></tr>
+      <tr><td class="n">1</td><td>The stream parser</td><td><a class="file" data-path="src/stream/sse-parser.ts">sse-parser.ts</a></td><td><a class="file" data-path="test/sse-parser.test.ts">sse-parser.test.ts</a></td><td><span class="pill good">done</span> with guidance, 8 Dec</td><td>—</td></tr>
+      <tr><td class="n">2</td><td>The circuit breaker</td><td><a class="file" data-path="src/routing/circuit-breaker.ts">circuit-breaker.ts</a></td><td><a class="file" data-path="test/circuit-breaker.test.ts">circuit-breaker.test.ts</a></td><td><span class="pill good">done</span> with guidance, 9 Dec</td><td>—</td></tr>
+      <tr><td class="n">3</td><td>The join cleaner</td><td><a class="file" data-path="src/stream/join-cleaner.ts">join-cleaner.ts</a></td><td><a class="file" data-path="test/join-cleaner.test.ts">join-cleaner.test.ts</a></td><td><span class="pill call">yours</span></td><td>51/54 prefill, 15/54 instruction joins clean</td></tr>
+      <tr><td class="n">4</td><td>Crash-safe holds in Lua</td><td><a class="file" data-path="src/money/lua/reserve.lua">reserve.lua</a>, <a class="file" data-path="src/money/lua/settle.lua">settle.lua</a></td><td><a class="file" data-path="test/budget-holds.test.ts">budget-holds.test.ts</a></td><td><span class="pill call">yours</span></td><td>32% of a cap stuck</td></tr>
+      <tr><td class="n">5</td><td>The output-check pipeline</td><td><a class="file" data-path="src/checks/output-checks.ts">output-checks.ts</a></td><td><a class="file" data-path="test/output-checks.test.ts">output-checks.test.ts</a></td><td><span class="pill call">yours</span></td><td>2 of 240 bad outputs through</td></tr>
+      <tr><td class="n">6</td><td>The first 10 adversarial cases</td><td><a class="file" data-path="test/adversarial/yours.ts">adversarial/yours.ts</a></td><td><a class="file" data-path="test/adversarial.test.ts">adversarial.test.ts</a></td><td><span class="pill call">yours</span></td><td>20 of 30 cases</td></tr>
+      <tr><td class="n">7</td><td>The SLO document</td><td><a class="file" data-path="docs/slo.md">docs/slo.md</a></td><td><a class="file" data-path="test/slo-doc.test.ts">slo-doc.test.ts</a></td><td><span class="pill call">yours</span></td><td>Headings only</td></tr>
+    </table>
+  </div>
+
+  <h2>How to work one</h2>
+  <div class="flow">
+    <div class="step"><b>Read its lesson and spec</b><div>The lesson in <code>docs/learn/</code> says why; the spec says what "done" means.</div></div>
+    <div class="step"><b>Remove the to-do marker, watch it fail</b><div><code>node --test test/join-cleaner.test.ts</code></div></div>
+    <div class="step"><b>Write it until the spec passes</b><div>Then <code>npm run check</code>.</div></div>
+    <div class="step"><b>Re-measure</b><div>Add the "after" to NUMBERS.md, dated.</div></div>
+    <div class="step"><b>Explain it back</b><div>Without notes: what it does, why, how it fails, what changes at 10× traffic.</div></div>
+  </div>
+
+  <div class="callout note">
+    <div class="label">Also yours</div>
+    <p>The ship post. Say "built with guidance" when it's true: you can explain every line.</p>
+  </div>
+</section>

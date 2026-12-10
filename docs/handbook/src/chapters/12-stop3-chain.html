@@ -1,0 +1,48 @@
+<section class="chapter" id="stop3">
+  <header class="chapter-head">
+    <div class="kicker">Stop 3 · S2</div>
+    <h1>The chain walk</h1>
+    <p class="lead">Try the route's targets in order until one starts answering, all inside one deadline. Stop 7 reuses the same walk.</p>
+    <div class="files"><a class="file" data-path="src/chat-handler.ts" data-line="266-403">chat-handler.ts · walk()</a></div>
+    <div class="mini-line"><span></span><span></span><span class="here"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span><span class="later"></span></div>
+  </header>
+
+  <figure class="info">
+    <figcaption><span class="info-tag">Decision</span> Five checks per target, then the call</figcaption>
+    <ol class="decide">
+      <li><b>Provider resting after a 429?</b><span class="out"><span class="o skip">Yes → skip (the rest covers the account)</span><span class="o go">No → next</span></span></li>
+      <li><b>Under 500 ms left?</b><span class="out"><span class="o stop">Yes → stop the walk</span><span class="o go">No → next</span></span></li>
+      <li><b>Breaker open? (<code>state()</code> only looks)</b><span class="out"><span class="o skip">Yes → skip</span><span class="o go">No → next</span></span></li>
+      <li><b>Budgets on: worst case affordable?</b><span class="out"><span class="o skip">No, or store down → skip</span><span class="o go">Yes → hold it</span></span></li>
+      <li><b><code>allow()</code> lets it through?</b><span class="out"><span class="o skip">No (probe taken) → release, skip</span><span class="o ok">Yes → call it</span></span></li>
+    </ol>
+    <p class="info-note">Text → stream on (Stop 6). Failure → stop, retry once, or next target (Stop 5).</p>
+  </figure>
+
+  <h2>Remember</h2>
+  <ul>
+    <li><strong>One deadline</strong> (<code>deadlineMs</code>, 60 s). Each attempt gets what's left; a deadline cut (<code>cutByDeadline</code>) doesn't count against the target.</li>
+    <li><strong>Looking is free, the probe isn't.</strong> <code>allow()</code> hands out the one half-open trial; a second request skips on.</li>
+    <li><strong>Breakers save the wait.</strong> Without one, a dead target costs every request its first-token limit (6.7 hours combined in a 10-minute outage). With one, it's skipped after 10 failures.</li>
+  </ul>
+
+  <div class="callout measured">
+    <div class="label">Measured (8 Dec 2026)</div>
+    <p><strong>0 of 2,700</strong> failed when the primary died before its first token. <strong>0 calls</strong> to an open circuit. <a class="file" data-path="test/chain.test.ts">test/chain.test.ts</a></p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code># route chain: a dead port first, local mistral second
+npm run gateway -- --config scripts/walkthrough/stop3.json
+for i in $(seq 1 12); do curl -s -o /dev/null -w "req $i: %{http_code}\n" \
+  http://127.0.0.1:8099/v1/chat/completions -H 'content-type: application/json' \
+  -d '{"model":"chain","messages":[{"role":"user","content":"Say ok."}],"max_tokens":3}'; done</code></pre>
+    <p>All 200. The 10th opens the dead port's breaker; 11 and 12 skip it.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>Route [A, B]. A answers 503 twice, no <code>Retry-After</code>. How many calls does A get, and when does B start? What if A answers 400?</p>
+  </div>
+</section>
