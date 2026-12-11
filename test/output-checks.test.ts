@@ -6,6 +6,10 @@
  *
  * Fixtures from Lesson 6's runs on mistral: "true" as a string, a fenced JSON
  * block, a summary over 12 words, and the refund-means-billing rule.
+ *
+ * The last group holds the calls made on 11 Dec 2026 that the spec left open:
+ * outermost braces, failing closed; whitespace around clean JSON isn't a fix;
+ * a rule on a missing field.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -14,7 +18,7 @@ import type { CheckResult, OutputSpec } from "../src/checks/types.ts";
 import { compileSchema } from "../src/checks/schema.ts";
 import { WORD_CASES } from "./fixtures/words.ts";
 
-const EXERCISE = { todo: "exercise 5: the output-check pipeline in src/checks/output-checks.ts" };
+const EXERCISE: { todo?: string } = {};
 
 const TRIAGE: OutputSpec = {
   format: "json",
@@ -178,6 +182,80 @@ describe("output checks", () => {
       for (const { text, words, why } of WORD_CASES.filter((example) => example.words > 0)) {
         assert.equal(check(text, atMost(words)).status, "ok", `${why}: ${JSON.stringify(text)} is ${words} words`);
         if (words > 1) assert.deepEqual(errorsOf(check(text, atMost(words - 1))), [`at most ${words - 1} words`], `${why}: ${JSON.stringify(text)} is over ${words - 1}`);
+      }
+    });
+  });
+
+  describe("decided 11 Dec 2026, beyond the spec", () => {
+    it("two objects in the prose: the fix doesn't choose between them, so it's a repair", () => {
+      const errors = errorsOf(check(`Example: ${json({ ...GOOD, category: "bug", wants_refund: false })}\nAnswer: ${json(GOOD)}`));
+      assert.equal(errors.length, 1, errors.join("; "));
+      assert.match(errors[0] ?? "", /first "\{" to its last "\}"/);
+    });
+
+    it('a stray "}" in the prose after the object is a repair too (the price of failing closed)', () => {
+      assert.equal(check(`${json(GOOD)}\nHope that helps :}`).status, "repair");
+    });
+
+    it("a fence tagged JSON, or followed by prose, comes off with the braces", () => {
+      for (const text of ["```JSON\n" + json(GOOD) + "\n```", "```json\n" + json(GOOD) + "\n```\nThe ticket asks for a refund."]) {
+        assert.deepEqual(check(text), { status: "ok", value: GOOD, cheapFix: true }, text);
+      }
+    });
+
+    it("a { inside a string value doesn't throw the fix off", () => {
+      const value = { ...GOOD, summary: "Checkout fails with {code: 42}; wants a refund." };
+      assert.deepEqual(check(`Here you go: ${json(value)}`), { status: "ok", value, cheapFix: true });
+    });
+
+    it("whitespace around clean JSON is not a cheap fix: it parses as it is", () => {
+      assert.deepEqual(check(`  \n${json(GOOD)}\n\n`), { status: "ok", value: GOOD, cheapFix: false });
+    });
+
+    it("a list, a bare string or null parses, so the schema answers it, never the fix", () => {
+      const bare: OutputSpec = { format: "json", validate: compileSchema({ type: "object", properties: { sentiment: { type: "string" } }, required: ["sentiment"], additionalProperties: false }), rules: [] };
+      assert.deepEqual(errorsOf(check('"negative"', bare)), ['the reply must be object, got the string "negative"']);
+      assert.deepEqual(errorsOf(check("null", bare)), ["the reply must be object, got null"]);
+      assert.deepEqual(errorsOf(check(json([{ sentiment: "negative" }]), bare)), ["the reply must be object, got a list"]);
+    });
+
+    it("no braces at all says so", () => {
+      assert.deepEqual(errorsOf(check("I'm sorry, I can't classify this ticket.")), ["the reply is not JSON: it holds no {…} object"]);
+    });
+
+    describe("a rule on a field the reply doesn't have (optional fields only: the registry ties rules to schema fields)", () => {
+      const OPTIONAL: OutputSpec = {
+        format: "json",
+        validate: compileSchema({
+          type: "object",
+          properties: { wants_refund: { type: "boolean" }, category: { type: "string" }, note: { type: "string" } },
+          additionalProperties: false,
+        }),
+        rules: [
+          { kind: "requires", when: { field: "wants_refund", equals: true }, then: { field: "category", oneOf: ["billing"] }, message: "refund means billing" },
+          { kind: "maxWords", field: "note", max: 3, message: "note: at most 3 words" },
+        ],
+      };
+
+      it("a missing condition field: the rule doesn't apply", () => {
+        assert.equal(check(json({ category: "bug" }), OPTIONAL).status, "ok");
+      });
+
+      it("the condition holds and the required field is missing: broken", () => {
+        assert.deepEqual(errorsOf(check(json({ wants_refund: true }), OPTIONAL)), ["refund means billing"]);
+      });
+
+      it("maxWords on a missing field: nothing to count, so it passes", () => {
+        assert.equal(check(json({ wants_refund: false }), OPTIONAL).status, "ok");
+        assert.deepEqual(errorsOf(check(json({ note: "one two three four" }), OPTIONAL)), ["note: at most 3 words"]);
+      });
+    });
+
+    it("never throws, whatever comes in", () => {
+      for (const text of ["{".repeat(100_000), "}".repeat(100_000) + "{", "[".repeat(100_000), "\u0000{\"a\":1}", "x".repeat(1_000_000)]) {
+        for (const finishReason of ["stop", "length", "content_filter", "something_else"]) {
+          for (const spec of [TRIAGE, SUMMARY]) assert.doesNotThrow(() => check(text, spec, finishReason));
+        }
       }
     });
   });
