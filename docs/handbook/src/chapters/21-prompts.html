@@ -11,11 +11,11 @@
     <ol class="decide">
       <li><b>Did it finish?</b><span class="out"><span class="o stop">Cut off or filtered → 502, no repair</span><span class="o go">Finished → next</span></span></li>
       <li><b>Empty, or only whitespace?</b><span class="out"><span class="o skip">Yes → repair</span><span class="o go">No → next</span></span></li>
-      <li><b>JSON inside fences or prose?</b><span class="out"><span class="o go">Yes → strip it, mark <code>cheap_fix</code></span><span class="o go">No → next</span></span></li>
+      <li><b>Parses as it is?</b><span class="out"><span class="o go">Yes → next</span><span class="o go">No → first <code>{</code> to last <code>}</code>, mark <code>cheap_fix</code>; still no → repair</span></span></li>
       <li><b>Valid against the prompt's schema (ajv)?</b><span class="out"><span class="o skip">No → repair</span><span class="o go">Yes → next</span></span></li>
       <li><b>Do its rules hold?</b><span class="out"><span class="o skip">No → repair</span><span class="o ok">Yes → return it</span></span></li>
     </ol>
-    <p class="info-note">Until exercise 5, the placeholder only parses JSON.</p>
+    <p class="info-note">Exercise 5 (given 11 Dec). Every repair is one more call; a second failure is a 502.</p>
   </figure>
 
   <h2>Remember</h2>
@@ -77,11 +77,16 @@
     <div class="label">Run it</div>
 <pre><code>node scripts/walkthrough/stop12.ts   # no Docker
 node scripts/walkthrough/stop13.ts   # no Docker</code></pre>
-    <p>Stop 12: pin and canary (per request and per caller), an old version named, bad variables, an escaped quote, the one repair, and the lock on a copy of <code>prompts/</code> with CI's check. Stop 13: the spec's cases through the placeholder, what reaches the checks through the gateway, rules the registry refuses, and how words are counted.</p>
+    <p>Stop 12: pin and canary (per request and per caller), an old version named, bad variables, an escaped quote, the one repair, and the lock on a copy of <code>prompts/</code> with CI's check. Stop 13: the spec's cases through the pipeline (exercise 5), what reaches the checks through the gateway and what happens next, rules the registry refuses, and how words are counted.</p>
   </div>
 
-  <div class="callout call">
-    <div class="label">Exercise 5 and open calls</div>
-    <p>Write <code>src/checks/output-checks.ts</code> against <a class="file" data-path="test/output-checks.test.ts">test/output-checks.test.ts</a> (16 to-do; the 16th, added at checkpoint 2, counts the shared strings in <a class="file" data-path="test/fixtures/words.ts">test/fixtures/words.ts</a> as the eval's judge does), then re-run <code>npm run eval:prompts</code>. Its "before": 6 of 360 invalid outputs returned (11 Dec, 60 tickets, the same in two runs): 5 sentiment@2 bare strings and 1 refund filed as <code>account</code>. <strong>The spec doesn't decide these, so you do:</strong> two objects in the prose (the first, the outermost, or a repair?); a <code>}</code> in the prose after the object; a fence followed by prose, or tagged <code>JSON</code>; whether whitespace around clean JSON counts as a cheap fix; a rule on a field that's missing. <strong>What a word is</strong> now has a written definition, taken from the judge: change it if you disagree, but change the fixture and all three counters with it.</p>
+  <div class="callout measured">
+    <div class="label">Exercise 5 · given 11 Dec 2026, measured</div>
+    <ul>
+      <li><strong>0 of 360</strong> invalid outputs returned on mistral, 60 tickets (before: 6). All 6 went to one repair and came back valid; 0 failed checks, 0 cheap fixes.</li>
+      <li><strong>Sentiment v2 was format, not judgement:</strong> its 5 bare strings were repaired, and 3 had the right label. v2 is 41/60 against v1's 36/60 (p = 0.23), 12 vs 13 held out. No pin moves.</li>
+      <li><strong>Valid isn't right:</strong> t07's repair fixed the refund rule (<code>account</code> → <code>billing</code>) and moved a field it wasn't asked about (priority <code>medium</code> → <code>high</code>). Checks prove shape and rules; only the eval says right.</li>
+    </ul>
+    <p>The calls the spec left open (11 Dec): the cheap fix takes the outermost braces and fails closed (two objects, or a stray <code>}</code>, end in a repair); no separate fence step; whitespace around clean JSON isn't a fix; a rule whose condition field is missing doesn't apply, and a missing value it requires breaks it. Yours once you explain it back: <a class="file" data-path="src/checks/output-checks.ts">output-checks.ts</a>, spec and 11 more tests in <a class="file" data-path="test/output-checks.test.ts">output-checks.test.ts</a>, <code>node scripts/walkthrough/stop13.ts</code> through the gateway.</p>
   </div>
 </section>
