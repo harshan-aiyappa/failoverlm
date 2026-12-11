@@ -102,6 +102,50 @@ describe("the ledger in Postgres", { skip }, () => {
     assert.deepEqual(rows, [{ trace_id: "4bf92f3577b34da6a3ce929d0e0e4736" }, { trace_id: null }]);
   });
 
+  it("records reasoning tokens, 0 when a provider doesn't say; the never-written cached column is gone (checkpoint 2)", async () => {
+    const thinking = row({ outputTokens: 400, reasoningTokens: 300 });
+    await ledger.record(thinking);
+    const plain = row();
+    await ledger.record(plain);
+    const { rows } = await admin.query(`select reasoning_tokens from ${SCHEMA}.attempts where attempt_id = any($1) order by reasoning_tokens desc`, [[thinking.attemptId, plain.attemptId]]);
+    assert.deepEqual(rows, [{ reasoning_tokens: 300 }, { reasoning_tokens: 0 }]);
+    const columns = await admin.query("select column_name from information_schema.columns where table_schema = $1 and table_name = 'attempts'", [SCHEMA]);
+    assert.ok(!columns.rows.some((column: { column_name: string }) => column.column_name === "cached_tokens"));
+  });
+
+  it("drops the cached column from a ledger made before checkpoint 2, and migrates it like a new one", async () => {
+    const OLD = `${SCHEMA}_old`;
+    await admin.query(`create schema ${OLD}; create table ${OLD}.attempts (
+      attempt_id uuid primary key, request_id text not null, tenant_id text not null, feature text not null,
+      budget_day date not null, cached_tokens int not null default 0)`);
+    const old = createPostgresLedger({ url: TEST_DATABASE_URL, schema: OLD });
+    try {
+      await old.migrate();
+      const columns = await admin.query("select column_name from information_schema.columns where table_schema = $1 and table_name = 'attempts'", [OLD]);
+      const names = columns.rows.map((column: { column_name: string }) => column.column_name);
+      assert.ok(!names.includes("cached_tokens"));
+      assert.ok(names.includes("key_id") && names.includes("suspicious"));
+      assert.deepEqual(await old.registerPrices([{ id: "p", inputMicrosPerMTok: 1, outputMicrosPerMTok: 2 }]), [], "the prices table was made too");
+    } finally {
+      await old.close();
+      await admin.query(`drop schema if exists ${OLD} cascade`);
+    }
+  });
+
+  it("registers each price id once, keeps its first numbers, and refuses the id reused with others (checkpoint 2)", async () => {
+    const ref = { id: "ref-2026-12", inputMicrosPerMTok: 150_000, outputMicrosPerMTok: 600_000 };
+    assert.deepEqual(await ledger.registerPrices([ref, { id: "paid-v1", inputMicrosPerMTok: 1_000_000, outputMicrosPerMTok: 2_000_000 }]), []);
+    assert.deepEqual(await ledger.registerPrices([ref]), [], "every start registers the same numbers again");
+    assert.deepEqual(await ledger.registerPrices([{ ...ref, outputMicrosPerMTok: 700_000 }]), [
+      'price "ref-2026-12" was 150000 / 600000 µ$ per million tokens when first used; the config now says 150000 / 700000. A changed price needs a new id, so old rows keep their meaning',
+    ]);
+    const { rows } = await admin.query(`select price_id, input_micros_per_mtok, output_micros_per_mtok from ${SCHEMA}.prices order by price_id`);
+    assert.deepEqual(rows, [
+      { price_id: "paid-v1", input_micros_per_mtok: "1000000", output_micros_per_mtok: "2000000" },
+      { price_id: "ref-2026-12", input_micros_per_mtok: "150000", output_micros_per_mtok: "600000" },
+    ]);
+  });
+
   it("refuses a row that would make money wrong: negative tokens or cost, unknown outcome", async () => {
     await assert.rejects(ledger.record(row({ outputTokens: -1 })));
     await assert.rejects(ledger.record(row({ costMicros: -5 })));

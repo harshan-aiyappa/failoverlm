@@ -14,7 +14,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
-import { INVALID_SPAN_CONTEXT, SpanKind, SpanStatusCode, metrics, trace } from "@opentelemetry/api";
+import { DiagLogLevel, INVALID_SPAN_CONTEXT, SpanKind, SpanStatusCode, diag, metrics, trace } from "@opentelemetry/api";
 import { MetricReader, MeterProvider } from "@opentelemetry/sdk-metrics";
 import type { DataPoint, MetricData } from "@opentelemetry/sdk-metrics";
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
@@ -23,15 +23,18 @@ import { createGatewayServer } from "../src/api/server.ts";
 import { createChatHandler } from "../src/chat-handler.ts";
 import type { CheckResult, ModelOutput } from "../src/checks/types.ts";
 import { parseConfig } from "../src/config.ts";
-import type { MoneyConfig } from "../src/config.ts";
+import type { GatewayConfig, MoneyConfig } from "../src/config.ts";
 import { memoryLogger } from "../src/log.ts";
 import { createMoney } from "../src/money/money.ts";
 import { loadPrompts } from "../src/prompts/registry.ts";
 import { createPromptRunner } from "../src/prompts/runner.ts";
 import { createHealth } from "../src/routing/health.ts";
+import { createKeyAuth } from "../src/security/keys.ts";
+import { createRateLimiter } from "../src/security/rate-limit.ts";
 import { asAttributes, resetMeters, sli, statusOutcome, traceIdOf } from "../src/telemetry.ts";
 import { DEFAULT_TEXT, startFakeProvider } from "../src/testing/fake-provider.ts";
 import type { FakeProvider } from "../src/testing/fake-provider.ts";
+import { createMemoryKeyStore } from "../src/testing/memory-keys.ts";
 import { createMemoryBudgetStore, createMemoryLedger } from "../src/testing/memory-money.ts";
 import type { MemoryLedger } from "../src/testing/memory-money.ts";
 
@@ -54,6 +57,8 @@ describe("traces and metrics", () => {
   let gateway: Server;
   let base: string;
   let ledger: MemoryLedger;
+  let config: GatewayConfig;
+  let chatHandler: ReturnType<typeof createChatHandler>;
   const log = memoryLogger();
   let verdicts: CheckResult[] = [];
   const check = (output: ModelOutput): CheckResult => verdicts.shift() ?? { status: "ok", value: JSON.parse(output.text) as unknown, cheapFix: false };
@@ -63,7 +68,7 @@ describe("traces and metrics", () => {
     fake = await startFakeProvider();
     const registry = await loadPrompts(fileURLToPath(new URL("../prompts/", import.meta.url)));
     const pre = (model: string) => ({ provider: "fake", model, continuation: "prefill" });
-    const config = parseConfig(
+    config = parseConfig(
       {
         providers: { fake: { baseUrl: fake.baseUrl, tokenGapTimeoutMs: 300 } },
         routes: {
@@ -90,6 +95,7 @@ describe("traces and metrics", () => {
       random: () => 0,
       money: createMoney({ config: config.money as MoneyConfig, store: createMemoryBudgetStore(), ledger, log }),
     });
+    chatHandler = chat;
     gateway = createGatewayServer({ config, log, chat, prompts: { registry, run: createPromptRunner({ chat, check }) } });
     gateway.listen(0, "127.0.0.1");
     await once(gateway, "listening");
@@ -282,6 +288,60 @@ describe("traces and metrics", () => {
     assert.equal(request.attributes["failoverlm.sli"], "excluded");
   });
 
+  it("ends the root span after the handler, so a client that leaves early causes no writes to an ended span (checkpoint 2)", async () => {
+    const warnings: string[] = [];
+    const keep = (message: string) => void warnings.push(message);
+    diag.setLogger({ error: keep, warn: keep, info: () => {}, debug: () => {}, verbose: () => {} }, DiagLogLevel.WARN);
+    try {
+      fake.script("primary", { tokenDelayMs: 100 });
+      const leaving = new AbortController();
+      const res = await chatRequest("pair", { signal: leaving.signal });
+      await (res.body as ReadableStream<Uint8Array>).getReader().read();
+      leaving.abort();
+      const request = await root("/v1/chat/completions");
+      const attempts = childrenOf(request);
+      assert.ok(attempts.length >= 1, "the cut attempt has its span");
+      // The exporter gets spans in the order they end. (Not endTime: each span keeps its own clock
+      // anchor, so end times under a millisecond apart can compare the wrong way round.)
+      const ended = exporter.getFinishedSpans();
+      for (const attempt of attempts) assert.ok(ended.indexOf(attempt) < ended.indexOf(request), "every attempt ended before the request did");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepEqual(warnings.filter((warning) => /ended Span/.test(warning)), []);
+    } finally {
+      diag.disable();
+    }
+  });
+
+  it("a key for a tenant with no budget is bad, the operator's mistake; a header naming one is the caller's (checkpoint 2)", async () => {
+    const keyStore = createMemoryKeyStore();
+    const { key } = await keyStore.create({ tenant: "initech" });
+    const keyed = createGatewayServer({ config, log, chat: chatHandler, auth: { keys: createKeyAuth({ store: keyStore }), limiter: createRateLimiter() } });
+    keyed.listen(0, "127.0.0.1");
+    await once(keyed, "listening");
+    try {
+      const res = await fetch(`http://127.0.0.1:${(keyed.address() as AddressInfo).port}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+        body: JSON.stringify({ model: "pair", messages: [{ role: "user", content: "hi" }] }),
+      });
+      assert.equal(res.status, 403);
+      await res.text();
+      const request = await root("/v1/chat/completions");
+      assert.equal(request.attributes["failoverlm.outcome"], "tenant_not_configured");
+      assert.equal(request.attributes["failoverlm.sli"], "bad");
+      assert.equal(sum(await points("failoverlm.requests"), { sli: "bad", outcome: "tenant_not_configured" }), 1);
+    } finally {
+      keyed.closeAllConnections();
+      keyed.close();
+    }
+    exporter.reset();
+    const unkeyed = await chatRequest("pair", { tenant: "nobody", stream: false });
+    assert.equal(unkeyed.status, 403);
+    await unkeyed.text();
+    assert.equal((await root("/v1/chat/completions")).attributes["failoverlm.sli"], "excluded");
+    assert.equal(fake.requests.length, 0);
+  });
+
   it("the server's own refusals get a span by status; health checks get none", async () => {
     const res = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: "{not json" });
     assert.equal(res.status, 400);
@@ -329,6 +389,8 @@ describe("telemetry helpers", () => {
     assert.deepEqual(["budget_exhausted", "client_closed", "invalid_request", "unauthorized", "rate_limited", "invalid_variables"].map(sli), Array(6).fill("excluded"));
     // Upstream rate limits are the gateway failing to serve, not the caller's doing.
     assert.deepEqual(["upstream_rate_limited", "deadline_exceeded", "output_check_failed", "no_target_available", "server_error"].map(sli), Array(5).fill("bad"));
+    // Checkpoint 2: a key issued for a tenant the config doesn't know is the operator's mistake.
+    assert.equal(sli("tenant_not_configured"), "bad");
   });
 
   it("names the server's own refusals by status", () => {

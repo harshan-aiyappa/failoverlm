@@ -11,7 +11,8 @@
  * fallback can ever carry its data to the cloud; with budgets on, a target
  * without a price is refused, so no call can spend money nobody can count;
  * a provider address off the egress allow list, or a link-local one, is
- * refused (S6).
+ * refused (S6); and so is listening beyond this machine with tenant keys off,
+ * where anyone who can reach the port could spend the budget (checkpoint 2).
  */
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
@@ -79,6 +80,12 @@ const RouteSchema = z.strictObject({
    * are not caught either way (S6, ADR 0006).
    */
   personalData: z.enum(["redact", "send"]).default("redact"),
+  /**
+   * A target that refuses with no text (finish reason content_filter): "stop" returns the refusal
+   * as the answer; "next" tries the next target. Default "stop" (checkpoint 2): walking a refusal
+   * down the chain is a search for a model that will say yes, so it's an opt-in per route.
+   */
+  onRefusal: z.enum(["stop", "next"]).default("stop"),
 });
 
 /** A price, in integer micro-dollars per million tokens ($0.15 per million = 150_000). */
@@ -109,12 +116,14 @@ const MoneySchema = z.strictObject({
       features: z.record(z.string().regex(NAME, "feature names: lower-case letters, digits, _ and -"), BudgetSchema).default({}),
     }),
   ),
-  /** Margin on the input estimate in a hold (tokenizers differ). */
-  inputMargin: z.number().min(0).max(1).default(0.1),
+  /** Margin on the input estimate in a hold (tokenizers differ; the estimate runs 17% low on code). */
+  inputMargin: z.number().min(0).max(1).default(0.2),
   /** Holds expire this long after the route's deadline, if never settled (a crashed request). */
   holdGraceMs: z.number().int().min(1_000).max(3_600_000).default(30_000),
-  /** What one instance may spend while the budget store is unreachable, before refusing requests. */
+  /** What one instance may spend per offlineWindowMs while the budget store is unreachable, before refusing requests. */
   offlineAllowanceMicros: z.number().int().min(0).max(1_000_000_000).default(1_000),
+  /** The window the offline allowance is counted in. It resets when the window ends, never when the store answers once. */
+  offlineWindowMs: z.number().int().min(60_000).max(86_400_000).default(3_600_000),
 });
 
 const ConfigSchema = z.strictObject({
@@ -144,6 +153,11 @@ const ConfigSchema = z.strictObject({
     )
     .default({}),
   /**
+   * Prompt versions never to be served again, as "id@version" (checkpoint 2): a request that names
+   * one gets a 410, and "the latest version" skips them. A pin or canary on one stops the start.
+   */
+  retiredPrompts: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}@[1-9][0-9]*$/, 'retired prompts are named "id@version"')).default([]),
+  /**
    * Tenant keys (S6). When set, every request needs `Authorization: Bearer flm_live_…`; the key
    * decides the tenant, the routes it may use and its rate. Keys live in Postgres (npm run keys).
    */
@@ -151,6 +165,12 @@ const ConfigSchema = z.strictObject({
     .strictObject({
       /** How long a key lookup is cached: a revoked key keeps working at most this long. */
       cacheMs: z.number().int().min(0).max(60_000).default(5_000),
+      /**
+       * Refused keys one client address may send a minute; past that, keys that aren't cached as good
+       * get a 429 without a lookup. 0 turns it off: do that behind a load balancer, where every caller
+       * shares its address, and limit there instead.
+       */
+      failedKeysPerMinute: z.number().int().min(0).max(100_000).default(30),
     })
     .optional(),
   /** Where the gateway may send requests (S6). When set, every provider's origin must be listed. */
@@ -185,6 +205,7 @@ export interface ResolvedRoute {
   deadlineMs: number;
   maxOutputTokens: number;
   personalData: "redact" | "send";
+  onRefusal: "stop" | "next";
   targets: ResolvedTarget[];
 }
 
@@ -198,6 +219,8 @@ export class ConfigError extends Error {
 }
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+/** Addresses the server may listen on without tenant keys: this machine only. */
+const LOOPBACK_LISTEN = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 /** True if the provider runs on this machine (a loopback address), so data sent to it stays here. */
 export function isLocal(provider: ProviderConfig): boolean {
@@ -242,10 +265,22 @@ export function parseConfig(value: unknown, env: Env): GatewayConfig {
       }
     }
   }
+  // One id, one price: two entries that share an id must agree, or a ledger row's price id would be ambiguous.
+  const byId = new Map<string, Price>();
+  for (const [label, price] of [...Object.entries(config.prices), ...(config.money !== undefined ? [["money.shadowPrice", config.money.shadowPrice] as const] : [])]) {
+    const seen = byId.get(price.id);
+    if (seen !== undefined && (seen.inputMicrosPerMTok !== price.inputMicrosPerMTok || seen.outputMicrosPerMTok !== price.outputMicrosPerMTok)) {
+      problems.push(`prices: ${label} reuses the id "${price.id}" with other numbers; give each price its own id`);
+    }
+    byId.set(price.id, price);
+  }
   if (config.money !== undefined) {
     for (const name of [VALKEY_URL_ENV, DATABASE_URL_ENV]) {
       if (!env[name]) problems.push(`money: ${name} is not set (docker compose up -d, then see .env.example)`);
     }
+  }
+  if (config.auth === undefined && !LOOPBACK_LISTEN.has(config.server.host)) {
+    problems.push(`server.host: ${config.server.host} can be reached from other machines, but tenant keys are off; turn on auth, or listen on 127.0.0.1`);
   }
   if (config.auth !== undefined && !env[DATABASE_URL_ENV]) {
     problems.push(`auth: ${DATABASE_URL_ENV} is not set (tenant keys live in Postgres; docker compose up -d, then see .env.example)`);
@@ -284,7 +319,7 @@ export function resolveRoute(config: GatewayConfig, name: string): ResolvedRoute
     const price = Object.hasOwn(config.prices, label) ? config.prices[label] : undefined;
     targets.push({ providerName: target.provider, provider, model: target.model, continuation: target.continuation, ...(price ? { price } : {}) });
   }
-  return { name, deadlineMs: route.deadlineMs, maxOutputTokens: route.maxOutputTokens, personalData: route.personalData, targets };
+  return { name, deadlineMs: route.deadlineMs, maxOutputTokens: route.maxOutputTokens, personalData: route.personalData, onRefusal: route.onRefusal, targets };
 }
 
 export function routeNames(config: GatewayConfig): string[] {

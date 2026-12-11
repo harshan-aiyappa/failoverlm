@@ -22,6 +22,9 @@
     <li><strong>Metric labels come from config</strong>, never a tenant.</li>
     <li><strong>Failover isn't fallback:</strong> in the S7 run, 10 of 30 chats broke and were continued; the 10th opened the breaker, so the other 20 were fallbacks.</li>
     <li><strong>Two dashboard bugs:</strong> a late-born counter read 0 (100% good shown, 99.33% true); range totals need an anchored <code>increase(…[$__range])</code>.</li>
+    <li><strong>The root span ends after the handler,</strong> even when the caller has left, so the summary event is kept.</li>
+    <li><strong>A key whose tenant has no budget is the operator's fault:</strong> a 403 <code>tenant_not_configured</code>, counted bad, and the gateway names such tenants at startup.</li>
+    <li><strong>Evals:</strong> 60 tickets, 20 held out; at that size only a big win shows. Every model a route can serve a prompt on is evaluated before its pin moves.</li>
   </ul>
 
   <div class="callout measured">
@@ -35,8 +38,67 @@
     <p>Triage, 40 synthetic tickets: mistral 32/40 (in-sample), llama3 31/40, deepseek-coder 6.7B 17/40.</p>
   </div>
 
+  <div class="callout finding">
+    <div class="label">Found at Stop 15 (11 Dec 2026)</div>
+    <ul>
+      <li><strong>An outage the callers give up on doesn't show.</strong> Five callers waited 500&nbsp;ms for a first token that took 3&nbsp;s. Each one counted as <code>client_closed</code>, so it was excluded. On a real Prometheus (3.16), "Good requests" and a burn-rate ratio came back empty ("No data"), so no alert would fire. No first-token time was recorded, and the attempts counted as <code>client_closed</code>, which the failure-rate panel leaves out. Only the request duration showed anything: ~500&nbsp;ms, the callers' patience.</li>
+      <li><strong>A caller who leaves costs the trace its summary.</strong> The server ends the root span when the caller leaves. The chat handler's summary event (attempts, model, flags) comes later and is dropped, with one OpenTelemetry warning per request.</li>
+      <li><strong>Two instruments have no panel:</strong> <code>failoverlm.request.duration</code> and <code>failoverlm.fallbacks</code>. Lesson 8 names the fallback rate as one of the two alerts that error rates miss.</li>
+      <li><strong>Filtered is good on a chat, bad on a prompt run.</strong> A chat cut off or filtered after some text is good. A prompt run filtered the same way is a 502 and bad.</li>
+      <li><strong>An operator's mistake counts as the caller's:</strong> a key whose tenant has no budget in config gets a 403, which is <code>forbidden</code> and excluded.</li>
+      <li><strong>Slow is good:</strong> an answer after 2.5&nbsp;s counts the same as one after 20&nbsp;ms. Only the route's deadline makes time count.</li>
+      <li><strong>Resource attributes come from the process environment,</strong> not from the <code>env</code> given to <code>startTelemetry</code>. The gateway passes <code>process.env</code>, so this only catches scripts and tests.</li>
+    </ul>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided at checkpoint 2 (11 Dec 2026) · built</div>
+    <p>The root span ends after the handler finishes, not when the caller leaves (Stop 15: 5 of 5 root spans keep the summary event). A key whose tenant has no budget is a 403 <code>tenant_not_configured</code> that counts as bad, and the gateway lists such tenants at startup. No new panels: exercise 7 picks the six.</p>
+  </div>
+
+  <div class="callout finding">
+    <div class="label">Found at Stop 16 · evaluation (11 Dec 2026)</div>
+    <ul>
+      <li><strong>Reruns match:</strong> <code>ticket-triage@3</code> on mistral gave the same answer on all 40 tickets in three runs over two days (32/40 each). On this setup, a difference between versions comes from the prompt, not noise. Hosted models at temperature 0 weren't checked.</li>
+      <li><strong>40 tickets show only big wins:</strong> 80% right means 65–90%, and ±5 points needs ~250 tickets. A version that breaks nothing must fix 6 tickets to reach p&nbsp;&lt;&nbsp;0.05; one that breaks 1 must fix 8. None of the 9 Dec comparisons got there (the best was p&nbsp;=&nbsp;0.109).</li>
+      <li><strong>The open labels hide two errors:</strong> both sentiment versions call t04 and t06 negative. By the README's rule, and v2's own instruction, they're neutral, so v2 goes from 31 to 29. The v1-against-v2 comparison doesn't move.</li>
+      <li><strong>Prompts are served on models nobody evaluated them on.</strong> On <code>default</code>, the pinned versions were evaluated on mistral but never on llama3, the backup; <code>hosted-free</code> starts on Gemma, evaluated for nothing. No eval runs a chain, so an answer begun on one model and finished on another is never scored.</li>
+      <li><strong>The set misses what the gateway changes:</strong> 0 of 40 tickets hold personal data, so how redaction changes answers is unmeasured. 3 of 40 aren't in English.</li>
+      <li><strong>The eval's judge copies the rules by hand</strong> (refund means billing, 12 and 40 words), so a rule added in a new version isn't judged until the script changes.</li>
+      <li><strong>Nothing measures quality on live traffic.</strong> The output-checks header gives "sampled quality review" to S7, which didn't build it, and the build plan doesn't list it.</li>
+      <li><strong>Small:</strong> the report says "Apple M4" whatever machine ran it.</li>
+    </ul>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided at checkpoint 2 (11 Dec 2026) · built</div>
+    <p>Before a pin moves, the version is evaluated on every model its routes can serve it on (<code>npm run eval:prompts -- --route &lt;name&gt;</code>). The set grew from 40 to 60: 20 held out (written after the prompts, never used to tune one), 7 with personal data, 6 not in English; about 250 comes later. t04 and t06 relabelled neutral. The judge reads the rules from the prompt file. Sampled review of live answers is written down for v1.1. No pin moves. Rules in <a class="file" data-path="evals/README.md">evals/README.md</a>.</p>
+  </div>
+
+  <div class="callout measured">
+    <div class="label">Measured (11 Dec 2026, mistral, 60 tickets, run twice)</div>
+    <ul>
+      <li><strong>Same verdicts in both runs:</strong> all 300 triage and sentiment verdicts matched. 1 of 60 summaries changed length (t31, 16 → 14 words), so summaries aren't word-for-word repeatable.</li>
+      <li><strong>Held out turns sentiment round:</strong> v2 leads v1 on the 40 tickets it was written against (29 vs 23) and trails on the 20 held out (9 vs 13). Every held-out ticket only one version got right went to v1 (4 vs 0, p = 0.125). 3 of those 4 are v2 bare strings with the right label (<code>"negative"</code> where an object was due): exercise 5's schema check would send them to a repair instead of returning them.</li>
+      <li><strong>Triage:</strong> v3 45/60 (dev 32/40, held out 13/20); v1 → v2 p = 1.0, v2 → v3 p = 0.73. No pin moves.</li>
+      <li><strong>Personal data:</strong> on the 7 tickets the model saw with placeholders, triage@3 got 5/7 against 40/53 on the rest. Seven tickets can't show a difference.</li>
+      <li><strong>6 of 360</strong> invalid outputs returned: exercise 5's "before" on the new set.</li>
+    </ul>
+    <p class="small muted"><a class="file" data-path="docs/measurements/2026-12-11-prompts-mistral.md">The record</a>, every case listed.</p>
+  </div>
+
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>node scripts/walkthrough/stop15.ts   # no Docker
+node scripts/walkthrough/stop16.ts   # no Docker, no Ollama
+npm run eval:prompts -- --models mistral                 # Ollama, ~12 min
+npm run eval:prompts -- --route default                  # every Ollama model on the route</code></pre>
+    <p>Stop 15: how each request is judged, callers who give up during an outage, what the counters and the "Good requests" stat make of it, and the root span that now outlives a caller who leaves. Stop 16: interval widths, the smallest provable win, the relabel, what the 60 tickets hold, and which versions are served where they were never evaluated. Run the eval twice and compare the "Every case" tables.</p>
+  </div>
+
   <div class="callout call">
     <div class="label">Exercise 7 · docs/slo.md (design, not code)</div>
-    <p>The SLI and why, the SLO and why that number, the error budget, burn-rate alerts, and the first six dashboard panels (spec: <a class="file" data-path="test/slo-doc.test.ts">test/slo-doc.test.ts</a>).</p>
+    <p>The SLI and why, the SLO and why that number, the error budget, burn-rate alerts, and the first six dashboard panels (spec: <a class="file" data-path="test/slo-doc.test.ts">test/slo-doc.test.ts</a>). <strong>Stop 15 leaves you these to settle:</strong> when a caller who leaves should count; whether slow can be bad, and how slow; whether a filtered answer is good; what fires when nothing is counted at all (every caller gone, or the gateway itself down); and which six panels, given that two instruments have none.</p>
   </div>
 </section>

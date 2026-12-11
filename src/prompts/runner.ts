@@ -16,6 +16,11 @@
  *   (budget_exhausted, deadline_exceeded…), so the SLI counts the real reason.
  * - Traced (S7): a failoverlm.prompt_run span holds each call's attempt spans
  *   and a failoverlm.checks span per check.
+ * - Personal data (checkpoint 2): on a route that redacts, the run owns one
+ *   redactor for both calls. The checks and the repair see the model's text,
+ *   placeholders and all, so a restored email can't push a summary over its
+ *   word limit; the values go back into the checked output just before it's
+ *   sent. Errors in a 502 quote the model's text, so they show placeholders.
  */
 import type { ChatMessage, ChatRequest } from "../api/chat-request.ts";
 import { captureResponse } from "../api/capture.ts";
@@ -25,6 +30,8 @@ import type { ResolvedRoute } from "../config.ts";
 import type { Logger } from "../log.ts";
 import type { Payer } from "../money/money.ts";
 import { checkOutput as defaultCheck } from "../checks/output-checks.ts";
+import { createRedactor } from "../security/redact.ts";
+import type { Redactor } from "../security/redact.ts";
 import type { CheckResult, ModelOutput, OutputSpec } from "../checks/types.ts";
 import type { Prompt } from "./registry.ts";
 import { promptKey, renderPrompt } from "./registry.ts";
@@ -105,6 +112,8 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
       trace("invalid_variables");
       return sendError(res, 400, "invalid_request_error", rendered.message, "variables", "invalid_variables");
     }
+    // One mapping for the whole run: the repair sees the same placeholders the first answer used.
+    const redactor = route.personalData === "redact" ? createRedactor() : undefined;
 
     const base: ChatRequest = {
       model: route.name,
@@ -124,6 +133,7 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
         prompt: { id: prompt.id, version: prompt.version },
         // Only the caller's values are untrusted: the template around them is ours.
         untrustedText: Object.values(context.variables),
+        ...(redactor !== undefined ? { redactor } : {}),
         res: sink,
         signal: context.signal,
         log,
@@ -190,7 +200,17 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
       { prompt_tokens: 0, completion_tokens: 0, estimated: false },
     );
     const failovers = completions.flatMap((completion) => completion.failovers);
-    trace(repairs > 0 ? "repaired" : "ok", { repairs, cheapFix: result.cheapFix, model: last.model });
+    // Checked as the model wrote it; the caller gets its own values back.
+    const output = redactor === undefined ? result.value : restoreValues(result.value, redactor);
+    const restored = redactor?.restoreCounts();
+    trace(repairs > 0 ? "repaired" : "ok", {
+      repairs,
+      cheapFix: result.cheapFix,
+      model: last.model,
+      // Only when redaction ran and found something, so a plain run logs what it always did.
+      ...(restored !== undefined && restored.restored > 0 ? { placeholdersRestored: restored.restored } : {}),
+      ...(restored !== undefined && restored.unmatched > 0 ? { placeholdersUnmatched: restored.unmatched } : {}),
+    });
     res.writeHead(200, { "content-type": "application/json" });
     res.end(
       JSON.stringify({
@@ -200,7 +220,7 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
         prompt: { id: prompt.id, version: prompt.version },
         route: route.name,
         model: last.model,
-        output: result.value,
+        output,
         checks: { cheap_fix: result.cheapFix, repaired: repairs > 0 },
         usage: {
           prompt_tokens: usage.prompt_tokens,
@@ -212,6 +232,16 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
       }),
     );
   };
+}
+
+/** The checked output with every placeholder this run minted put back: in text, or in each string of a JSON value. */
+function restoreValues(value: unknown, redactor: Redactor): unknown {
+  if (typeof value === "string") return redactor.restore(value);
+  if (Array.isArray(value)) return value.map((item) => restoreValues(item, redactor));
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, restoreValues(item, redactor)]));
+  }
+  return value;
 }
 
 /** The parts of the chat handler's single JSON reply the runner needs. */

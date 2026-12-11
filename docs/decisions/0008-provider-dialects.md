@@ -1,8 +1,9 @@
 # ADR 0008: Provider dialects behind one seam, and Gemini as the second
 
-- **Status:** Proposed, 2026-12-09. Built in S8 and tested against the fake provider's Gemini mode.
-  No real Gemini call yet: that needs a `GEMINI_API_KEY` (free tier). To be accepted or changed at
-  checkpoint 2.
+- **Status:** Ready to accept, pending the first real Gemini stream (11 Dec 2026). Proposed
+  2026-12-09, built in S8 and tested against the fake provider's Gemini mode; amended at
+  checkpoint 2 (below). Accepted when one real stream (a free AI Studio key, synthetic text) is
+  recorded as a fixture and the parser reads it.
 - **Decides:** where one provider's API stops and the gateway starts, and how the Gemini API is spoken.
   The plan asked for "one more free hosted API with its own dialect" in v1 (`docs/learn/09-build-plan.md`, G2).
 
@@ -24,7 +25,7 @@ human reviewers. The paid tier says the opposite.
 | # | Decision | Why | Given up |
 |---|---|---|---|
 | 1 | **A dialect is two functions: the request it builds and the stream parser it returns** (`src/providers/dialect.ts`). A provider names its dialect in config (`"dialect": "gemini"`; default `openai`). | Everything after the first byte (chain, timers, breakers, hold-back, continuation, money, telemetry) already works on normalised stream events, so it stays dialect-free, and a stream that breaks on one dialect can continue on another. | Features one dialect has and the other doesn't (tools, Gemini's own continuation token) need a wider seam when they come. |
-| 2 | **HTTP statuses are read the same way for every dialect.** | A 429 is a quota, a 5xx is the target's health, a 400 is the request, whatever the body says. | A dialect can't refine them by body. Gemini has, in the past, answered a bad key with a 400, which would stop the chain instead of moving on. The first real call checks this. |
+| 2 | **HTTP statuses are read the same way for every dialect, except error bodies a dialect knows** (amended 11 Dec 2026). Gemini's 400 whose `ErrorInfo` reason is `API_KEY_INVALID` acts as a 401: the chain moves on, and `provider_auth_failed` is logged. | A 429 is a quota, a 5xx is the target's health, a 400 is the request. But Google answers a bad key with 400 `INVALID_ARGUMENT`, reason `API_KEY_INVALID` (checked 11 Dec 2026 with a made-up key), and a 400 that stopped the chain would let one bad key take a whole route down. | A dialect reads at most 16 KB of an error body, and only the reasons it lists; any other 400 is still the request's fault. |
 | 3 | **System messages become `systemInstruction`, in order; user and assistant become `user` and `model` turns; turns in a row from one side are merged.** A request of system messages only becomes one user turn. | The OpenAI shape allows system text anywhere; Gemini has one system instruction and needs at least one turn. | A system message in the middle of a conversation loses its position. |
 | 4 | **The key goes in the `x-goog-api-key` header, never the URL; the model goes in the path, escaped.** | URLs end up in logs and traces. | — |
 | 5 | **Finish reasons map onto the three callers know:** STOP → stop; MAX_TOKENS and CONTINUATION → length; SAFETY, RECITATION, LANGUAGE, BLOCKLIST, PROHIBITED_CONTENT, SPII and the image ones → content_filter. **Any other reason (OTHER, MALFORMED_RESPONSE, MISSING_THOUGHT_SIGNATURE, a value added later) is an error,** so an answer cut off that way after some text fails over like any other broken stream. A refused prompt (`promptFeedback.blockReason`, no candidates) is a content-filtered empty answer, and the chain moves on. | Callers already handle stop, length and content_filter. An unknown reason treated as a finish would pass a cut answer off as complete. | A reason Google adds later fails over until it's mapped. |
@@ -43,3 +44,26 @@ human reviewers. The paid tier says the opposite.
   `maxOutputTokens` bounds thinking (decision 7), and the temperature range (Google's pages disagree: 0–2 or 0–1).
 - Newer Gemini models ignore `temperature` and `top_p`, and Google says they will refuse them later. The gateway
   forwards only what the caller sent; if they start returning 400, that becomes a per-model rule in config.
+
+## Checkpoint 2 (11 Dec 2026)
+
+Decided after the walkthrough of S8 (Stop 17), and built:
+
+1. **A dialect may read its own known error bodies** (decision 2, amended above). The status a bad
+   key gets, the first of the unknowns under Consequences, is answered: 400 with `API_KEY_INVALID`.
+2. **A 400 stops the chain within one dialect and moves on to another.** A request one API
+   refuses as malformed will be refused by every target of that API, so they're skipped (logged
+   `skipped_rejected`); a target of another dialect gets its turn, since the request it gets is
+   built differently. With no other dialect left, the caller gets the 400
+   (`upstream_rejected_request`), and the message says no other target with the same API was tried.
+3. **Thinking is a sign of life.** Parsers in both dialects give a fifth event, `thinking`, with no
+   text (OpenAI-style `delta.reasoning`, `reasoning_content` or `reasoning_details`; Gemini's thought
+   parts). It restarts the first-token and token-gap timers, so a model that reasons for a while
+   isn't cut as stuck; the route's deadline still bounds the request. A first-token timeout after
+   thinking says so ("thought, then sent nothing for … ms").
+4. **The hold stays `max_tokens`** (decision 7's open question): thinking counts inside it, as both
+   APIs document, and an overrun is charged at settle and logged as `hold_overrun` (ADR 0004).
+   Reasoning tokens are recorded on the ledger row.
+5. **The real stream:** Harshan makes a free AI Studio key (in `.env` only, never committed), and one
+   stream with synthetic text is recorded as a fixture for the contract test's to-do. Until then
+   every Gemini number is against the fake.

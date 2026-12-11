@@ -10,15 +10,30 @@ import { isTokenCount } from "../usage.ts";
 export type StreamEvent =
   /** Answer text: choices[0].delta.content, when it's a non-empty string. */
   | { type: "delta"; text: string }
-  /** choices[0].finish_reason, when it's a string other than "error". */
+  /**
+   * The model is thinking: a chunk of reasoning (delta.reasoning, delta.reasoning_content or
+   * delta.reasoning_details) arrived. A sign of life for the gateway's timers (checkpoint 2); the
+   * thought itself is never passed on, so the event carries no text.
+   */
+  | { type: "thinking" }
+  /** choices[0].finish_reason, when it's stop, length or content_filter. Any other reason is an error. */
   | { type: "finish"; reason: string }
   /**
    * usage.prompt_tokens and usage.completion_tokens, from whichever chunk carries them, and only
    * when both are whole numbers, 0 or more. Otherwise there's no usage event and the gateway estimates.
+   * reasoningTokens: how many of the output tokens were thinking, when the provider says.
    */
-  | { type: "usage"; inputTokens: number; outputTokens: number }
-  /** An error object inside the stream, or data that isn't a JSON object. */
+  | { type: "usage"; inputTokens: number; outputTokens: number; reasoningTokens?: number }
+  /** An error object inside the stream, a finish reason the gateway doesn't know, or data that isn't a JSON object. */
   | { type: "error"; message: string };
+
+/**
+ * The finish reasons a caller knows. Anything else (tool_calls, function_call, a provider's own
+ * reason passed through) is an error, so an answer that ended some other way fails over instead of
+ * passing as complete (checkpoint 2, as in the Gemini dialect). The gateway forwards no tools, so a
+ * tool call is never an answer it can return.
+ */
+export const KNOWN_FINISH_REASONS: ReadonlySet<string> = new Set(["stop", "length", "content_filter"]);
 
 export interface StreamParser {
   /** Feed bytes as they arrive, cut anywhere. Returns the events those bytes completed, in order. */
@@ -35,9 +50,16 @@ export interface StreamParser {
  * provider's shape. (Typing usage as numbers once let null, "2" and -5 through as exact counts.)
  */
 interface Chunk {
-  choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[];
-  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } | null;
+  choices?: { delta?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown; reasoning_details?: unknown }; finish_reason?: unknown }[];
+  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; completion_tokens_details?: { reasoning_tokens?: unknown } | null } | null;
   error?: { message?: unknown };
+}
+
+/** Reasoning in a delta, under any of the names providers use (OpenRouter, DeepSeek, Ollama). */
+function isThinking(delta: NonNullable<NonNullable<Chunk["choices"]>[number]["delta"]> | undefined): boolean {
+  if (delta === undefined || delta === null || typeof delta !== "object") return false;
+  const { reasoning, reasoning_content: content, reasoning_details: details } = delta;
+  return (typeof reasoning === "string" && reasoning !== "") || (typeof content === "string" && content !== "") || (Array.isArray(details) && details.length > 0);
 }
 
 export function createStreamParser(): StreamParser {
@@ -94,9 +116,15 @@ export function createStreamParser(): StreamParser {
       events.push({ type: "error", message: typeof message === "string" ? message : "provider error" });
       return;
     }
+    if (isThinking(choice?.delta)) events.push({ type: "thinking" });
     const text = choice?.delta?.content;
     if (typeof text === "string" && text !== "") events.push({ type: "delta", text });
     if (typeof choice?.finish_reason === "string") {
+      if (!KNOWN_FINISH_REASONS.has(choice.finish_reason)) {
+        sawError = true;
+        events.push({ type: "error", message: `the answer ended with ${choice.finish_reason}` });
+        return;
+      }
       sawFinish = true;
       events.push({ type: "finish", reason: choice.finish_reason });
     }
@@ -105,7 +133,10 @@ export function createStreamParser(): StreamParser {
     const inputTokens = chunk.usage?.prompt_tokens;
     const outputTokens = chunk.usage?.completion_tokens;
     if (isTokenCount(inputTokens) && isTokenCount(outputTokens)) {
-      events.push({ type: "usage", inputTokens, outputTokens });
+      // Reasoning is part of the output count; a reasoning count that can't be trusted is left out, not the usage.
+      const reasoningTokens = chunk.usage?.completion_tokens_details?.reasoning_tokens;
+      const reasoning = isTokenCount(reasoningTokens) && reasoningTokens <= outputTokens ? { reasoningTokens } : {};
+      events.push({ type: "usage", inputTokens, outputTokens, ...reasoning });
     }
   }
 

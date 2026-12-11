@@ -13,11 +13,21 @@ export type RateDecision = { ok: true } | { ok: false; retryAfterSeconds: number
 export interface RateLimiter {
   /** Takes one request from the key's bucket, if there's one left. */
   take(keyId: string, perMinute: number): RateDecision;
+  /** What take would say, without taking anything (the limit on refused keys checks before a lookup). */
+  peek(keyId: string, perMinute: number): RateDecision;
 }
 
 export function createRateLimiter(now: () => number = Date.now, maxKeys = 10_000): RateLimiter {
   const buckets = new Map<string, { tokens: number; at: number }>();
+  const decide = (tokens: number, perMs: number): RateDecision =>
+    tokens >= 1 ? { ok: true } : { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((1 - tokens) / perMs / 1000)) };
   return {
+    peek(keyId, perMinute) {
+      const bucket = buckets.get(keyId);
+      if (bucket === undefined) return { ok: true };
+      const perMs = perMinute / 60_000;
+      return decide(Math.min(perMinute, bucket.tokens + (now() - bucket.at) * perMs), perMs);
+    },
     take(keyId, perMinute) {
       const at = now();
       const perMs = perMinute / 60_000;
@@ -33,11 +43,9 @@ export function createRateLimiter(now: () => number = Date.now, maxKeys = 10_000
       }
       bucket.tokens = Math.min(perMinute, bucket.tokens + (at - bucket.at) * perMs);
       bucket.at = at;
-      if (bucket.tokens >= 1) {
-        bucket.tokens -= 1;
-        return { ok: true };
-      }
-      return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((1 - bucket.tokens) / perMs / 1000)) };
+      const decision = decide(bucket.tokens, perMs);
+      if (decision.ok) bucket.tokens -= 1;
+      return decision;
     },
   };
 }

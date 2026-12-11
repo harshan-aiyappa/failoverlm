@@ -8,27 +8,27 @@
 
   <figure class="info">
     <figcaption><span class="info-tag">Infographic</span> One attempt's money: hold the worst case, keep the real cost</figcaption>
-    <div class="tl-label">Held before the call: 698 µ$ (tokens in each part)</div>
+    <div class="tl-label">Held before the call: 706 µ$ (tokens in each part)</div>
     <div class="tl">
-      <div class="v2" style="--w: 83"><b>In</b><span>555</span></div>
+      <div class="v2" style="--w: 90.75"><b>In</b><span>605</span></div>
       <div class="v1" style="--w: 615"><b>Out: the route's whole limit</b><span>1,024</span></div>
     </div>
     <div class="tl-label">Kept after settle: 161 µ$</div>
     <div class="tl">
       <div class="v2" style="--w: 64.5"><b>In</b><span>430</span></div>
       <div class="v1" style="--w: 96"><b>Out</b><span>160</span></div>
-      <div class="idle" style="--w: 537.5"><b>Freed: 537 µ$</b><span>back in the budget</span></div>
+      <div class="idle" style="--w: 545.5"><b>Freed: 545 µ$</b><span>back in the budget</span></div>
     </div>
     <p class="info-note">A 2,000-character ticket, <code>default</code> route, no <code>max_tokens</code>.</p>
   </figure>
 
   <h2>Remember</h2>
   <ul>
-    <li><strong>Reserve first:</strong> input estimate + 10%, plus the whole <code>max_tokens</code> (at most the route's <code>maxOutputTokens</code>), in Valkey. Over a daily budget: skip it.</li>
-    <li><strong>No answer, no cost:</strong> no text, no row, hold released. Otherwise one Postgres ledger row per attempt; settle keeps the real cost.</li>
+    <li><strong>Reserve first:</strong> input estimate + 20%, plus the whole <code>max_tokens</code> (at most the route's <code>maxOutputTokens</code>), in Valkey. Over a daily budget: skip it. Thinking counts inside <code>max_tokens</code>; a provider that lets it run past is charged what it reports, logged as <code>hold_overrun</code>.</li>
+    <li><strong>No answer, no cost:</strong> no text, no row, hold released, except a first-token timeout: the provider had the call, so it gets an estimated, input-only row. Otherwise one Postgres ledger row per attempt (with its reasoning tokens); settle keeps the real cost.</li>
     <li><strong>Settled after the answer</strong>, so money adds no latency, but near the cap a request sent the instant the last ended can be refused.</li>
-    <li><strong>Whole micro-dollars</strong>, each row with its <code>price_id</code>. Free models budget on a <em>shadow price</em>; real cost stays 0.</li>
-    <li><strong>Store down:</strong> Valkey: 1,000 µ$ allowance per instance, then 503; Postgres sends rows to the log (<code>npm run money:rebuild</code> resets counters). Crash: holds expire after deadline + 30 s; until exercise 4, expired holds leak.</li>
+    <li><strong>Whole micro-dollars</strong>, each row with its <code>price_id</code>, and an id means one set of numbers: the gateway won't start if a stored id comes back changed. Free models budget on a <em>shadow price</em>; real cost stays 0.</li>
+    <li><strong>Store down:</strong> Valkey: 1,000 µ$ allowance per instance per hour, then 503; Postgres sends rows to the log (<code>npm run money:replay</code> writes them back, then <code>money:rebuild</code> resets counters). Crash: holds expire after deadline + 30 s; until exercise 4, expired holds leak.</li>
   </ul>
 
   <div class="callout measured">
@@ -39,6 +39,47 @@
       <div class="stat good"><b>0 of 300</b><span>charged twice after a failover</span></div>
       <div class="stat call"><b>32%</b><span>of a cap stuck after 10% of requests crash</span></div>
     </div>
+  </div>
+
+  <div class="callout finding">
+    <div class="label">Found at Stop 10 (10 Dec 2026)</div>
+    <ul>
+      <li><strong>The offline allowance is per outage, not per hour:</strong> any reachable reserve resets it. Two flaps gave 16 answers with Valkey down, 8 per outage, per instance. Their spend reaches the counters only through <code>money:rebuild</code>.</li>
+      <li><strong>A settle sent twice counts twice:</strong> 200 µ$ for a 100 µ$ answer, and it also freed another request's 615 µ$ hold. <code>settle.lua</code> needs the hold id (exercise 4).</li>
+      <li><strong>A hold is only as good as the provider's <code>max_tokens</code>:</strong> thinking that runs past it was billed 307 µ$ on a 122 µ$ hold. The fake's Gemini mode does this. Forum reports say real Gemini counts thinking inside <code>maxOutputTokens</code>; not yet checked against Google's docs.</li>
+      <li><strong>The 10% input margin is under the estimator's own error</strong> on Kannada (−11%) and code (−17%), so a long input can be billed a few percent over its hold.</li>
+      <li><strong>A first-token timeout writes no row,</strong> but the provider had the call. "Assumed free" (ADR 0004) is not checked anywhere.</li>
+    </ul>
+  </div>
+
+  <div class="callout finding">
+    <div class="label">Found at Stop 11 (11 Dec 2026)</div>
+    <ul>
+      <li><strong>A rebuild after a Postgres outage forgets spend:</strong> 2 of 5 rows went to the log as <code>ledger_write_failed</code>; the rebuild set the counter from 40 to 24 µ$. Nothing loads those lines back, though a replay would be safe (a row is written once).</li>
+      <li><strong>The rebuild can also count twice:</strong> a row written before its read, settled after its write, left 480 µ$ for 360. The script's header names only the lost case.</li>
+      <li><strong><code>reasoning_tokens</code> and <code>cached_tokens</code> are always 0;</strong> nothing writes them, so a reader takes 0 as measured. Cached input is billed at the full price.</li>
+      <li><strong>Rounding up per attempt</strong> adds 0.4% on a typical call and 8.5% on a tiny one.</li>
+      <li><strong>A price id isn't tied to its numbers:</strong> two prices 20× apart under one id pass the config check, and a changed price can keep its old id.</li>
+      <li><strong>"Reconciliation (S7)"</strong> in <code>ledger.ts</code> and ADR 0004 is not built and not in S7's plan.</li>
+    </ul>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided at checkpoint 2 (11 Dec 2026) · built</div>
+    <p>The allowance is per hour (Stop 10 rerun: down, up for one request, down: 8 answered, then 0). The fake counts thinking inside <code>max_tokens</code>; the overrun is its own scenario, charged and logged. Margin 20%. A first-token timeout gets an estimated, input-only row. <code>npm run money:replay -- --log &lt;file&gt;</code> loads <code>ledger_write_failed</code> lines (Stop 11 rerun: 40 µ$ counted, 40 in the ledger after replay and rebuild). Reasoning tokens filled; the cached column dropped. A <code>prices</code> table refuses a changed price under an old id, and the config refuses one id with two prices. Reconciliation: not in v1.</p>
+    <p>Still open: exercise 4, and the rebuild's double count (a row written before its read and settled after its write).</p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>node scripts/walkthrough/stop10.ts   # no Docker
+node scripts/walkthrough/stop11.ts   # docker compose up -d valkey postgres</code></pre>
+    <p>Holds while streaming (122 µ$ for <code>max_tokens</code> 200, 616 for the route's 1,024), a timeout's input-only row, an overrun logged, a 402 at the cap with Retry-After to UTC midnight, the flapping store, and exercise 4's two bugs. Stop 11: a row written once, Postgres's own checks, the rebuild's two races, the outage replayed, and the price-id guards.</p>
+  </div>
+
+  <div class="callout check">
+    <div class="label">Check yourself</div>
+    <p>An attempt gets a 503, its retry answers. How many holds, how many ledger rows?</p>
   </div>
 
   <div class="callout call">

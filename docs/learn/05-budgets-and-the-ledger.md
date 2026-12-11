@@ -106,7 +106,6 @@ create table attempts (
   prompt_version  int,
   input_tokens    int not null,
   output_tokens   int not null,
-  cached_tokens   int not null default 0,
   reasoning_tokens int not null default 0,
   usage_source    text not null check (usage_source in ('exact', 'estimated')),
   price_id        text not null,      -- the price-table row used; prices change
@@ -129,13 +128,14 @@ create table adjustments (
 ```
 
 - **Integer micro-dollars:** floats drift when summed millions of times.
-- **`price_id` per row:** history is priced at the price paid, not today's.
+- **`price_id` per row:** history is priced at the price paid, not today's. So a changed price needs a
+  new id: a `prices` table keeps each id's first numbers and refuses a change (checkpoint 2).
 - **Append-only with adjustments:** the audit trail shows what was believed when, and what corrected it.
 - **Shadow cost:** at ₹0 (free OpenRouter models, local Ollama) every real cost is zero. Recording
   what the same tokens would cost on a paid reference model lets budgets, the cost chart and the
   buyer's story work for real while spending nothing.
 - **Reconciliation:** a daily job compares ledger totals per provider with the provider's own usage
-  figures and alerts on drift.
+  figures and alerts on drift. Not in FailoverLM v1 (decided at checkpoint 2, ADR 0004).
 
 Questions the ledger has to answer in one query each: cost by day × customer × feature; cost per
 *successful* answer (failed attempts included); the failover tax (the share of spend on attempts

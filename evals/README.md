@@ -1,11 +1,27 @@
 # Test sets
 
 Fixed, versioned sets that prompt versions and models are compared on (`npm run eval:prompts`).
-Every ticket is synthetic: no real customer wrote any of them.
+Every ticket is synthetic: no real customer wrote any of them, and every name, address, number
+and card in them is made up.
 
 | File | Cases | Labels |
 |---|---|---|
-| `tickets.jsonl` | 40 support tickets: the 12 from `docs/learn/06` (`source: lesson-06`), 28 more (`source: s5`), 3 of them in Hindi or Kannada | `category`, `priority`, `wants_refund` (for `ticket-triage`), `sentiment` (for `ticket-sentiment`) |
+| `tickets.jsonl` | 60 support tickets: the 12 from `docs/learn/06` (`source: lesson-06`), 28 more (`source: s5`), and 20 held out (`source: checkpoint-2`); 6 of them in Hindi or Kannada | `category`, `priority`, `wants_refund` (for `ticket-triage`), `sentiment` (for `ticket-sentiment`) |
+
+Each ticket also says which part of the set it is in:
+
+- `split: "dev"`: the 40 tickets the prompt versions were written against (each changelog says
+  which tickets it answered). A gain on them is in-sample.
+- `split: "held_out"`: t41–t60, written after every current prompt version. No version may be
+  changed because of them. When a version is written against one, it moves to `dev` in the same
+  reviewed change, and the report's held-out score stops including it.
+- `personal_data`: the kinds of synthetic personal data in the ticket (t54–t60: email, card,
+  phone, PAN, Aadhaar). The eval runs through the gateway, so these are redacted before the
+  model sees them, and the report scores them apart: the redaction's effect on answers is
+  measured, not assumed. The values pass the redactor's own checks (the card passes Luhn, the
+  Aadhaar number Verhoeff), so they are caught as real ones would be.
+
+## Labels
 
 The labels follow the rules in `prompts/ticket-triage/v1.yaml`: priority is `high` when the customer
 can't use the product at all or was charged the wrong amount, `medium` when something is broken
@@ -26,15 +42,52 @@ requests, however serious.
 the disagreement is a finding about the ticket or the rules, not only about the model. A label
 change is a reviewed change to this file, never an edit to make a number look better.
 
-**Open label questions** (for review; not changed, so every result so far is scored on the same
-labels):
+**Label changes**
 
-| Ticket | Label | Question |
-|---|---|---|
-| t04 | `sentiment: negative` | A calm report that the whole team is locked out. By the rule above it reads `neutral`, as t31 (a calm lockout, in Hindi) is labelled. |
-| t06 | `sentiment: negative` | A calm outage report ("completely down… nothing loads"). Same question as t04. |
+| Date | Ticket | From → to | Why |
+|---|---|---|---|
+| 11 Dec 2026 | t04 | `sentiment: negative` → `neutral` | A calm report that the whole team is locked out. By the rule above it reads `neutral`, as t31 (a calm lockout, in Hindi) is labelled. Raised as an open question on 9 Dec; decided at checkpoint 2. |
+| 11 Dec 2026 | t06 | `sentiment: negative` → `neutral` | A calm outage report ("completely down… nothing loads"). The same rule. |
 
-40 cases is direction, not proof: one ticket is 2.5% of a score, and the confidence intervals in
-the results say how wide that leaves things. The set was also used to write later prompt versions
-(each changelog says which tickets it answered), so a gain on it is in-sample; claiming it
-generalises needs tickets the versions were not written against.
+Results from before 11 Dec are scored on the old labels; compare a version across that date
+only by rerunning it. On the 9 Dec results both sentiment versions said `negative` on both tickets,
+so the change costs each version 2 tickets and moves neither against the other.
+
+## What counts as a word
+
+The `maxWords` rules count words, and three pieces of code count them: the eval's judge
+(`scripts/evals/words.ts`), the output checks (exercise 5) and the join cleaner. The definition,
+taken from the judge at checkpoint 2:
+
+> A word is a run of characters between whitespace, as JavaScript's `\s` defines it (tabs, new
+> lines and non-breaking spaces included; a zero-width space is not whitespace). Text with no
+> such run has 0 words. So punctuation touching a word is part of it, a comma standing alone is
+> a word of its own, a hyphen or apostrophe doesn't split a word, and text written without
+> spaces (Chinese, Japanese, Thai) is one word per unbroken run.
+
+`test/fixtures/words.ts` holds the strings and counts that pin this down; the judge's test and
+exercise 5's test both read them. Changing the definition means changing that file and all three
+counters together. The judge and the checks still share no code (the judge must not inherit the
+checks' bugs); only the written definition and the test strings are shared.
+
+## What a result can and can't say
+
+60 cases is direction, not proof: one ticket is under 2% of a score, and the confidence intervals
+in the results say how wide that leaves things. The report gives the dev and held-out scores
+apart; a version that gains on `dev` but not on `held_out` has learned the test set.
+
+About 250 tickets would bring a 95% interval to about ±5 points (it's ±12 at 40). That is the
+next size for this set, written the same way: synthetic, labelled by the rules above, held out
+until a version is changed because of them.
+
+## Before a pin moves
+
+A version is evaluated on every model its routes can serve it on before the config pins it, a
+canary of it included: `npm run eval:prompts -- --route <route>` runs it on the route's Ollama
+models and lists the others as not run here. A pin that moves without that has no number behind
+it on some of the models callers will get.
+
+## Not yet
+
+Scoring live traffic (a sample of real runs, judged after the fact) is written down for v1.1 and
+not built: v1 scores only this set.

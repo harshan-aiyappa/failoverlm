@@ -28,7 +28,7 @@
     <li><strong>Only answer text stops the first-token timer</strong>, not keep-alive comments or role-only chunks.</li>
     <li><strong>Only the timer reliably ends a dead connection:</strong> on Node 24.14.1, <code>fetch</code> resolved a 200 despite a TCP reset with the headers.</li>
     <li><strong><code>AbortSignal.any</code></strong> joins client and timer; the first reason sticks, so a late cut can't relabel it.</li>
-    <li><strong>A dialect</strong> builds the call and parses the stream into <code>delta</code>, <code>finish</code>, <code>usage</code>, <code>error</code>; clean end (openai): finish reason, <code>[DONE]</code>, no error.</li>
+    <li><strong>A dialect</strong> builds the call and parses the stream into <code>delta</code>, <code>finish</code>, <code>usage</code>, <code>error</code> (and, since checkpoint 2, <code>thinking</code>); clean end (openai): finish reason, <code>[DONE]</code>, no error.</li>
   </ul>
 
   <div class="callout finding">

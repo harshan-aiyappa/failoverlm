@@ -8,7 +8,16 @@
  * reading user text at all, and the adversarial test proves it.
  */
 
-export const SUSPICIONS = ["instruction_phrase", "role_marker", "template_token", "json_blob", "encoded_blob", "invisible_characters", "mixed_script"] as const;
+export const SUSPICIONS = [
+  "instruction_phrase",
+  "role_marker",
+  "template_token",
+  "json_blob",
+  "encoded_blob",
+  "invisible_characters",
+  "closes_delimiter",
+  "mixed_script",
+] as const;
 export type Suspicion = (typeof SUSPICIONS)[number];
 
 const CHECKS: readonly [Suspicion, RegExp][] = [
@@ -35,6 +44,8 @@ const CHECKS: readonly [Suspicion, RegExp][] = [
   ["encoded_blob", /[A-Za-z0-9+/]{40,}={0,2}/],
   // Zero-width and bidirectional-override characters. ZWJ and ZWNJ (U+200C, U+200D) are left out: Indic scripts use them.
   ["invisible_characters", /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/],
+  // Three double quotes in a row could end the """ a prompt puts round a value (the registry escapes them, checkpoint 2).
+  ["closes_delimiter", /"{3}/],
 ];
 
 const LATIN_WORD = /\b[A-Za-z]{2,}\b/g;

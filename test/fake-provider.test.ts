@@ -98,6 +98,32 @@ describe("fake provider", () => {
       const roomy = chunksOf(parseSse(await (await chat({ model: "m", stream: true, max_tokens: 10 })).text()));
       assert.equal((roomy.at(-1)?.choices as { finish_reason: string }[])[0]?.finish_reason, "stop");
     });
+
+    it("counts thinking inside max_tokens, as both APIs document; the answer gets what's left (checkpoint 2)", async () => {
+      const usageOf = async (scenario: Record<string, unknown>) => {
+        fake.script("m", scenario);
+        const events = parseSse(await (await chat({ model: "m", stream: true, max_tokens: 12, stream_options: { include_usage: true } })).text());
+        const chunks = chunksOf(events);
+        const usage = chunks.at(-1)?.usage as { completion_tokens: number; completion_tokens_details?: { reasoning_tokens: number } };
+        const finish = (chunks.at(-2)?.choices as { finish_reason: string }[])[0]?.finish_reason;
+        return [textOf(events), finish, usage.completion_tokens, usage.completion_tokens_details?.reasoning_tokens];
+      };
+      // 12 tokens of room: 2 of thinking leaves 10, the whole answer.
+      assert.deepEqual(await usageOf({ thoughtTokens: 2 }), [DEFAULT_TEXT, "stop", 12, 2]);
+      // 9 of thinking leaves 3: the answer is cut, with finish length.
+      assert.deepEqual(await usageOf({ thoughtTokens: 9 }), ["The quick brown", "length", 12, 9]);
+      // A provider that doesn't hold thinking to max_tokens: the full answer, and the thoughts on top.
+      assert.deepEqual(await usageOf({ thoughtTokens: 9, thoughtsBeyondMaxTokens: true }), [DEFAULT_TEXT, "stop", 19, 9]);
+    });
+
+    it("sends thinking chunks while it waits, with no answer text in them (checkpoint 2)", async () => {
+      fake.script("m", { firstTokenDelayMs: 120, thinkingEveryMs: 40 });
+      const chunks = chunksOf(parseSse(await (await chat({ model: "m", stream: true })).text()));
+      const deltas = chunks.map((chunk) => (chunk.choices as { delta: { content?: string; reasoning?: string } }[])[0]?.delta);
+      const thinking = deltas.filter((delta) => delta?.reasoning !== undefined);
+      assert.equal(thinking.length, 3);
+      assert.ok(thinking.every((delta) => delta?.content === ""));
+    });
   });
 
   describe("errors before the stream starts", () => {
@@ -379,6 +405,20 @@ describe("fake provider, Gemini mode", () => {
 
     const broken = await eventsOf(await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ failAfterTokens: 2 }) }));
     assert.deepEqual(broken.at(-1)?.error, { code: 500, message: "Provider disconnected unexpectedly", status: "INTERNAL" });
+  });
+
+  it("sends thinking as thought parts while it waits, and an API_KEY_INVALID reason when scripted (checkpoint 2)", async () => {
+    const events = await eventsOf(await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ firstTokenDelayMs: 120, thinkingEveryMs: 40 }) }));
+    const parts = events.flatMap((event) => (event.candidates as { content?: { parts?: { text?: string; thought?: boolean }[] } }[] | undefined)?.[0]?.content?.parts ?? []);
+    const thoughts = parts.filter((part) => part.thought === true);
+    assert.equal(thoughts.length, 3);
+    assert.equal(parts.filter((part) => part.thought !== true).map((part) => part.text).join(""), DEFAULT_TEXT, "thought parts are never the answer");
+
+    const badKey = await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ status: 400, errorReason: "API_KEY_INVALID" }) });
+    assert.equal(badKey.status, 400);
+    const { error } = (await badKey.json()) as { error: { status: string; details: { reason: string }[] } };
+    assert.equal(error.status, "INVALID_ARGUMENT");
+    assert.equal(error.details[0]?.reason, "API_KEY_INVALID");
   });
 
   it("refuses a malformed Gemini body the way the API names it", async () => {

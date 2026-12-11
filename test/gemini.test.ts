@@ -154,16 +154,18 @@ describe("gemini dialect: reading the stream", () => {
     ]);
   });
 
-  it("joins the text parts of one event, and never passes on the model's thinking", () => {
+  it("joins the text parts of one event, and never passes on the model's thinking: a thought is a textless sign of life", () => {
     const body = sse({
       candidates: [{ content: { parts: [{ text: "Let me think.", thought: true }, { text: "Fo" }, { text: "xes." }], role: "model" } }],
     });
-    assert.deepEqual(run(body).events, [{ type: "delta", text: "Foxes." }]);
+    assert.deepEqual(run(body).events, [{ type: "thinking" }, { type: "delta", text: "Foxes." }]);
+    const thoughtOnly = sse({ candidates: [{ content: { parts: [{ text: "Still thinking.", thought: true }], role: "model" } }] });
+    assert.deepEqual(run(thoughtOnly).events, [{ type: "thinking" }]);
   });
 
-  it("bills thinking as output: candidates + thoughts, and tool-use prompt tokens as input", () => {
+  it("bills thinking as output: candidates + thoughts, and tool-use prompt tokens as input; thoughts are also reasoning tokens", () => {
     const body = text("Hi.") + done("STOP", { promptTokenCount: 10, toolUsePromptTokenCount: 3, candidatesTokenCount: 2, thoughtsTokenCount: 40 });
-    assert.deepEqual(run(body).events.at(-1), { type: "usage", inputTokens: 13, outputTokens: 42 });
+    assert.deepEqual(run(body).events.at(-1), { type: "usage", inputTokens: 13, outputTokens: 42, reasoningTokens: 40 });
   });
 
   it("takes the count from the finish: a running count on earlier events is never reported early", () => {
@@ -328,6 +330,14 @@ describe("gemini dialect: through the gateway, against the fake", () => {
           "gemini-only": { targets: [{ provider: "google", model: "g-primary" }] },
           "open-then-gemini": { targets: [{ provider: "open", model: "o-primary" }, { provider: "google", model: "g-backup" }] },
           "gemini-then-open": { targets: [{ provider: "google", model: "g-primary" }, { provider: "open", model: "o-backup", continuation: "prefill" }] },
+          "two-gemini-then-open": {
+            targets: [
+              { provider: "google", model: "g-primary" },
+              { provider: "google", model: "g-backup" },
+              { provider: "open", model: "o-backup", continuation: "prefill" },
+            ],
+          },
+          "gemini-pair": { targets: [{ provider: "google", model: "g-primary" }, { provider: "google", model: "g-backup" }] },
         },
         prices: Object.fromEntries(
           ["open/o-primary", "open/o-backup", "google/g-primary", "google/g-backup"].map((label) => [
@@ -427,6 +437,7 @@ describe("gemini dialect: through the gateway, against the fake", () => {
     const { res, events } = await streamed("gemini-only");
     assertComplete(res, events, DEFAULT_TEXT);
     assert.equal(ledger.rows[0]?.outputTokens, 260);
+    assert.equal(ledger.rows[0]?.reasoningTokens, 250, "the ledger says how much of the output was thinking");
     assert.equal(ledger.rows[0]?.costMicros, 260); // $1 per million output tokens: 1 micro-dollar a token
   });
 
@@ -441,14 +452,42 @@ describe("gemini dialect: through the gateway, against the fake", () => {
     );
   });
 
-  it("stops the chain on a Gemini 400, as on any 400: every target would refuse the request", async () => {
+  it("a 400 skips the rest of its dialect, and moves on to a target of another dialect (checkpoint 2)", async () => {
     fake.script("g-primary", { status: 400 });
-    const { res } = await streamed("gemini-then-open");
-    assert.equal(res.status, 400);
+    const { res, events } = await streamed("two-gemini-then-open");
+    assertComplete(res, events, DEFAULT_TEXT);
     assert.deepEqual(
       fake.requests.map((request) => request.model),
-      ["g-primary"],
+      ["g-primary", "o-backup"],
+      "g-backup would get the same request, so it isn't called",
     );
+    assert.deepEqual(
+      log.entries.filter((entry) => entry.event === "attempt").map((entry) => entry.fields.result),
+      ["upstream_rejected_request", "skipped_rejected", "answering"],
+    );
+  });
+
+  it("a 400 with only one dialect left is the caller's: 400, no other target tried", async () => {
+    fake.script("g-primary", { status: 400 });
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "gemini-pair", stream: true, messages: QUESTION }) });
+    assert.equal(res.status, 400);
+    const { error } = (await res.json()) as { error: { code: string; message: string } };
+    assert.equal(error.code, "upstream_rejected_request");
+    assert.match(error.message, /no other target with the same API was tried: google\/g-primary HTTP 400; google\/g-backup skipped \(a target with the same API rejected the request\)/);
+    assert.deepEqual(fake.requests.map((request) => request.model), ["g-primary"]);
+  });
+
+  it("reads Google's bad-key 400 (API_KEY_INVALID) as our key, like a 401: the next target answers, logged loudly", async () => {
+    fake.script("g-primary", { status: 400, errorReason: "API_KEY_INVALID" });
+    const { res, events } = await streamed("gemini-pair");
+    assertComplete(res, events, DEFAULT_TEXT);
+    assert.deepEqual(fake.requests.map((request) => request.model), ["g-primary", "g-backup"]);
+    const attempt = log.entries.find((entry) => entry.event === "attempt" && entry.fields.model === "g-primary")?.fields;
+    assert.equal(attempt?.result, "upstream_status");
+    assert.equal(attempt?.upstreamReason, "API_KEY_INVALID");
+    const loud = log.entries.filter((entry) => entry.event === "provider_auth_failed").map((entry) => entry.fields);
+    assert.deepEqual(loud, [{ requestId: loud[0]?.requestId, provider: "google", model: "g-primary", upstreamStatus: 400, upstreamReason: "API_KEY_INVALID" }]);
+    assert.deepEqual(log.entries.filter((entry) => entry.event === "breaker"), [], "our key says nothing about their health");
   });
 
   for (const failMode of ["error-event", "end-early", "reset", "stall"] as const) {

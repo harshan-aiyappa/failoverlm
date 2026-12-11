@@ -11,8 +11,15 @@
  *
  * An attempt that failed before its first token gets no row: a refused or
  * unanswered call is assumed free. Its hold is released, and the attempt is in
- * the logs. If a provider does bill an unanswered prompt, reconciliation
- * against its usage figures (S7) shows the drift.
+ * the logs. The exception is a first-token timeout: the provider had the
+ * request and may bill its input, so it gets an estimated, input-only row.
+ * Reconciling the ledger against a provider's own usage export is not in v1
+ * (checkpoint 2): drift from a provider that bills what the gateway assumed
+ * free would go unseen until then.
+ *
+ * Prices: every price id the config uses is stored in `prices` the first time
+ * it's seen, with its numbers. A config that later gives an old id other
+ * numbers is refused at startup, so a row's price id always means one price.
  */
 import pg from "pg";
 
@@ -42,6 +49,8 @@ export interface AttemptRow {
   traceId?: string;
   inputTokens: number;
   outputTokens: number;
+  /** How many of the output tokens were thinking, when the provider said. */
+  reasoningTokens?: number;
   usageSource: UsageSource;
   priceId: string;
   costMicros: number;
@@ -65,9 +74,30 @@ export interface ScopeSpend {
   micros: number;
 }
 
+/** A price as the ledger stores it: its id and its numbers. */
+export interface PriceRecord {
+  id: string;
+  inputMicrosPerMTok: number;
+  outputMicrosPerMTok: number;
+}
+
+/** The startup refusal for a price id already stored with other numbers, or undefined if they match. */
+export function priceChanged(stored: PriceRecord, now: PriceRecord): string | undefined {
+  if (stored.inputMicrosPerMTok === now.inputMicrosPerMTok && stored.outputMicrosPerMTok === now.outputMicrosPerMTok) return undefined;
+  return (
+    `price "${now.id}" was ${stored.inputMicrosPerMTok} / ${stored.outputMicrosPerMTok} µ$ per million tokens when first used; the config now says ` +
+    `${now.inputMicrosPerMTok} / ${now.outputMicrosPerMTok}. A changed price needs a new id, so old rows keep their meaning`
+  );
+}
+
 export interface Ledger {
   /** Creates the tables if they don't exist. Safe to run on every start. */
   migrate(): Promise<void>;
+  /**
+   * Stores price ids not seen before, and returns a problem for every id already stored with other
+   * numbers (a changed price needs a new id). Run at startup, after migrate.
+   */
+  registerPrices(prices: readonly PriceRecord[]): Promise<string[]>;
   /** True if this call wrote the row, false if it was already there. */
   record(row: AttemptRow): Promise<boolean>;
   /** Spend per tenant and per tenant × feature in one budget day, on the given basis (for rebuilding counters). */
@@ -90,7 +120,6 @@ create table if not exists attempts (
   prompt_version   int,
   input_tokens     int not null check (input_tokens >= 0),
   output_tokens    int not null check (output_tokens >= 0),
-  cached_tokens    int not null default 0,
   reasoning_tokens int not null default 0,
   usage_source     text not null check (usage_source in ('exact', 'estimated')),
   price_id         text not null,
@@ -110,6 +139,15 @@ create index if not exists attempts_request on attempts (request_id);
 alter table attempts add column if not exists key_id uuid;
 alter table attempts add column if not exists suspicious text[] not null default '{}';
 create index if not exists attempts_budget on attempts (budget_day, tenant_id, feature);
+-- Never written by anything (checkpoint 2): providers that report cached input tokens can add it back.
+alter table attempts drop column if exists cached_tokens;
+
+create table if not exists prices (
+  price_id               text primary key,
+  input_micros_per_mtok  bigint not null check (input_micros_per_mtok >= 0),
+  output_micros_per_mtok bigint not null check (output_micros_per_mtok >= 0),
+  first_seen             timestamptz not null default now()
+);
 
 create table if not exists adjustments (
   id           bigserial primary key,
@@ -125,8 +163,8 @@ insert into attempts (
   attempt_id, request_id, attempt_no, tenant_id, feature, route, provider, model,
   input_tokens, output_tokens, usage_source, price_id, cost_micros, shadow_price_id, shadow_micros,
   budget_basis, budget_day, hold_micros, outcome, detail, started_at, ended_at, prompt_id, prompt_version,
-  key_id, suspicious, trace_id
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+  key_id, suspicious, trace_id, reasoning_tokens
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
 on conflict (attempt_id) do nothing
 `;
 
@@ -187,8 +225,29 @@ export function createPostgresLedger({ url, schema = "public", statementTimeoutM
         row.keyId ?? null,
         row.suspicious ?? [],
         row.traceId ?? null,
+        row.reasoningTokens ?? 0,
       ]);
       return result.rowCount === 1;
+    },
+
+    async registerPrices(prices) {
+      const problems: string[] = [];
+      for (const price of prices) {
+        await pool.query(
+          "insert into prices (price_id, input_micros_per_mtok, output_micros_per_mtok) values ($1, $2, $3) on conflict (price_id) do nothing",
+          [price.id, price.inputMicrosPerMTok, price.outputMicrosPerMTok],
+        );
+        const stored = await pool.query<{ input: string; output: string }>(
+          "select input_micros_per_mtok as input, output_micros_per_mtok as output from prices where price_id = $1",
+          [price.id],
+        );
+        const row = stored.rows[0];
+        if (row !== undefined) {
+          const problem = priceChanged({ id: price.id, inputMicrosPerMTok: Number(row.input), outputMicrosPerMTok: Number(row.output) }, price);
+          if (problem !== undefined) problems.push(problem);
+        }
+      }
+      return problems;
     },
 
     async spendByScope(day, basis) {

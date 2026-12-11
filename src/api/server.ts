@@ -6,12 +6,22 @@
  * pipelines without HTTP.
  *
  * With tenant keys on (S6), a request's key is checked before its body is
- * read. The key decides the tenant (the tenant header may only repeat it),
- * which routes it may use, and its rate. Nothing in the body can change those.
+ * read, and its rate is taken straight after (checkpoint 2): a request the
+ * gateway refuses later, for bad JSON or an unknown route, still counts, so a
+ * key can't make the gateway read big bodies faster than its rate. The key
+ * decides the tenant (the tenant header may only repeat it), which routes it
+ * may use, and its rate. Nothing in the body can change those. A 404 lists
+ * only the routes the key may use.
  *
  * Each chat or prompt request is one trace (S7): this layer's server span is
- * its root, and it counts the request for the SLI when the response closes,
- * with the outcome the handler reported (src/telemetry.ts).
+ * its root, and it counts the request for the SLI with the outcome the handler
+ * reported (src/telemetry.ts). That happens once the response has closed AND
+ * the handler has finished (checkpoint 2): a caller who leaves early no longer
+ * ends the span under a handler that is still writing to it. The duration is
+ * still the caller's: from the request to the response closing.
+ *
+ * A request whose key belongs to a tenant with no budget is the operator's
+ * mistake, not the caller's, so it counts against the SLI (checkpoint 2).
  *
  *   POST /v1/chat/completions   OpenAI-compatible chat, streamed or not
  *   POST /v1/prompts/run        a registered prompt, checked (S5)
@@ -31,6 +41,7 @@ import { selectPrompt } from "../prompts/registry.ts";
 import type { PromptRunHandler } from "../prompts/runner.ts";
 import type { KeyAuth, TenantKey } from "../security/keys.ts";
 import type { RateLimiter } from "../security/rate-limit.ts";
+import type { Redactor } from "../security/redact.ts";
 import { SpanKind } from "@opentelemetry/api";
 import { endSpan, meters, sli, startSpan, statusOutcome, traceIdOf } from "../telemetry.ts";
 import type { Traced } from "../telemetry.ts";
@@ -63,6 +74,12 @@ export interface ChatContext {
    * passes its variables, so its own template isn't checked as if a user wrote it.
    */
   untrustedText?: readonly string[];
+  /**
+   * The caller's own redactor (the prompt runner, checkpoint 2): used instead of a new one, and the
+   * reply comes back in placeholder form, so the caller's checks see what the model wrote and the
+   * caller restores the values after them. Without it, the route's personalData setting decides.
+   */
+  redactor?: Redactor;
   res: ResponseSink;
   /** Aborts when the client disconnects. */
   signal: AbortSignal;
@@ -114,8 +131,16 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
     let key: TenantKey | undefined;
     /** Set once the request is a chat or a prompt run: health checks and unknown paths aren't traced. */
     let traced: (Traced & { kind: "chat" | "prompt" }) | undefined;
+    /** When the response closed (the caller's duration), and whether the handler has finished too. */
+    let closedAt: number | undefined;
+    let handled = false;
     res.on("close", () => {
-      const durationMs = performance.now() - started;
+      closedAt = performance.now();
+      if (handled) record();
+    });
+    /** The log line, the SLI count and the end of the root span: once both the response and the handler are done. */
+    const record = () => {
+      const durationMs = (closedAt ?? performance.now()) - started;
       const traceId = traceIdOf(traced?.span);
       log("request", {
         requestId,
@@ -135,13 +160,18 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
       meters().requests.add(1, { ...labels, outcome });
       meters().duration.record(durationMs, labels);
       endSpan(traced.span, outcome, { "http.response.status_code": res.statusCode, "failoverlm.sli": labels.sli });
-    });
+    };
 
-    handle().catch((error: unknown) => {
-      log("error", { requestId, error: error instanceof Error ? error.name : "unknown" });
-      if (!res.headersSent) sendError(res, 500, "server_error", "internal error");
-      else res.destroy();
-    });
+    handle()
+      .catch((error: unknown) => {
+        log("error", { requestId, error: error instanceof Error ? error.name : "unknown" });
+        if (!res.headersSent) sendError(res, 500, "server_error", "internal error");
+        else res.destroy();
+      })
+      .finally(() => {
+        handled = true;
+        if (closedAt !== undefined) record();
+      });
 
     async function handle(): Promise<void> {
       if (path === "/health") {
@@ -157,15 +187,24 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
       const own: Traced & { kind: "chat" | "prompt" } = { span, kind };
       traced = own;
 
-      // The key first: a caller without one never gets its body read.
+      // The key first: a caller without one never gets its body read. Then its rate, before the body too.
       if (auth !== undefined) {
-        const check = await auth.keys.check(req.headers.authorization);
+        const check = await auth.keys.check(req.headers.authorization, req.socket.remoteAddress);
         if (!check.ok) {
           if (check.status === 401) res.setHeader("www-authenticate", 'Bearer realm="failoverlm"');
-          return sendError(res, check.status, check.status === 401 ? "invalid_request_error" : "server_error", check.message, undefined, check.code);
+          if (check.status === 429) res.setHeader("retry-after", String(check.retryAfterSeconds));
+          const type = check.status === 401 ? "invalid_request_error" : check.status === 429 ? "rate_limit_error" : "server_error";
+          return sendError(res, check.status, type, check.message, undefined, check.code);
         }
         key = check.key;
         span.setAttribute("failoverlm.key_prefix", key.prefix);
+        if (key.ratePerMinute !== null) {
+          const decision = auth.limiter.take(key.id, key.ratePerMinute);
+          if (!decision.ok) {
+            res.setHeader("retry-after", String(decision.retryAfterSeconds));
+            return sendError(res, 429, "rate_limit_error", `this key may send ${key.ratePerMinute} requests a minute`, undefined, "rate_limited");
+          }
+        }
       }
 
       const raw = await readBody(req);
@@ -195,8 +234,13 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
         routeName = route.name;
         span.setAttribute("failoverlm.route", route.name);
         const registered = prompts as NonNullable<typeof prompts>;
-        const selected = selectPrompt(registered.registry, config.prompts, request.promptId, request.version, registered);
-        if (!selected.ok) return sendError(res, 404, "invalid_request_error", selected.message, "prompt", "prompt_not_found");
+        // A canary is chosen per caller when keys are on (checkpoint 2), so one caller sees one version.
+        const selected = selectPrompt(registered.registry, config.prompts, request.promptId, request.version, {
+          ...registered,
+          retired: config.retiredPrompts,
+          ...(key !== undefined ? { caller: key.id } : {}),
+        });
+        if (!selected.ok) return sendError(res, selected.code === "prompt_retired" ? 410 : 404, "invalid_request_error", selected.message, "prompt", selected.code);
         dispatch = (payer, signal) =>
           registered.run({
             requestId,
@@ -223,15 +267,10 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
         }
         payer = { tenant: key.tenant, feature: payer.feature, keyId: key.id };
       }
-      if (key !== undefined && auth !== undefined && key.ratePerMinute !== null) {
-        const decision = auth.limiter.take(key.id, key.ratePerMinute);
-        if (!decision.ok) {
-          res.setHeader("retry-after", String(decision.retryAfterSeconds));
-          return sendError(res, 429, "rate_limit_error", `this key may send ${key.ratePerMinute} requests a minute`, undefined, "rate_limited");
-        }
-      }
       span.setAttributes({ "failoverlm.tenant": payer.tenant, "failoverlm.feature": payer.feature });
       if (config.money !== undefined && !Object.hasOwn(config.money.tenants, payer.tenant)) {
+        // With a key, the operator issued it for a tenant the config doesn't know: theirs to fix, so it counts as bad.
+        if (key !== undefined) own.outcome = "tenant_not_configured";
         return sendError(res, 403, "permission_error", `tenant "${payer.tenant}" has no budget configured`, undefined, "unknown_tenant");
       }
 
@@ -242,8 +281,12 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
       await dispatch(payer, clientGone.signal);
     }
 
+    /** A key limited to some routes learns only about those (checkpoint 2). */
     function unknownRoute(name: string, param: string): void {
-      sendError(res, 404, "invalid_request_error", `unknown route "${name}"; configured routes: ${routeNames(config).join(", ")}`, param, "model_not_found");
+      const allowed = key?.routes ?? null;
+      const routes = routeNames(config).filter((route) => allowed === null || allowed.includes(route));
+      const list = allowed === null ? `configured routes: ${routes.join(", ")}` : `routes this key may use: ${routes.join(", ") || "none"}`;
+      sendError(res, 404, "invalid_request_error", `unknown route "${name}"; ${list}`, param, "model_not_found");
     }
   });
 }

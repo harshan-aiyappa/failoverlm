@@ -60,18 +60,41 @@ describe("stream parser", () => {
       assert.deepEqual(run(fixture), { events: FIXTURE_EVENTS, endedCleanly: true });
     });
 
-    it("reads the recorded OpenRouter stream: thinking left out, the repeated finish read twice, usage", async () => {
+    it("reads the recorded OpenRouter stream: 65 thinking chunks (no text), the repeated finish read twice, usage", async () => {
       const recorded = await readFile(new URL("fixtures/openrouter-nemotron-stream.sse", import.meta.url), "utf8");
+      // Checkpoint 2: thinking is a sign of life for the timers, so it's an event now; its text is never kept.
       assert.deepEqual(run(recorded), {
         events: [
+          ...Array<StreamEvent>(65).fill({ type: "thinking" }),
           { type: "delta", text: "Hello" },
           { type: "delta", text: " there!" },
           { type: "finish", reason: "stop" },
           { type: "finish", reason: "stop" },
-          { type: "usage", inputTokens: 23, outputTokens: 160 },
+          { type: "usage", inputTokens: 23, outputTokens: 160, reasoningTokens: 155 },
         ],
         endedCleanly: true,
       });
+    });
+
+    it("reads each spelling of a thinking chunk, and a chunk with both thinking and text as both (checkpoint 2)", () => {
+      const thinking = (fields: Record<string, unknown>) => chunk({ choices: [{ index: 0, delta: { content: "", ...fields }, finish_reason: null }] });
+      const body =
+        thinking({ reasoning: "Let me see" }) +
+        thinking({ reasoning_content: "hmm" }) +
+        thinking({ reasoning_details: [{ type: "reasoning.text", text: "x" }] }) +
+        thinking({ reasoning: "" }) +
+        thinking({ reasoning_details: [] }) +
+        chunk({ choices: [{ index: 0, delta: { reasoning: "done", content: "Hi" }, finish_reason: null }] }) +
+        finish() +
+        DONE;
+      assert.deepEqual(run(body).events, [
+        { type: "thinking" },
+        { type: "thinking" },
+        { type: "thinking" },
+        { type: "thinking" },
+        { type: "delta", text: "Hi" },
+        { type: "finish", reason: "stop" },
+      ]);
     });
 
     it("gives the same result when the bytes arrive 7 at a time", () => {
@@ -132,8 +155,21 @@ describe("stream parser", () => {
       assert.deepEqual(run(bytes, every(1, bytes.length)), expected);
     });
 
-    it("passes on finish reasons other than stop", () => {
+    it("passes on the finish reasons it knows: stop, length, content_filter", () => {
       assert.deepEqual(run(delta("Hi") + finish("length") + DONE).events.at(-1), { type: "finish", reason: "length" });
+      assert.deepEqual(run(finish("content_filter") + DONE), { events: [{ type: "finish", reason: "content_filter" }], endedCleanly: true });
+    });
+
+    it("treats a finish reason it doesn't know as an error that fails over, as the Gemini dialect does (checkpoint 2)", () => {
+      for (const reason of ["tool_calls", "end_turn", "function_call", "MALFORMED"]) {
+        assert.deepEqual(run(delta("Hi") + finish(reason) + DONE), {
+          events: [
+            { type: "delta", text: "Hi" },
+            { type: "error", message: `the answer ended with ${reason}` },
+          ],
+          endedCleanly: false,
+        }, reason);
+      }
     });
   });
 
@@ -233,6 +269,23 @@ describe("stream parser", () => {
         assert.equal(endedCleanly, true, JSON.stringify(fields));
       }
       assert.deepEqual(run(delta("Hi") + finish() + chunk({ choices: [], usage: null }) + DONE).events.length, 2);
+    });
+
+    it("drops a reasoning count it can't trust, but keeps the usage (checkpoint 2)", () => {
+      const base = { prompt_tokens: 9, completion_tokens: 20, total_tokens: 29 };
+      for (const reasoning of [null, "5", -1, 2.5, 21]) {
+        assert.deepEqual(
+          run(finish() + usage({ ...base, completion_tokens_details: { reasoning_tokens: reasoning } }) + DONE).events.at(-1),
+          { type: "usage", inputTokens: 9, outputTokens: 20 },
+          JSON.stringify(reasoning),
+        );
+      }
+      assert.deepEqual(run(finish() + usage({ ...base, completion_tokens_details: { reasoning_tokens: 20 } }) + DONE).events.at(-1), {
+        type: "usage",
+        inputTokens: 9,
+        outputTokens: 20,
+        reasoningTokens: 20,
+      });
     });
 
     it("keeps counts of 0", () => {

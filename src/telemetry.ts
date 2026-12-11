@@ -160,6 +160,7 @@ export function sli(outcome: string): "good" | "bad" | "excluded" {
   return "bad";
 }
 
+/** Everything not good and not excluded is bad: provider failures, timeouts, and the operator's own mistakes (tenant_not_configured). */
 const GOOD = new Set(["ok", "repaired"]);
 const EXCLUDED = new Set([
   "client_closed",

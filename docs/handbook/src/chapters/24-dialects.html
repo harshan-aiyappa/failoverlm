@@ -2,7 +2,7 @@
   <header class="chapter-head">
     <div class="kicker">Part 3 · S8 · checkpoint 2</div>
     <h1>Two dialects</h1>
-    <p class="lead">A dialect turns each provider's API into the same four events.</p>
+    <p class="lead">A dialect turns each provider's API into the same five events.</p>
     <div class="files"><a class="file" data-path="src/providers/dialect.ts">dialect.ts</a><a class="file" data-path="src/providers/openai-compatible.ts">openai-compatible.ts</a><a class="file" data-path="src/providers/gemini.ts">gemini.ts</a><a class="file" data-path="docs/decisions/0008-provider-dialects.md">ADR 0008</a></div>
   </header>
 
@@ -12,11 +12,11 @@
       <li><b>Caller's request</b><span>OpenAI shape</span></li>
       <li class="hot"><b>buildCall()</b><span>writes the provider's own request</span></li>
       <li><b>Provider</b><span>streams in its own format</span></li>
-      <li class="hot"><b>Parser</b><span>reads it as four events</span></li>
+      <li class="hot"><b>Parser</b><span>reads it as five events</span></li>
       <li><b>The core</b><span>chain, breakers, continuation, money, telemetry</span></li>
       <li><b>Caller's answer</b><span>OpenAI chunks and <code>[DONE]</code></span></li>
     </ol>
-    <p class="info-note">The core sees only <code>delta</code>, <code>finish</code>, <code>usage</code> and <code>error</code>.</p>
+    <p class="info-note">The core sees only <code>delta</code>, <code>thinking</code>, <code>finish</code>, <code>usage</code> and <code>error</code>. <code>thinking</code> carries no text: it's a sign of life.</p>
   </figure>
 
   <h2>Remember</h2>
@@ -24,6 +24,8 @@
     <li><strong>Gemini's shape:</strong> <code>systemInstruction</code>, turns <code>user</code> / <code>model</code>, key in <code>x-goog-api-key</code>, model in the URL.</li>
     <li><strong>No <code>[DONE]</code> from Gemini:</strong> a clean end is a mapped finish reason (STOP → stop, MAX_TOKENS → length, SAFETY → content_filter). Anything unknown is an error and fails over.</li>
     <li><strong>Gemini bills thinking tokens as output</strong>, and continues by instruction only (prefill refused at startup).</li>
+    <li><strong>Thinking keeps the timers alive</strong> (first token, gap); the route's deadline still bounds it. Its tokens are held for inside <code>max_tokens</code>; an overrun is charged and logged <code>hold_overrun</code>.</li>
+    <li><strong>A dialect reads its own error body for known cases:</strong> Gemini's <code>API_KEY_INVALID</code> (sent as HTTP 400) is treated as a 401. A plain 400 stops the chain within its dialect and moves on to a target in another.</li>
     <li><strong>HTTP statuses mean the same in both</strong>, so <code>classify()</code> ignores the dialect.</li>
   </ul>
 
@@ -35,9 +37,31 @@
     <div class="label">Real case: a missing count read as 0</div>
     <p>The Stop 4 usage bug had a Gemini twin: a missing <code>promptTokenCount</code> billed the prompt as free. Fixed in PR #12: the count is required, else a marked estimate is used.</p>
   </div>
+  <div class="callout finding">
+    <div class="label">Found at Stop 17 (11 Dec 2026)</div>
+    <ul>
+      <li><strong>A bad Gemini key takes the whole route down</strong> (fixed at checkpoint 2). Asked with a made-up key on 11 Dec, Google's API answered <strong>HTTP 400</strong> <code>INVALID_ARGUMENT</code> (<code>API_KEY_INVALID</code>); with no key, 403. The gateway reads a 400 as "every target would refuse this" and stops. On <code>gemini-free</code>, 6 of 6 requests got a 400 and the local model behind Gemini was never tried. A 400 is neutral, so the breaker never opened. The same bad key as a 401 on an OpenAI-dialect target moved on and answered.</li>
+      <li><strong>Any 400 the first target gives for its own reasons does the same:</strong> a parameter one model refuses, for example. Google says newer models will refuse <code>temperature</code>. "Every target would refuse it" holds within one dialect, not across two.</li>
+      <li><strong>Finish reasons:</strong> Gemini fails over on <code>OTHER</code>, <code>MALFORMED_FUNCTION_CALL</code> and any reason it doesn't know; the OpenAI dialect passes <code>end_turn</code> and <code>tool_calls</code> as clean finishes (Stop 13).</li>
+      <li><strong>As decided:</strong> a system line from mid-conversation moves into <code>systemInstruction</code>, two user messages in a row become one turn, thinking is billed as output (2 + 500 = 502) and never shown, and the key goes in a header.</li>
+      <li><strong>Still unknown without a key:</strong> how often usage comes, how errors arrive mid-stream, whether thinking counts inside <code>maxOutputTokens</code> (forum reports say yes, Stop 10), and the temperature range. The fake's Gemini is built from the same reading as the adapter.</li>
+    </ul>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided at checkpoint 2 (11 Dec 2026) · built</div>
+    <p>Gemini's <code>API_KEY_INVALID</code> is read from the error body and treated as a 401: logged <code>provider_auth_failed</code>, the chain moves on, the breaker doesn't change. A 400 stops the chain only within one dialect; a target in another dialect still gets the request. Unknown finish reasons are an error in both dialects. Thinking is a fifth event. A free AI Studio key, then one recorded stream of synthetic text, closes ADR 0008's unknowns: still to do.</p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>node scripts/walkthrough/stop17.ts   # no Docker, no key</code></pre>
+    <p>One request in both dialects, how each parser reads the end of a stream, and the <code>gemini-free</code> route with a bad key (6 of 6 answered by the next target, breaker unchanged) and with a plain 400 (moves on to the other dialect).</p>
+  </div>
+
   <div class="callout call">
     <div class="label">Open · the first real Gemini call</div>
-    <p>Tested only against the fake. It needs a free <code>GEMINI_API_KEY</code> and synthetic text; ADR 0008 lists five checks.</p>
+    <p>Tested only against the fake, apart from the bad-key status above. It needs a free <code>GEMINI_API_KEY</code> and synthetic text; ADR 0008 lists five checks, and one (the bad-key status) is now answered.</p>
 <pre><code>npm run gateway -- --config config/failoverlm.gemini.example.json</code></pre>
   </div>
 </section>

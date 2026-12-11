@@ -99,6 +99,13 @@ if (config.money !== undefined) {
       process.exit(1);
     }
   }
+  // A price id means one price for ever: an id the ledger has seen with other numbers stops the start.
+  const priceProblems = await ledger.registerPrices([config.money.shadowPrice, ...Object.values(config.prices)]);
+  if (priceProblems.length > 0) {
+    console.error(`Config ${configPath} changes prices the ledger already has rows for:\n${priceProblems.map((problem) => `  - ${problem}`).join("\n")}`);
+    await closeStores();
+    process.exit(1);
+  }
   money = createMoney({ config: config.money, store, ledger, log });
 }
 
@@ -118,7 +125,15 @@ if (config.auth !== undefined) {
     await closeStores();
     process.exit(1);
   }
-  keys = createKeyAuth({ store: keyStore, cacheMs: config.auth.cacheMs });
+  keys = createKeyAuth({ store: keyStore, cacheMs: config.auth.cacheMs, failuresPerMinute: config.auth.failedKeysPerMinute });
+  if (config.money !== undefined) {
+    // Keys issued for a tenant with no budget get a 403 on every request, which counts against the SLI: say so now.
+    const now = Date.now();
+    const live = (await keyStore.list()).filter((key) => key.revokedAt === null && (key.expiresAt === null || key.expiresAt.getTime() > now));
+    const budgets = config.money.tenants;
+    const orphans = [...new Set(live.map((key) => key.tenant))].filter((tenant) => !Object.hasOwn(budgets, tenant)).sort();
+    if (orphans.length > 0) log("keys_without_budget", { tenants: orphans.join(", "), keys: live.filter((key) => orphans.includes(key.tenant)).length });
+  }
 }
 
 let registry;
@@ -131,7 +146,7 @@ try {
   }
   throw error;
 }
-const pins = pinProblems(registry, config.prompts, values.drafts);
+const pins = pinProblems(registry, config.prompts, values.drafts, config.retiredPrompts);
 if (pins.length > 0) {
   console.error(`Config ${configPath} pins prompts that can't be served:\n${pins.map((problem) => `  - ${problem}`).join("\n")}`);
   process.exit(1);

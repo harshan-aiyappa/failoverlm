@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import { checkOutput } from "../src/checks/output-checks.ts";
 import type { CheckResult, OutputSpec } from "../src/checks/types.ts";
 import { compileSchema } from "../src/checks/schema.ts";
+import { WORD_CASES } from "./fixtures/words.ts";
 
 const EXERCISE = { todo: "exercise 5: the output-check pipeline in src/checks/output-checks.ts" };
 
@@ -168,6 +169,16 @@ describe("output checks", () => {
     it("over its word limit asks for a repair, with the rule's message", EXERCISE, () => {
       assert.deepEqual(errorsOf(check("word ".repeat(41), SUMMARY)), ["the summary must be at most 40 words"]);
       assert.equal(check("word ".repeat(40), SUMMARY).status, "ok");
+    });
+  });
+
+  describe("what a word is (the definition in evals/README.md)", () => {
+    it("counts the shared strings in test/fixtures/words.ts as the eval's judge does", EXERCISE, () => {
+      const atMost = (max: number): OutputSpec => ({ format: "text", rules: [{ kind: "maxWords", max, message: `at most ${max} words` }] });
+      for (const { text, words, why } of WORD_CASES.filter((example) => example.words > 0)) {
+        assert.equal(check(text, atMost(words)).status, "ok", `${why}: ${JSON.stringify(text)} is ${words} words`);
+        if (words > 1) assert.deepEqual(errorsOf(check(text, atMost(words - 1))), [`at most ${words - 1} words`], `${why}: ${JSON.stringify(text)} is over ${words - 1}`);
+      }
     });
   });
 });

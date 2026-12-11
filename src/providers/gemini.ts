@@ -20,15 +20,22 @@
  *   malformed ones among them, are errors, so an answer cut off that way after
  *   some text fails over like any other broken stream.
  * - Usage counts thinking separately (`thoughtsTokenCount`). Thinking is billed
- *   as output, so output is candidates + thoughts. The count is taken from the
- *   finished stream only: a stream that breaks gets the gateway's labelled
- *   estimate, the same as the OpenAI dialect.
- * - Thought parts (`thought: true`) are never passed to the caller.
+ *   as output, so output is candidates + thoughts, and the thoughts are also
+ *   reported as reasoning tokens. The count is taken from the finished stream
+ *   only: a stream that breaks gets the gateway's labelled estimate, the same
+ *   as the OpenAI dialect.
+ * - Thought parts (`thought: true`) are never passed to the caller. Each chunk
+ *   with one is a `thinking` event: a sign of life for the timers.
+ * - A 400 is usually a request every target of this dialect would refuse, but
+ *   Google also sends 400 for a bad API key (checked 11 Dec 2026: reason
+ *   API_KEY_INVALID). readGeminiError reads that case from the body, so the
+ *   chain treats it like a 401: our config, try the next target.
  */
 import type { ChatMessage, ChatRequest } from "../api/chat-request.ts";
 import type { Env, ResolvedTarget } from "../config.ts";
 import type { StreamEvent, StreamParser } from "../stream/sse-parser.ts";
 import { isTokenCount } from "../usage.ts";
+import type { KnownError } from "./dialect.ts";
 import type { UpstreamCall } from "./openai-compatible.ts";
 
 interface Content {
@@ -125,7 +132,7 @@ export function createGeminiParser(): StreamParser {
   let data: string[] = [];
   let sawFinish = false;
   let sawError = false;
-  let usage: { inputTokens: number; outputTokens: number } | undefined;
+  let usage: { inputTokens: number; outputTokens: number; reasoningTokens?: number } | undefined;
 
   function readLine(line: string, events: StreamEvent[]): void {
     if (line === "") {
@@ -173,10 +180,15 @@ export function createGeminiParser(): StreamParser {
     }
 
     let text = "";
+    let thinking = false;
     for (const part of candidate?.content?.parts ?? []) {
-      if (part.thought === true) continue; // the model's thinking is never the caller's answer
+      if (part.thought === true) {
+        thinking = true; // the model's thinking is never the caller's answer, only a sign of life
+        continue;
+      }
       if (typeof part.text === "string") text += part.text;
     }
+    if (thinking) events.push({ type: "thinking" });
     if (text !== "") events.push({ type: "delta", text });
 
     const reason = candidate?.finishReason;
@@ -226,12 +238,36 @@ export function createGeminiParser(): StreamParser {
  * candidatesTokenCount for an empty answer, and the rest when unused), but one that is sent and isn't a
  * whole number, 0 or more, makes the whole report untrusted, as in the OpenAI dialect.
  */
-function usageOf(metadata: Chunk["usageMetadata"]): { inputTokens: number; outputTokens: number } | undefined {
+function usageOf(metadata: Chunk["usageMetadata"]): { inputTokens: number; outputTokens: number; reasoningTokens?: number } | undefined {
   if (metadata === undefined || metadata === null || typeof metadata !== "object") return undefined;
   const prompt = metadata.promptTokenCount;
   if (!isTokenCount(prompt)) return undefined;
   const optional = [metadata.candidatesTokenCount, metadata.toolUsePromptTokenCount, metadata.thoughtsTokenCount];
   if (optional.some((value) => value !== undefined && !isTokenCount(value))) return undefined;
-  const [candidates = 0, toolUse = 0, thoughts = 0] = optional as (number | undefined)[];
-  return { inputTokens: prompt + toolUse, outputTokens: candidates + thoughts };
+  const [candidates = 0, toolUse = 0, thoughts] = optional as (number | undefined)[];
+  return { inputTokens: prompt + toolUse, outputTokens: candidates + (thoughts ?? 0), ...(thoughts !== undefined ? { reasoningTokens: thoughts } : {}) };
+}
+
+/**
+ * Error bodies this dialect knows how to read. Only cases seen from the real API are listed: a
+ * bad key is HTTP 400 INVALID_ARGUMENT with an ErrorInfo whose reason is API_KEY_INVALID
+ * (11 Dec 2026, a made-up key and a synthetic prompt). Anything else is read by its status alone.
+ */
+const KEY_ERROR_REASONS = new Set(["API_KEY_INVALID"]);
+
+export function readGeminiError(status: number, body: string): KnownError | undefined {
+  if (status !== 400) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  const details = (parsed as { error?: { details?: unknown } } | null)?.error?.details;
+  if (!Array.isArray(details)) return undefined;
+  for (const detail of details) {
+    const reason = (detail as { reason?: unknown } | null)?.reason;
+    if (typeof reason === "string" && KEY_ERROR_REASONS.has(reason)) return { actsAs: 401, reason };
+  }
+  return undefined;
 }

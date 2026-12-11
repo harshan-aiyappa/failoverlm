@@ -6,28 +6,40 @@
  * continuation, money and telemetry see only an UpstreamCall going out and
  * StreamEvents coming back, so a stream that dies on one dialect can continue
  * on another. HTTP statuses are read the same way for every dialect (see
- * routing/failures.ts); a dialect only decides the request and the stream.
+ * routing/failures.ts); a dialect decides the request and the stream, and may
+ * read its own error bodies for the few cases where the status alone misleads
+ * (checkpoint 2: Gemini answers a bad key with 400, not 401).
  */
 import type { ChatRequest } from "../api/chat-request.ts";
 import type { DialectName, Env, ProviderConfig, ResolvedTarget } from "../config.ts";
 import { createStreamParser } from "../stream/sse-parser.ts";
 import type { StreamParser } from "../stream/sse-parser.ts";
-import { buildGeminiCall, createGeminiParser } from "./gemini.ts";
+import { buildGeminiCall, createGeminiParser, readGeminiError } from "./gemini.ts";
 import { buildUpstreamCall } from "./openai-compatible.ts";
 import type { UpstreamCall } from "./openai-compatible.ts";
+
+/** An error status that means something else, read from the body: e.g. a bad key sent as 400. */
+export interface KnownError {
+  /** The status the chain should treat it as. */
+  actsAs: 401;
+  /** The provider's own reason, safe to log (it names a case, never a value). */
+  reason: string;
+}
 
 export interface Dialect {
   /** The streamed request for this target. Throws if the provider's key isn't set. */
   buildCall(target: ResolvedTarget, request: ChatRequest, env: Env): UpstreamCall;
   /** A fresh parser for one response body. */
   createParser(): StreamParser;
+  /** Reads an error body for the cases this dialect knows; undefined means "go by the status". */
+  readError?(status: number, body: string): KnownError | undefined;
 }
 
 const BY_NAME: Record<DialectName, Dialect> = {
   /** OpenAI chat completions: OpenRouter, Ollama's /v1, the fake provider. */
   openai: { buildCall: buildUpstreamCall, createParser: createStreamParser },
   /** Google's Gemini API (generateContent), as served by AI Studio. */
-  gemini: { buildCall: buildGeminiCall, createParser: createGeminiParser },
+  gemini: { buildCall: buildGeminiCall, createParser: createGeminiParser, readError: readGeminiError },
 };
 
 export function dialectOf(provider: ProviderConfig): Dialect {

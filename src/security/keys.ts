@@ -13,9 +13,19 @@
  * Rotating is making a second key and revoking the first: both work in
  * between. A revoked key stops working within the lookup cache's lifetime
  * (5 s by default), on every instance.
+ *
+ * Made-up keys cost a store lookup each (checkpoint 2, Stop 14). So refused
+ * keys are counted per client address, and an address over its limit gets a
+ * 429 for any key that isn't already cached as good, without a lookup. A good
+ * key in use stays cached (the cache drops its least recently used entries
+ * when full, never all at once), so a neighbour behind the same address can't
+ * lock it out. Behind a load balancer every caller shares its address: set
+ * the limit to 0 there and limit at the balancer instead.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
+import { createRateLimiter } from "./rate-limit.ts";
+import type { RateLimiter } from "./rate-limit.ts";
 
 export const KEY_PREFIX = "flm_live_";
 const KEY_PATTERN = /^flm_live_[A-Za-z0-9_-]{43}$/;
@@ -81,38 +91,71 @@ export function keyPrefix(key: string): string {
 export type KeyCheck =
   | { ok: true; key: TenantKey }
   | { ok: false; status: 401; code: "missing_api_key" | "invalid_api_key"; message: string }
+  | { ok: false; status: 429; code: "too_many_failed_keys"; message: string; retryAfterSeconds: number }
   | { ok: false; status: 503; code: "key_store_unavailable"; message: string };
 
 export interface KeyAuth {
-  /** Checks an Authorization header value. */
-  check(authorization: string | undefined): Promise<KeyCheck>;
+  /** Checks an Authorization header value. `client` is the caller's address, for the limit on refused keys. */
+  check(authorization: string | undefined, client?: string): Promise<KeyCheck>;
 }
 
 export interface KeyAuthOptions {
   store: Pick<KeyStore, "findByHash">;
   /** How long a lookup (found or not) is remembered: a revoked key works at most this much longer. Default 5 s. */
   cacheMs?: number;
-  /** Lookups remembered at most; the cache is cleared when it's full. Default 10,000. */
+  /** Lookups remembered at most; when full, the least recently used goes. Default 10,000. */
   maxCached?: number;
+  /** Refused keys a client address may send a minute before it's refused without a lookup. 0: no limit. Default 30. */
+  failuresPerMinute?: number;
   now?: () => number;
 }
 
-export function createKeyAuth({ store, cacheMs = 5_000, maxCached = 10_000, now = Date.now }: KeyAuthOptions): KeyAuth {
+export function createKeyAuth({ store, cacheMs = 5_000, maxCached = 10_000, failuresPerMinute = 30, now = Date.now }: KeyAuthOptions): KeyAuth {
+  /** Map order is use order: a hit moves its entry to the end, so the first entry is the least recently used. */
   const cache = new Map<string, { key: TenantKey | undefined; until: number }>();
+  const failures: RateLimiter = createRateLimiter(now);
   const invalid: KeyCheck = { ok: false, status: 401, code: "invalid_api_key", message: "invalid, revoked or expired API key" };
+  const limited = failuresPerMinute > 0;
+
+  const remember = (hash: string, entry: { key: TenantKey | undefined; until: number }) => {
+    cache.delete(hash);
+    if (cache.size >= maxCached) {
+      const oldest = cache.keys().next();
+      if (!oldest.done) cache.delete(oldest.value);
+    }
+    cache.set(hash, entry);
+  };
+  /** A refused key: it counts against the client's address. */
+  const refuse = (client: string | undefined): KeyCheck => {
+    if (limited && client !== undefined) failures.take(client, failuresPerMinute);
+    return invalid;
+  };
 
   return {
-    async check(authorization) {
+    async check(authorization, client) {
       if (authorization === undefined || authorization === "") {
         return { ok: false, status: 401, code: "missing_api_key", message: "send a tenant key: Authorization: Bearer flm_live_…" };
       }
-      const match = /^Bearer (\S+)$/.exec(authorization);
+      // The scheme is case-insensitive (RFC 9110), so "bearer" works too.
+      const match = /^bearer +(\S+)$/i.exec(authorization);
       // Anything that isn't a well-formed key is refused without a lookup.
-      if (match === null || !looksLikeKey(match[1] ?? "")) return invalid;
+      if (match === null || !looksLikeKey(match[1] ?? "")) return refuse(client);
       const hash = hashKey(match[1] ?? "");
       const at = now();
       let entry = cache.get(hash);
       if (entry === undefined || entry.until <= at) {
+        if (limited && client !== undefined) {
+          const left = failures.peek(client, failuresPerMinute);
+          if (!left.ok) {
+            return {
+              ok: false,
+              status: 429,
+              code: "too_many_failed_keys",
+              message: `too many refused keys from this address; try again in ${left.retryAfterSeconds} s`,
+              retryAfterSeconds: left.retryAfterSeconds,
+            };
+          }
+        }
         let key: TenantKey | undefined;
         try {
           key = await store.findByHash(hash);
@@ -120,12 +163,11 @@ export function createKeyAuth({ store, cacheMs = 5_000, maxCached = 10_000, now 
           // Fail closed: without the store, a revoked key can't be told from a good one.
           return { ok: false, status: 503, code: "key_store_unavailable", message: "the key store is unreachable; try again shortly" };
         }
-        if (cache.size >= maxCached) cache.clear();
         entry = { key, until: at + cacheMs };
-        cache.set(hash, entry);
       }
+      remember(hash, entry);
       const { key } = entry;
-      if (key === undefined || key.revokedAt !== null || (key.expiresAt !== null && key.expiresAt.getTime() <= at)) return invalid;
+      if (key === undefined || key.revokedAt !== null || (key.expiresAt !== null && key.expiresAt.getTime() <= at)) return refuse(client);
       return { ok: true, key };
     },
   };
