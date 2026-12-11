@@ -1,8 +1,9 @@
 # ADR 0005: Prompts as locked files, output checked before the caller sees it
 
-- **Status:** Ready to accept, pending exercise 5 (11 Dec 2026). Proposed 2026-12-09 and built this
-  way in S5; amended at checkpoint 2 (below). The check pipeline is a placeholder until exercise 5;
-  this is accepted when it is in and the eval has been rerun with it.
+- **Status:** Ready to accept, pending the explain-back of exercise 5 (11 Dec 2026). Proposed
+  2026-12-09 and built this way in S5; amended at checkpoint 2 (below). Exercise 5, the check
+  pipeline, is in (given 11 Dec) and the eval has been rerun with it: invalid outputs returned 6 → 0
+  of 360.
 - **Decides:** where prompts live and how they change, how a caller runs one, and what happens to
   a model's output before anyone acts on it. The measurements behind it are in
   [`docs/learn/06-prompts-and-output-checks.md`](../learn/06-prompts-and-output-checks.md).
@@ -100,5 +101,18 @@ the versions has been run on the models behind mistral in the routes that serve 
 tickets (11 Dec, run twice, the same verdicts) the lead is gone: v2 leads on the 40 it was written
 against (29 vs 23) and trails on the 20 held out (9 vs 13; p = 0.79 over all 60). Three of its
 held-out misses are bare strings with the right label, which exercise 5's schema check would repair.
+With exercise 5's checks (11 Dec) it did: all five bare strings were repaired, and the three with the
+right label count. v2 is 41/60 against v1's 36/60 (+8 / −3, p = 0.23), 12 vs 13 held out. Still no
+proof, so the pins stay.
 
-Still open before this is accepted: exercise 5, and the eval rerun with its checks.
+**Exercise 5 (given 11 Dec 2026):** the five stages in the order above, with four calls the spec
+left open: the cheap fix takes the outermost braces and fails closed (two objects, or a stray `}`,
+end in a repair); no separate fence step; whitespace around clean JSON isn't a fix; a rule whose
+condition field is missing doesn't apply, and a missing value it requires breaks it. Measured on
+mistral, 60 tickets: invalid outputs returned 6 → 0 of 360; 6 repairs, all valid after one; 0
+failed checks; 0 cheap fixes. One repair moved a field it wasn't asked about: t07's category was
+fixed (`account` → `billing`) and its priority went `medium` → `high`, so the reply is valid and
+still wrong. Checks prove a reply is well-formed, not right; that's the eval's job.
+[Record](../measurements/2026-12-11-prompts-mistral-checks.md).
+
+Still open before this is accepted: the explain-back of exercise 5.

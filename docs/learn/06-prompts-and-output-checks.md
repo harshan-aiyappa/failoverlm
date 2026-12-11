@@ -87,7 +87,9 @@ In order, cheapest first:
 
 1. **Did it finish?** Terminal event and finish reason (Lesson 2). `length` → truncated.
 2. **Empty?** Whitespace only counts as empty.
-3. **Cheap deterministic fix:** strip code fences, take the first `{…}`. Counted, so a rise shows up.
+3. **Cheap deterministic fix:** take the outermost `{…}` (first `{` to last `}`), which also covers code
+   fences; if that doesn't parse, repair. Counted, so a rise shows up. (Decided 11 Dec 2026, exercise 5:
+   a fix may make a reply parse, never choose between two answers.)
 4. **Shape:** parse, then validate against the schema (types, enums, required keys, no extras).
 5. **Rules:** deterministic checks across fields. Example: `wants_refund: true` requires
    `category: billing`. That rule flags the v2 and v3b mistakes above.
@@ -121,9 +123,10 @@ The output-check pipeline as one function: `(raw text, schema, rules) → ok(val
 Fixtures come from today's runs: `"true"` as a string, a fenced JSON block, a summary over 12 words,
 and the refund-means-billing rule. Each check has its own test.
 
-**Where it lives now (9 Dec 2026):** `src/checks/output-checks.ts`, a placeholder (`JSON.parse` and
-nothing else) whose header lists the checks; the types are in `src/checks/types.ts` and the schema
-validator in `src/checks/schema.ts`. The prompt runner already calls it and does the one repair.
-The spec is `test/output-checks.test.ts`: 15 cases marked `todo` until they pass (then set
-`EXERCISE` to `{}`), 4 that already pass and must keep passing. The before and after: `npm run
-eval:prompts`, the "invalid output returned" column.
+**Where it lives (given 11 Dec 2026, yours once explained back):** `src/checks/output-checks.ts`,
+the five stages with the four calls made that day; the types are in `src/checks/types.ts` and the
+schema validator in `src/checks/schema.ts`. The prompt runner calls it and does the one repair. The
+spec is `test/output-checks.test.ts`: the 20 spec cases (16 were `todo` under the placeholder) and
+11 tests for the calls the spec left open. Stop 13 (`node scripts/walkthrough/stop13.ts`) runs it
+through the gateway. The before and after: `npm run eval:prompts`, the "invalid output returned"
+column.

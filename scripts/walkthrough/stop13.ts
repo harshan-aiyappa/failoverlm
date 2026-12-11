@@ -1,15 +1,16 @@
 /**
- * Walkthrough, Stop 13 (output checks, before exercise 5): what the
- * placeholder does with each case in the spec, which outputs reach the checks
- * through the real gateway and which never do, and what the spec leaves open.
+ * Walkthrough, Stop 13 (output checks): what the pipeline does with each case
+ * in the spec, which outputs reach the checks through the real gateway and
+ * what happens to them, and the rules and word counts around it. Written
+ * against the placeholder before exercise 5; since 11 Dec 2026 it runs the
+ * real pipeline (exercise 5, given).
  *
  *   node scripts/walkthrough/stop13.ts
  *
  * One process, no Docker: the fake provider, a small raw SSE server for a
  * finish reason the fake won't send, and the real gateway server, prompt
  * runner, registry (the repo's own prompts/) and chat handler, with in-memory
- * money. The checks are still the placeholder (JSON.parse and nothing else);
- * nothing here implements any part of them.
+ * money.
  */
 import { once } from "node:events";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -45,7 +46,7 @@ const registry = await loadPrompts(REPO_PROMPTS);
 const triage = registry.get("ticket-triage", 3)?.spec as OutputSpec;
 const SUMMARY: OutputSpec = { format: "text", rules: [{ kind: "maxWords", max: 40, message: "the summary must be at most 40 words" }] };
 
-console.log("== 1. The spec's cases, through today's placeholder");
+console.log("== 1. The spec's cases, through the pipeline (exercise 5)");
 const twelve = "one two three four five six seven eight nine ten eleven twelve";
 const noSummary: Record<string, unknown> = { ...GOOD };
 delete noSummary.summary;
@@ -117,32 +118,33 @@ async function run(prompt: string, route = "default") {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt, route, variables: { ticket_text: ticket } }) });
   const body = (await res.json()) as { model?: string; output?: unknown; checks?: unknown; usage?: { total_tokens: number }; error?: { code: string; message: string } };
   const line = log.entries.filter((entry) => entry.event === "prompt_run").at(-1)?.fields;
-  const what = res.status === 200 ? `output ${json(body.output).slice(0, 70)}` : `${body.error?.code}`;
+  const checks = body.checks as { cheap_fix?: boolean } | undefined;
+  const what = res.status === 200 ? `${checks?.cheap_fix === true ? "cheap fix · " : ""}output ${json(body.output).slice(0, 50)}` : `${body.error?.code}`;
   const models = [...new Set(fake.requests.slice(calls).map((request) => request.model))].join("+");
   return `HTTP ${res.status} · ${line?.outcome} · ${fake.requests.length - calls} fake call(s)${models === "" ? "" : ` to ${models}`}${body.model !== undefined ? ` · model ${body.model}` : ""} · ${what}`;
 }
 
-console.log("== 2. Through the gateway: what reaches the checks, and what the placeholder does with it");
-fake.script("m", { text: json(GOOD), finishReason: "length" });
-console.log(`  a. cut off at max_tokens, but it parses       → ${await run("ticket-triage@3")}`);
-fake.script("m", { text: "```json\n" + json(GOOD) + "\n```" }, { text: json(GOOD) });
-console.log(`  b. a fenced reply                             → ${await run("ticket-triage@3")}`);
-fake.script("m", { text: json("neutral") });
-console.log(`  c. a bare string (t26 on sentiment@2, 9 Dec)  → ${await run("ticket-sentiment@2")}`);
-fake.script("m", { text: json({ ...GOOD, category: "account" }) });
-console.log(`  d. refund with category account (t07)         → ${await run("ticket-triage@3")}`);
-fake.script("m", { text: "", finishReason: "content_filter" });
-fake.script("m2", { text: json(GOOD) });
-console.log(`  e. filtered with no text, two targets         → ${await run("ticket-triage@3", "pair")}`);
+console.log("== 2. Through the gateway: what reaches the checks, and what happens next");
+// Each case scripts exactly the replies it uses, on a clean fake: a leftover reply would go to the next case.
+async function scenario(label: string, prompt: string, replies: Record<string, Parameters<typeof fake.script>[1][]>, route = "default") {
+  fake.reset();
+  for (const [model, scripted] of Object.entries(replies)) fake.script(model, ...scripted);
+  console.log(`  ${label.padEnd(48)}→ ${await run(prompt, route)}`);
+}
+await scenario("a. cut off at max_tokens, but it parses", "ticket-triage@3", { m: [{ text: json(GOOD), finishReason: "length" }] });
+await scenario("b. a fenced reply", "ticket-triage@3", { m: [{ text: "```json\n" + json(GOOD) + "\n```" }] });
+await scenario("c. a bare string (t26 on sentiment@2), fixed", "ticket-sentiment@2", { m: [{ text: json("neutral") }, { text: json({ sentiment: "neutral" }) }] });
+await scenario("d. refund with category account (t07), fixed", "ticket-triage@3", { m: [{ text: json({ ...GOOD, category: "account" }) }, { text: json(GOOD) }] });
+await scenario("   the same, and the repair keeps account", "ticket-triage@3", { m: [{ text: json({ ...GOOD, category: "account" }) }, { text: json({ ...GOOD, category: "account" }) }] });
+await scenario("e. filtered with no text, two targets", "ticket-triage@3", { m: [{ text: "", finishReason: "content_filter" }], m2: [{ text: json(GOOD) }] }, "pair");
 console.log("     (checkpoint 2: a refusal is the answer unless the route sets onRefusal: next, so m2 is never asked)");
-fake.script("m", { text: "", finishReason: "content_filter" });
-console.log(`     the same, one target                       → ${await run("ticket-triage@3")}`);
-fake.script("m", { text: '{"category": "billing", "summ', finishReason: "content_filter" }, { text: '{"category": "billing", "summ', finishReason: "content_filter" });
-console.log(`  f. filtered after some text                   → ${await run("ticket-triage@3")}`);
-fake.script("m", { text: " \n " }, { text: " \n " });
-console.log(`  g. whitespace only                            → ${await run("ticket-triage@3")}`);
+await scenario("   the same, one target", "ticket-triage@3", { m: [{ text: "", finishReason: "content_filter" }] });
+await scenario("f. filtered after some text", "ticket-triage@3", { m: [{ text: '{"category": "billing", "summ', finishReason: "content_filter" }] });
+await scenario("g. whitespace only, then a good repair", "ticket-triage@3", { m: [{ text: " \n " }, { text: json(GOOD) }] });
+await scenario("h. two objects in the prose, then a good repair", "ticket-triage@3", { m: [{ text: `Example: ${json({ ...GOOD, category: "bug" })} Answer: ${json(GOOD)}` }, { text: json(GOOD) }] });
+fake.reset();
 const calls = fake.requests.length;
-console.log(`  h. finish_reason "end_turn" (not one of 3)    → ${(await run("ticket-triage@3", "odd")).replace(/\d+ fake call\(s\)/, `${fake.requests.length - calls} fake call(s), 1 raw call`)}`);
+console.log(`  i. finish_reason "end_turn" (not one of 3)      → ${(await run("ticket-triage@3", "odd")).replace(/\d+ fake call\(s\)/, `${fake.requests.length - calls} fake call(s), 1 raw call`)}`);
 console.log("");
 
 console.log("== 3. What a schema error quotes, and where it goes");
@@ -179,8 +181,14 @@ try {
 }
 console.log("");
 
-console.log("== 5. What counts as a word: the eval's judge (scripts/evals/words.ts) and the join cleaner (src/stream/join-cleaner.ts:101)");
-console.log("   (checkpoint 2: the judge's count is the written definition; test/fixtures/words.ts holds the shared strings exercise 5 must count the same way)");
+console.log("== 5. What counts as a word: the eval's judge (scripts/evals/words.ts), the output checks (exercise 5) and the join cleaner (src/stream/join-cleaner.ts:101)");
+console.log("   (checkpoint 2: the judge's count is the written definition; test/fixtures/words.ts holds the shared strings the judge and the checks must count the same way)");
+// The checks don't export a counter: find the smallest maxWords the text passes.
+const outputChecks = (text: string): string => {
+  if (text.trim() === "") return "empty";
+  for (let max = 1; max <= 1_000; max++) if (checkOutput({ text, finishReason: "stop" }, { format: "text", rules: [{ kind: "maxWords", max, message: "over" }] }).status === "ok") return String(max);
+  return "> 1000";
+};
 const evalJudge = words;
 const joinCleaner = (text: string) => text.trim().split(/\s+/).length;
 for (const [label, text] of [
@@ -190,5 +198,5 @@ for (const [label, text] of [
   ["Kannada (spaces)", "ನನಗೆ ಎರಡು ಬಾರಿ ಶುಲ್ಕ ವಿಧಿಸಲಾಗಿದೆ"],
   ["Chinese (no spaces)", "我的三月发票被重复扣款了请退还其中一笔费用谢谢你们的帮助"],
 ] as const) {
-  console.log(`  ${label.padEnd(20)} eval judge ${String(evalJudge(text)).padStart(2)} · join cleaner ${String(joinCleaner(text)).padStart(2)} · ${json(text)}`);
+  console.log(`  ${label.padEnd(20)} eval judge ${String(evalJudge(text)).padStart(2)} · output checks ${outputChecks(text).padStart(5)} · join cleaner ${String(joinCleaner(text)).padStart(2)} · ${json(text)}`);
 }

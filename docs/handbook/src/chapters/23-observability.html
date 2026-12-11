@@ -82,7 +82,7 @@
       <li><strong>Held out turns sentiment round:</strong> v2 leads v1 on the 40 tickets it was written against (29 vs 23) and trails on the 20 held out (9 vs 13). Every held-out ticket only one version got right went to v1 (4 vs 0, p = 0.125). 3 of those 4 are v2 bare strings with the right label (<code>"negative"</code> where an object was due): exercise 5's schema check would send them to a repair instead of returning them.</li>
       <li><strong>Triage:</strong> v3 45/60 (dev 32/40, held out 13/20); v1 → v2 p = 1.0, v2 → v3 p = 0.73. No pin moves.</li>
       <li><strong>Personal data:</strong> on the 7 tickets the model saw with placeholders, triage@3 got 5/7 against 40/53 on the rest. Seven tickets can't show a difference.</li>
-      <li><strong>6 of 360</strong> invalid outputs returned: exercise 5's "before" on the new set.</li>
+      <li><strong>6 of 360</strong> invalid outputs returned: exercise 5's "before" on the new set. With exercise 5's checks: 0, and sentiment v2 is 12 vs 13 held out (the bare strings were repaired).</li>
     </ul>
     <p class="small muted"><a class="file" data-path="docs/measurements/2026-12-11-prompts-mistral.md">The record</a>, every case listed.</p>
   </div>
