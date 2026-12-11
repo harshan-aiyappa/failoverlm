@@ -60,9 +60,23 @@ export interface Scenario {
   badUsage?: BadUsage;
   /**
    * Hidden reasoning tokens billed as output: added to completion_tokens (OpenAI counts reasoning
-   * there) or sent as thoughtsTokenCount (Gemini counts it apart). Never part of the text.
+   * there) or sent as thoughtsTokenCount (Gemini counts it apart). Never part of the text. They
+   * count inside the request's max_tokens, as both APIs document: thinking is cut at max_tokens, and
+   * the answer gets what's left (checkpoint 2).
    */
   thoughtTokens?: number;
+  /** A provider that doesn't hold thinking to max_tokens: thoughts come on top of a full answer (the overrun case). */
+  thoughtsBeyondMaxTokens?: boolean;
+  /**
+   * Send a thinking chunk this often while waiting (before the first token and between tokens):
+   * delta.reasoning in the OpenAI dialect, a `thought: true` part in Gemini's. Its text is never the answer.
+   */
+  thinkingEveryMs?: number;
+  /**
+   * With an error status in the Gemini dialect: the ErrorInfo reason in the body's details, as Google
+   * sends it. "API_KEY_INVALID" with status 400 is what a bad key gets (checked 11 Dec 2026).
+   */
+  errorReason?: string;
   /**
    * Behave like a model that can continue a partial answer: if the request's
    * assistant message (the last message, or the one before a closing user
@@ -143,6 +157,9 @@ const SCENARIO_FIELDS = new Map<string, "string" | "number" | "boolean">([
   ["omitUsage", "boolean"],
   ["badUsage", "string"],
   ["thoughtTokens", "number"],
+  ["thoughtsBeyondMaxTokens", "boolean"],
+  ["thinkingEveryMs", "number"],
+  ["errorReason", "string"],
   ["continues", "boolean"],
 ]);
 
@@ -276,12 +293,12 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
       signal,
       id: `chatcmpl-fake-${nextId++}`,
       created: Math.floor(Date.now() / 1000),
-      ...withinMaxTokens(tokenize(answerText(scenario, body)), body.max_tokens),
+      ...withinMaxTokens(tokenize(answerText(scenario, body)), body.max_tokens, scenario),
     };
 
     if (scenario.status !== undefined && scenario.status !== 200) {
       await sleep(scenario.firstTokenDelayMs ?? 0, undefined, { signal });
-      sendError(res, scenario.status, `scripted error ${scenario.status}`, scenario.retryAfterSeconds, dialect);
+      sendError(res, scenario.status, `scripted error ${scenario.status}`, scenario.retryAfterSeconds, dialect, scenario.errorReason);
       return;
     }
 
@@ -334,6 +351,8 @@ interface Reply {
   tokens: string[];
   /** The answer was cut at the request's max_tokens, as a real provider does. */
   cutAtMaxTokens: boolean;
+  /** Thinking tokens billed: the scenario's, cut at max_tokens unless it lets them run past. */
+  thoughts: number;
 }
 
 /** The SSE frames of one dialect. */
@@ -341,6 +360,8 @@ interface Frames {
   delta(text: string, first: boolean): string;
   /** Everything after the last token of a finished answer: finish reason, usage, end marker. */
   end(reason: FinishReason): string;
+  /** A chunk of thinking: never answer text. */
+  thinking(): string;
   /** An error after the stream started. */
   error(): string;
 }
@@ -358,10 +379,12 @@ function openAiFrames(reply: Reply): Frames {
     })}\n\n`;
   return {
     delta: (text, first) => chunk([{ index: 0, delta: first ? { role: "assistant", content: text } : { content: text }, finish_reason: null }]),
+    // OpenRouter's shape: the thought in delta.reasoning, content empty.
+    thinking: () => chunk([{ index: 0, delta: { content: "", reasoning: "…" }, finish_reason: null }]),
     end(reason) {
       let frames = chunk([{ index: 0, delta: {}, finish_reason: reason }]);
       if (body.stream_options?.include_usage === true && scenario.omitUsage !== true) {
-        frames += chunk([], { usage: openAiUsage(usage(body, tokens.length, scenario), scenario.badUsage) });
+        frames += chunk([], { usage: openAiUsage(usage(body, tokens.length, reply.thoughts), scenario.badUsage, reply.thoughts) });
       }
       return `${frames}data: [DONE]\n\n`;
     },
@@ -381,10 +404,11 @@ function geminiFrames(reply: Reply): Frames {
     `data: ${JSON.stringify({ ...fields, modelVersion: body.model, responseId: reply.id })}\n\n`;
   return {
     delta: (text) => event({ candidates: [{ content: { parts: [{ text }], role: "model" }, index: 0 }] }),
+    thinking: () => event({ candidates: [{ content: { parts: [{ text: "…", thought: true }], role: "model" }, index: 0 }] }),
     // No [DONE] in this dialect: the last event carries the finish reason (and usage), then the body ends.
     end(reason) {
-      const counted = usage(body, tokens.length, { ...scenario, thoughtTokens: 0 });
-      const thoughts = scenario.thoughtTokens ?? 0;
+      const counted = usage(body, tokens.length, 0);
+      const thoughts = reply.thoughts;
       const sent = spoilt(counted.prompt_tokens, counted.completion_tokens, scenario.badUsage);
       return event({
         candidates: [{ content: { parts: [{ text: "" }], role: "model" }, finishReason: GEMINI_FINISH[reason], index: 0 }],
@@ -416,6 +440,19 @@ async function streamAnswer(reply: Reply): Promise<void> {
     res.flushHeaders();
   };
 
+  /** Waits, sending a thinking chunk every thinkingEveryMs if the scenario thinks. */
+  const thinkingEvery = scenario.thinkingEveryMs ?? 0;
+  const wait = async (ms: number): Promise<void> => {
+    if (thinkingEvery === 0) return void (await sleep(ms, undefined, { signal }));
+    sendHeaders();
+    for (let waited = 0; waited < ms; ) {
+      const step = Math.min(thinkingEvery, ms - waited);
+      await sleep(step, undefined, { signal });
+      waited += step;
+      if (waited < ms || step === thinkingEvery) write(frames.thinking());
+    }
+  };
+
   // Time to first token. Without keep-alives the headers wait for the first
   // token too, so a client cannot tell "slow" from "stuck" until it arrives.
   const firstTokenDelay = scenario.firstTokenDelayMs ?? 0;
@@ -429,20 +466,20 @@ async function streamAnswer(reply: Reply): Promise<void> {
       waited += step;
     }
   } else {
-    await sleep(firstTokenDelay, undefined, { signal });
+    await wait(firstTokenDelay);
   }
   sendHeaders();
 
   const failAfter = failurePoint(scenario);
   const sendCount = failAfter === undefined ? tokens.length : Math.min(failAfter, tokens.length);
   for (let i = 0; i < sendCount; i++) {
-    if (i > 0) await sleep(scenario.tokenDelayMs ?? 0, undefined, { signal });
+    if (i > 0) await wait(scenario.tokenDelayMs ?? 0);
     write(frames.delta(tokens[i] ?? "", i === 0));
   }
 
   if (failAfter !== undefined) {
     // A break part way comes when the next token would have: one token gap after the last.
-    if (sendCount > 0) await sleep(scenario.tokenDelayMs ?? 0, undefined, { signal });
+    if (sendCount > 0) await wait(scenario.tokenDelayMs ?? 0);
     switch (scenario.failMode ?? "error-event") {
       case "error-event":
         write(frames.error());
@@ -502,7 +539,7 @@ async function answerOnce(reply: Reply): Promise<void> {
           finish_reason: reply.cutAtMaxTokens ? "length" : (scenario.finishReason ?? "stop"),
         },
       ],
-      usage: openAiUsage(usage(body, tokens.length, scenario), scenario.badUsage),
+      usage: openAiUsage(usage(body, tokens.length, reply.thoughts), scenario.badUsage, reply.thoughts),
     }),
   );
 }
@@ -518,12 +555,18 @@ function answerText(scenario: Scenario, body: ChatRequest): string {
   return seen !== "" && text.startsWith(seen) ? text.slice(seen.length) : text;
 }
 
-/** A real provider never sends more than max_tokens: it stops there with finish_reason "length". */
-function withinMaxTokens(tokens: string[], maxTokens: unknown): { tokens: string[]; cutAtMaxTokens: boolean } {
-  if (typeof maxTokens !== "number" || !Number.isInteger(maxTokens) || maxTokens < 1 || tokens.length <= maxTokens) {
-    return { tokens, cutAtMaxTokens: false };
-  }
-  return { tokens: tokens.slice(0, maxTokens), cutAtMaxTokens: true };
+/**
+ * A real provider never sends more than max_tokens: it stops there with finish_reason "length".
+ * Thinking comes first and counts inside the limit, so the answer gets what's left; a model that
+ * thinks up to the limit answers nothing, cut at "length". Unless the scenario lets thinking run past.
+ */
+function withinMaxTokens(tokens: string[], maxTokens: unknown, scenario: Scenario): { tokens: string[]; cutAtMaxTokens: boolean; thoughts: number } {
+  const wanted = scenario.thoughtTokens ?? 0;
+  if (typeof maxTokens !== "number" || !Number.isInteger(maxTokens) || maxTokens < 1) return { tokens, cutAtMaxTokens: false, thoughts: wanted };
+  const thoughts = scenario.thoughtsBeyondMaxTokens === true ? wanted : Math.min(wanted, maxTokens);
+  const room = scenario.thoughtsBeyondMaxTokens === true ? maxTokens : maxTokens - thoughts;
+  if (tokens.length <= room && !(room === 0 && wanted > 0)) return { tokens, cutAtMaxTokens: false, thoughts };
+  return { tokens: tokens.slice(0, room), cutAtMaxTokens: true, thoughts };
 }
 
 function failurePoint(scenario: Scenario): number | undefined {
@@ -532,8 +575,8 @@ function failurePoint(scenario: Scenario): number | undefined {
 }
 
 /** Deterministic, roughly 4 characters per prompt token. Reasoning tokens count as completion, as OpenAI reports them. */
-function usage(body: ChatRequest, answerTokens: number, scenario: Scenario) {
-  const completionTokens = answerTokens + (scenario.thoughtTokens ?? 0);
+function usage(body: ChatRequest, answerTokens: number, thoughts: number) {
+  const completionTokens = answerTokens + thoughts;
   let chars = 0;
   for (const message of body.messages) {
     chars += typeof message.content === "string" ? message.content.length : JSON.stringify(message.content ?? "").length;
@@ -567,9 +610,14 @@ function spoilt(prompt: number, completion: number, bad: BadUsage | undefined): 
 }
 
 /** OpenAI's usage object, with the counts spoilt if the scenario asks; the total stays a real number. */
-function openAiUsage(counted: ReturnType<typeof usage>, bad: BadUsage | undefined) {
+function openAiUsage(counted: ReturnType<typeof usage>, bad: BadUsage | undefined, thoughts: number) {
   const sent = spoilt(counted.prompt_tokens, counted.completion_tokens, bad);
-  return { prompt_tokens: sent.prompt, completion_tokens: sent.completion, total_tokens: counted.total_tokens };
+  return {
+    prompt_tokens: sent.prompt,
+    completion_tokens: sent.completion,
+    total_tokens: counted.total_tokens,
+    ...(thoughts > 0 ? { completion_tokens_details: { reasoning_tokens: thoughts } } : {}),
+  };
 }
 
 const GEMINI_STREAM_PATH = /^\/v1beta\/models\/([^/:]+):streamGenerateContent$/;
@@ -622,11 +670,13 @@ function parseChatRequest(value: unknown): ChatRequest | string {
   return value as ChatRequest;
 }
 
-function sendError(res: ServerResponse, status: number, message: string, retryAfterSeconds?: number, dialect: FakeDialect = "openai"): void {
+function sendError(res: ServerResponse, status: number, message: string, retryAfterSeconds?: number, dialect: FakeDialect = "openai", reason?: string): void {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (retryAfterSeconds !== undefined) headers["retry-after"] = String(retryAfterSeconds);
   res.writeHead(status, headers);
-  const error = dialect === "gemini" ? { code: status, message, status: googleStatus(status) } : { message, type: errorType(status), code: status };
+  // Google's shape: the reason in an ErrorInfo detail (a bad key: 400, INVALID_ARGUMENT, API_KEY_INVALID).
+  const details = reason === undefined ? {} : { details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "googleapis.com" }] };
+  const error = dialect === "gemini" ? { code: status, message, status: googleStatus(status), ...details } : { message, type: errorType(status), code: status };
   res.end(JSON.stringify({ error }));
 }
 

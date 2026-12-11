@@ -32,6 +32,16 @@
  * - Running out of the deadline, or the client leaving, ends the answer: no
  *   failover for those.
  *
+ * Checkpoint 2:
+ * - Thinking is a sign of life: a thought restarts the first-token limit and
+ *   the token-gap limit (never past the deadline). The thought is never sent.
+ * - A refusal with no text (content_filter) is the answer by default; a route
+ *   with onRefusal "next" tries the next target instead.
+ * - A 400 stops the walk for targets of the same dialect only; a target of
+ *   another dialect gets its own, differently built request.
+ * - A provider that refuses our key (401, 403, or a 400 its dialect reads as a
+ *   bad key) is skipped like before, and logged as provider_auth_failed.
+ *
  * Money (S4, docs/decisions/0004), when budgets are configured:
  * - Upstream max_tokens is never more than the route's maxOutputTokens, so the
  *   worst case is known before the call.
@@ -41,14 +51,18 @@
  *   there with a budget_exhausted error).
  * - An attempt that fails before its first text releases its hold. One that
  *   answered is written to the ledger and settled: before the next target is
- *   tried after a break, otherwise after the client has its answer.
+ *   tried after a break, otherwise after the client has its answer. A
+ *   first-token timeout is the exception (checkpoint 2): the provider had the
+ *   request and may bill its input, so it gets an estimated, input-only row.
  *
  * Security (S6, docs/decisions/0006):
  * - On a route with personalData "redact", emails, phone numbers and card,
  *   Aadhaar and PAN numbers are replaced with placeholders before the first
  *   attempt, so no provider (and no continuation) ever sees them. The answer
  *   is kept in placeholder form, because a continuation is built from it;
- *   placeholders are restored only on the way to the client.
+ *   placeholders are restored only on the way to the client. A caller that
+ *   brings its own redactor (the prompt runner) gets the placeholder form back
+ *   and restores it itself, after its checks (checkpoint 2).
  * - User text is checked for signs of prompt injection. The flags go on the
  *   trace and the ledger rows; nothing is decided by them.
  */
@@ -56,7 +70,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ChatRequest } from "./api/chat-request.ts";
 import type { ChatHandler, ResponseSink } from "./api/server.ts";
 import { sendError } from "./api/server.ts";
-import type { Env, ResolvedTarget } from "./config.ts";
+import type { DialectName, Env, ResolvedTarget } from "./config.ts";
 import type { LogFields } from "./log.ts";
 import type { Hold, Money } from "./money/money.ts";
 import { createRedactor } from "./security/redact.ts";
@@ -80,7 +94,7 @@ import type { StreamEvent } from "./stream/sse-parser.ts";
 import { asAttributes, endSpan, meters, startAttemptSpan, traceIdOf } from "./telemetry.ts";
 import type { Span } from "./telemetry.ts";
 import type { Usage } from "./usage.ts";
-import { estimateTokens, settleUsage } from "./usage.ts";
+import { estimateInputTokens, estimateTokens, settleUsage } from "./usage.ts";
 
 export interface ChatHandlerOptions {
   /** Where provider keys are read from (each provider names its variable). */
@@ -115,6 +129,7 @@ export type Outcome =
   | "upstream_status"
   | "first_token_timeout"
   | "upstream_empty_answer"
+  | "upstream_refused"
   | "no_target_available"
   | "budget_exhausted"
   | "budget_store_unavailable";
@@ -145,7 +160,9 @@ type Tried =
   | { target: ResolvedTarget; skipped: "circuit_open"; reopensAt?: number }
   | { target: ResolvedTarget; skipped: "rate_limited"; until: number }
   | { target: ResolvedTarget; skipped: "budget"; scope: string; resetsAt: number }
-  | { target: ResolvedTarget; skipped: "budget_store_unavailable" };
+  | { target: ResolvedTarget; skipped: "budget_store_unavailable" }
+  // A target of the same dialect already rejected the request with a 400.
+  | { target: ResolvedTarget; skipped: "rejected" };
 
 /** A target whose stream has started: its first answer text is in `stream.first`. */
 interface Answering {
@@ -178,8 +195,10 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
 
   return async (context) => {
     const { route, res, signal, payer } = context;
-    // Personal data is replaced before any provider sees it; the mapping lives only in this request.
-    const redactor = route.personalData === "redact" ? createRedactor() : undefined;
+    // Personal data is replaced before any provider sees it; the mapping lives only in this request
+    // (or in the caller's run, if it brought a redactor: then the reply stays in placeholder form).
+    const ownRedactor = context.redactor === undefined;
+    const redactor = context.redactor ?? (route.personalData === "redact" ? createRedactor() : undefined);
     const messages = redactor === undefined ? context.request.messages : context.request.messages.map((message) => ({ ...message, content: redactor.redact(message.content) }));
     const untrusted = context.untrustedText ?? context.request.messages.filter((message) => message.role === "user").map((message) => message.content);
     const suspicious = [...new Set(untrusted.flatMap(suspicionsIn))];
@@ -273,7 +292,14 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       continuing: boolean,
     ): Promise<Walk> => {
       let deadlineHit = false;
+      /** Dialects that rejected this request with a 400: their other targets would too. */
+      const rejectedBy = new Set<DialectName>();
       chain: for (const target of candidates) {
+        if (rejectedBy.has(target.provider.dialect)) {
+          tried.push({ target, skipped: "rejected" });
+          logAttempt("attempt", target, "skipped_rejected");
+          continue;
+        }
         const restingUntil = health.restingUntil(target.providerName, performance.now());
         if (restingUntil !== undefined) {
           tried.push({ target, skipped: "rate_limited", until: restingUntil });
@@ -343,7 +369,6 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             probe,
             maxTokens: sent.max_tokens,
           });
-          const limit = Math.min(target.provider.firstTokenTimeoutMs, Math.floor(left));
           const attemptStarted = performance.now();
           const start = await startAttempt({
             target,
@@ -351,12 +376,19 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             env,
             fetch: send,
             clientSignal: signal,
-            firstTokenLimitMs: limit,
-            cutByDeadline: limit < target.provider.firstTokenTimeoutMs,
+            firstTokenTimeoutMs: target.provider.firstTokenTimeoutMs,
+            deadlineAt: deadline,
           });
           const attemptMs = Math.round(performance.now() - attemptStarted);
 
-          if (start.status !== "answering") await hold?.release(); // no answer, no cost
+          // A refusal is the answer unless the route opts in to trying the next target.
+          const refusalIsAnswer = start.status === "refused" && route.onRefusal === "stop";
+          if (start.status === "failed" && start.failure.kind === "first_token_timeout") {
+            // The provider had the request and may bill its input: an estimated, input-only row.
+            await hold?.settle({ usage: { inputTokens: estimateInputTokens(sent.messages), outputTokens: 0, estimated: true }, outcome: "broken", detail: "first_token_timeout" });
+          } else if (start.status !== "answering" && !refusalIsAnswer) {
+            await hold?.release(); // no answer, no cost
+          }
           if (start.status === "client_closed") {
             report(target, breaker, probe, "neutral", start.responded ? "success" : "failure");
             logAttempt("attempt", target, "client_closed", { ms: attemptMs, probe });
@@ -369,8 +401,13 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             span.setAttribute("failoverlm.ttft_ms", attemptMs);
             return { status: "answering", target, sent, stream: start.stream, breaker, probe, hold, span };
           }
+          if (start.status === "refused" && refusalIsAnswer) {
+            // No text, so no first token to time: the refusal goes out as the answer (finish content_filter).
+            logAttempt("attempt", target, "answering", { ms: attemptMs, probe, refused: true });
+            return { status: "answering", target, sent, stream: start.stream, breaker, probe, hold, span };
+          }
 
-          const { failure } = start;
+          const failure: AttemptFailure = start.status === "refused" ? { kind: "refused" } : start.failure;
           const failureClass = classify(failure);
           report(target, breaker, probe, failureClass.health, failure.kind === "status" ? "success" : "failure");
           let restUntil: number | undefined;
@@ -382,7 +419,18 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             ms: attemptMs,
             probe,
             upstreamStatus: failure.kind === "status" ? failure.status : undefined,
+            upstreamReason: failure.kind === "status" ? failure.known?.reason : undefined,
           });
+          if (failure.kind === "status" && (failure.known !== undefined || failure.status === 401 || failure.status === 403)) {
+            // Our key or our config, not their health: nothing fixes it but an operator, so say it loudly.
+            context.log("provider_auth_failed", {
+              requestId: context.requestId,
+              provider: target.providerName,
+              model: target.model,
+              upstreamStatus: failure.status,
+              upstreamReason: failure.known?.reason,
+            });
+          }
           endSpan(span, failureClass.code, {
             "error.type": failureClass.code,
             "failoverlm.ms": attemptMs,
@@ -391,7 +439,10 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           tried.push({ target, failure, code: failureClass.code, retried: retry > 0, ...(restUntil !== undefined ? { restUntil } : {}) });
           failed.add(targetKey(target));
 
-          if (failureClass.then === "stop" && !continuing) break chain;
+          if (failureClass.then === "stop" && !continuing) {
+            rejectedBy.add(target.provider.dialect);
+            break;
+          }
           if (failureClass.then === "retry" && retry === 0) {
             const retryAfterMs = failure.kind === "status" ? (failure.retryAfterMs ?? 0) : 0;
             const wait = Math.max(fullJitterMs(0, RETRY_BASE_MS, RETRY_CAP_MS, random), retryAfterMs);
@@ -442,7 +493,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
      */
     let emitted = "";
     /** Puts redacted values back on the way out; holds back a placeholder cut in half. */
-    const restoring = redactor?.stream();
+    const restoring = ownRedactor ? redactor?.stream() : undefined;
     const usages: Usage[] = [];
     const failovers: FailoverInfo[] = [];
     let joinsBroken = 0;
@@ -489,7 +540,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       let opening = "";
       let joinPending = joinSeen !== undefined;
       let finishReason: string | undefined;
-      let reported: { inputTokens: number; outputTokens: number } | undefined;
+      let reported: { inputTokens: number; outputTokens: number; reasoningTokens?: number } | undefined;
       let upstreamError = false;
       let connectionLost = false;
       let lastTextAt = performance.now();
@@ -527,11 +578,18 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
             }
             break;
           }
+          case "thinking":
+            gapTimer.refresh(); // alive (checkpoint 2); the deadline timer still bounds the answer
+            break;
           case "finish":
             finishReason = event.reason;
             break;
           case "usage":
-            reported = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+            reported = {
+              inputTokens: event.inputTokens,
+              outputTokens: event.outputTokens,
+              ...(event.reasoningTokens !== undefined ? { reasoningTokens: event.reasoningTokens } : {}),
+            };
             break;
           case "error":
             upstreamError = true;
@@ -628,8 +686,9 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       emit(holdBack.flush());
       flushRestoring();
       const total = sumUsage(usages);
-      // A single reply is restored as a whole, before the trace counts what was restored.
-      const text = streaming || redactor === undefined ? emitted : redactor.restore(emitted);
+      // A single reply is restored as a whole, before the trace counts what was restored. A caller's own
+      // redactor gets the placeholder form: it restores after its checks.
+      const text = streaming || redactor === undefined || !ownRedactor ? emitted : redactor.restore(emitted);
       trace("ok", target, { ...fields(), finishReason });
       if (streaming) {
         write(encoder.finish(finishReason));
@@ -774,6 +833,7 @@ const SKIP_REASONS: Record<(Tried & { skipped: string })["skipped"], string> = {
   rate_limited: "provider rate-limited",
   budget: "over budget",
   budget_store_unavailable: "budget store unreachable",
+  rejected: "a target with the same API rejected the request",
 };
 
 function secondsUntil(ms: number): number {
@@ -786,14 +846,15 @@ function chainError(tried: Tried[], attempts: number, stoppedByDeadline: boolean
   const deadlineHit =
     stoppedByDeadline || tried.some((entry) => "failure" in entry && entry.failure.kind === "first_token_timeout" && entry.failure.cutByDeadline);
   const list = describeTried(tried);
-  const last = tried.at(-1);
+  const lastAttempt = [...tried].reverse().find((entry) => "failure" in entry);
 
-  if (last !== undefined && "failure" in last && last.code === "upstream_rejected_request") {
+  // The last call made was refused as malformed (and no other dialect answered after it).
+  if (lastAttempt !== undefined && "failure" in lastAttempt && lastAttempt.code === "upstream_rejected_request") {
     return {
       status: 400,
       type: "invalid_request_error",
       code: "upstream_rejected_request",
-      message: `the provider rejected the request, so no other target was tried: ${list}`,
+      message: `the provider rejected the request, so no other target with the same API was tried: ${list}`,
     };
   }
   // The gateway chose not to call: the caller's remedy is budget, not waiting for a provider.
@@ -838,8 +899,7 @@ function chainError(tried: Tried[], attempts: number, stoppedByDeadline: boolean
   if (deadlineHit) {
     return { status: 504, type: "server_error", code: "deadline_exceeded", message: `the route's deadline passed before any target answered: ${list}` };
   }
-  const lastFailure = [...tried].reverse().find((entry) => "failure" in entry);
-  const code = (lastFailure !== undefined && "failure" in lastFailure ? lastFailure.code : "upstream_status") as Outcome;
+  const code = (lastAttempt !== undefined && "failure" in lastAttempt ? lastAttempt.code : "upstream_status") as Outcome;
   // A rest or a cool-down already known says when a retry could get further (checkpoint 1).
   const retryAfterSeconds = soonestRetrySeconds(tried, now);
   return { status: 502, type: "upstream_error", code, message: `no target could answer: ${list}`, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) };

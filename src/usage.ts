@@ -20,6 +20,8 @@
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
+  /** How many of the output tokens were the model's thinking, when the provider says (never estimated). */
+  reasoningTokens?: number;
   /** True when the numbers are the gateway's estimate, not the provider's count. */
   estimated: boolean;
 }
@@ -54,7 +56,7 @@ export function estimateInputTokens(messages: readonly { content: string }[]): n
 
 /** The usage to record for a finished request. */
 export function settleUsage(
-  reported: { inputTokens: number; outputTokens: number } | undefined,
+  reported: { inputTokens: number; outputTokens: number; reasoningTokens?: number } | undefined,
   messages: readonly { content: string }[],
   outputText: string,
 ): Usage {

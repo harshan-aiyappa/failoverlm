@@ -8,7 +8,8 @@
  * Either can be told to fail, to test what happens when a store is down.
  */
 import type { BudgetStore } from "../money/budget-store.ts";
-import type { AttemptRow, Ledger } from "../money/ledger.ts";
+import { priceChanged } from "../money/ledger.ts";
+import type { AttemptRow, PriceRecord, Ledger } from "../money/ledger.ts";
 
 export interface MemoryBudgetStore extends BudgetStore {
   counters: Map<string, { spent: number; held: number }>;
@@ -66,14 +67,30 @@ export function createMemoryBudgetStore(): MemoryBudgetStore {
 
 export interface MemoryLedger extends Ledger {
   rows: AttemptRow[];
+  /** Price ids seen, with their numbers. */
+  prices: Map<string, PriceRecord>;
   down: boolean;
 }
 
 export function createMemoryLedger(): MemoryLedger {
   const ledger: MemoryLedger = {
     rows: [],
+    prices: new Map(),
     down: false,
     async migrate() {},
+    async registerPrices(prices) {
+      if (ledger.down) throw new Error("connect ECONNREFUSED (memory ledger is down)");
+      const problems: string[] = [];
+      for (const price of prices) {
+        const stored = ledger.prices.get(price.id);
+        if (stored === undefined) ledger.prices.set(price.id, { ...price });
+        else {
+          const problem = priceChanged(stored, price);
+          if (problem !== undefined) problems.push(problem);
+        }
+      }
+      return problems;
+    },
     async record(row) {
       if (ledger.down) throw new Error("connect ECONNREFUSED (memory ledger is down)");
       if (ledger.rows.some((existing) => existing.attemptId === row.attemptId)) return false;

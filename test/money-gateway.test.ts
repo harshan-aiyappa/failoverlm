@@ -17,6 +17,7 @@ import { memoryLogger } from "../src/log.ts";
 import type { LogFields } from "../src/log.ts";
 import { createMoney } from "../src/money/money.ts";
 import { createHealth } from "../src/routing/health.ts";
+import { estimateInputTokens } from "../src/usage.ts";
 import { DEFAULT_TEXT, startFakeProvider } from "../src/testing/fake-provider.ts";
 import type { FakeProvider } from "../src/testing/fake-provider.ts";
 import { createMemoryBudgetStore, createMemoryLedger } from "../src/testing/memory-money.ts";
@@ -44,8 +45,13 @@ describe("money through the gateway", () => {
     const target = (model: string) => ({ provider: "fake", model, continuation: "prefill" });
     const config = parseConfig(
       {
-        providers: { fake: { baseUrl: fake.baseUrl, tokenGapTimeoutMs: 300 } },
+        providers: {
+          fake: { baseUrl: fake.baseUrl, tokenGapTimeoutMs: 300 },
+          // The same fake with a short first-token wait, for the timeout row.
+          slow: { baseUrl: fake.baseUrl, firstTokenTimeoutMs: 200 },
+        },
         routes: {
+          "slow-pair": { maxOutputTokens: 100, targets: [{ provider: "slow", model: "primary" }, target("backup")] },
           pair: { maxOutputTokens: 100, targets: [target("primary"), target("backup")] },
           // After the free primary breaks, the dear target is over budget and the cheap one continues.
           priced: { maxOutputTokens: 100, targets: [target("free"), target("dear"), target("cheap")] },
@@ -57,6 +63,7 @@ describe("money through the gateway", () => {
           "fake/free": price("free", 0),
           "fake/dear": price("dear-v1", 1_000_000_000), // $1,000 per million output tokens: 100 tokens = $0.10
           "fake/cheap": price("cheap-v1", 10_000),
+          "slow/primary": { id: "slow-v1", inputMicrosPerMTok: 1_000_000, outputMicrosPerMTok: 1_000_000 },
         },
         money: {
           shadowPrice: { id: "ref-2026-12", inputMicrosPerMTok: 150_000, outputMicrosPerMTok: 600_000 },
@@ -184,6 +191,40 @@ describe("money through the gateway", () => {
     assert.equal(store.settles.length, 1);
     assert.equal(store.settles[0]?.actualMicros, 0);
     assertBooksBalance();
+  });
+
+  it("an attempt cut at the first-token timeout gets an estimated, input-only row: the provider had the input (checkpoint 2)", async () => {
+    fake.script("primary", { firstTokenDelayMs: 2_000 });
+    const res = await ask("slow-pair");
+    assert.equal(textOf(parseSse(await res.text())), DEFAULT_TEXT);
+    const input = estimateInputTokens(QUESTION);
+    const [cut, answered] = ledger.rows;
+    assert.deepEqual(
+      [cut?.model, cut?.outcome, cut?.detail, cut?.usageSource, cut?.inputTokens, cut?.outputTokens, cut?.costMicros],
+      ["primary", "broken", "first_token_timeout", "estimated", input, 0, input], // $1 per million input tokens
+    );
+    assert.equal(answered?.model, "backup");
+    assertBooksBalance();
+  });
+
+  it("a provider that lets thinking run past max_tokens is charged what it reports, and the overrun is logged (checkpoint 2)", async () => {
+    fake.script("primary", { thoughtTokens: 300, thoughtsBeyondMaxTokens: true });
+    const res = await ask("pair");
+    assert.equal(textOf(parseSse(await res.text())), DEFAULT_TEXT);
+    const [row] = ledger.rows;
+    // 10 answer tokens + 300 thought tokens at $1 per million output tokens; the hold covered max_tokens (100).
+    assert.deepEqual([row?.outputTokens, row?.reasoningTokens, row?.costMicros, row?.holdMicros], [310, 300, 310, 100]);
+    const [overrun] = lines("hold_overrun");
+    assert.deepEqual([overrun?.holdMicros, overrun?.actualMicros, overrun?.maxTokens, overrun?.reasoningTokens], [100, 310, 100, 300]);
+    assertBooksBalance();
+  });
+
+  it("thinking inside max_tokens, as both APIs document, stays inside the hold (checkpoint 2)", async () => {
+    fake.script("primary", { thoughtTokens: 50 });
+    await (await ask("pair")).text();
+    const [row] = ledger.rows;
+    assert.deepEqual([row?.outputTokens, row?.reasoningTokens, row?.costMicros], [60, 50, 60]);
+    assert.equal(lines("hold_overrun").length, 0);
   });
 
   it("after a mid-stream failover, each attempt is charged once: two rows, nothing held, nothing counted twice", async () => {

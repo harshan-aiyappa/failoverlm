@@ -190,6 +190,7 @@ describe("config", () => {
       deadlineMs: 60_000,
       maxOutputTokens: 1_024,
       personalData: "redact",
+      onRefusal: "stop",
       targets: [
         {
           providerName: "ollama",
@@ -204,6 +205,7 @@ describe("config", () => {
       deadlineMs: 20_000,
       maxOutputTokens: 1_024,
       personalData: "redact",
+      onRefusal: "stop",
       targets: [
         {
           providerName: "openrouter",
@@ -238,8 +240,42 @@ describe("config", () => {
     const env = { ...ENV, FAILOVERLM_VALKEY_URL: "redis://127.0.0.1:6390", FAILOVERLM_DATABASE_URL: "postgres://x@127.0.0.1/x" };
     const parsed = parseConfig(config, env);
     assert.equal(parsed.money?.budgetBasis, "shadow");
-    assert.equal(parsed.money?.inputMargin, 0.1);
+    // Checkpoint 2: 20%, since the estimate runs 17% low on code; the offline allowance counts per hour.
+    assert.equal(parsed.money?.inputMargin, 0.2);
+    assert.equal(parsed.money?.offlineWindowMs, 3_600_000);
     assert.deepEqual(resolveRoute(parsed, "default")?.targets[0]?.price, { id: "local", inputMicrosPerMTok: 0, outputMicrosPerMTok: 0 });
+  });
+
+  it("refuses one price id with two sets of numbers: a ledger row's price id must mean one price", () => {
+    const config: Record<string, unknown> = {
+      ...base(),
+      prices: { "ollama/mistral": { id: "ref-2026-12", inputMicrosPerMTok: 0, outputMicrosPerMTok: 0 } },
+      money: { shadowPrice: { id: "ref-2026-12", inputMicrosPerMTok: 150_000, outputMicrosPerMTok: 600_000 }, tenants: {} },
+    };
+    const env = { ...ENV, FAILOVERLM_VALKEY_URL: "redis://127.0.0.1:6390", FAILOVERLM_DATABASE_URL: "postgres://x@127.0.0.1/x" };
+    assert.deepEqual(problemsOf(config, env), ['prices: money.shadowPrice reuses the id "ref-2026-12" with other numbers; give each price its own id']);
+    config.prices = { "ollama/mistral": { id: "local", inputMicrosPerMTok: 0, outputMicrosPerMTok: 0 } };
+    assert.deepEqual(problemsOf(config, env), []);
+  });
+
+  it("refuses to listen beyond this machine with tenant keys off (checkpoint 2)", () => {
+    for (const host of ["0.0.0.0", "::", "192.168.1.20", "gateway.internal"]) {
+      assert.deepEqual(problemsOf({ ...base(), server: { host, port: 8080 } }), [
+        `server.host: ${host} can be reached from other machines, but tenant keys are off; turn on auth, or listen on 127.0.0.1`,
+      ]);
+    }
+    for (const host of ["127.0.0.1", "localhost", "::1"]) assert.deepEqual(problemsOf({ ...base(), server: { host, port: 8080 } }), [], host);
+    const withKeys = { ...base(), server: { host: "0.0.0.0", port: 8080 }, auth: {} };
+    assert.deepEqual(problemsOf(withKeys, { ...ENV, FAILOVERLM_DATABASE_URL: "postgres://x@127.0.0.1/x" }), []);
+  });
+
+  it("takes a route's refusal rule and the retired prompts list", () => {
+    const config = { ...base(), retiredPrompts: ["ticket-triage@2"] };
+    config.routes["strict"] = { onRefusal: "next", targets: [{ provider: "ollama", model: "llama3" }] };
+    const parsed = parseConfig(config, ENV);
+    assert.equal(resolveRoute(parsed, "strict")?.onRefusal, "next");
+    assert.deepEqual(parsed.retiredPrompts, ["ticket-triage@2"]);
+    assert.match(problemsOf({ ...base(), retiredPrompts: ["ticket-triage"] }).join(), /retired prompts are named "id@version"/);
   });
 
   it("refuses fractional micro-dollars and bad tenant names", () => {

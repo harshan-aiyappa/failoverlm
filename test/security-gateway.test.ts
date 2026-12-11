@@ -24,7 +24,7 @@ import type { MoneyConfig } from "../src/config.ts";
 import { memoryLogger } from "../src/log.ts";
 import type { LogFields } from "../src/log.ts";
 import { createMoney } from "../src/money/money.ts";
-import { loadPrompts } from "../src/prompts/registry.ts";
+import { callerShare, loadPrompts } from "../src/prompts/registry.ts";
 import { createPromptRunner } from "../src/prompts/runner.ts";
 import { createHealth } from "../src/routing/health.ts";
 import { createKeyAuth } from "../src/security/keys.ts";
@@ -74,7 +74,8 @@ describe("security at the gateway", () => {
           tenants: { acme: { dailyMicros: 10_000_000 }, globex: { dailyMicros: 10_000_000 } },
         },
         auth: { cacheMs: 0 },
-        prompts: { "ticket-summary": { version: 1 } },
+        prompts: { "ticket-summary": { version: 1 }, "ticket-triage": { version: 2, canary: { version: 3, share: 0.5 } } },
+        retiredPrompts: ["ticket-triage@1"],
       },
       { FAILOVERLM_VALKEY_URL: "redis://unused", FAILOVERLM_DATABASE_URL: "postgres://unused" },
     );
@@ -191,6 +192,26 @@ describe("security at the gateway", () => {
       assert.equal(fake.requests.length, 2);
     });
 
+    it("takes the key's rate before reading the body (checkpoint 2)", async () => {
+      const { key } = await newKey({ ratePerMinute: 1 });
+      fake.script("primary", { text: "One." });
+      assert.equal((await chat(key, {})).res.status, 200);
+      // Over the 1 MB body limit: had the body been read first, this would be a 413.
+      const { res, text } = await post("/v1/chat/completions", "x".repeat(1_500_000), { authorization: `Bearer ${key}` });
+      assert.equal(res.status, 429);
+      assert.equal(errorOf(text).code, "rate_limited");
+    });
+
+    it("names only the key's own routes in a 404 (checkpoint 2)", async () => {
+      const limited = await newKey({ routes: ["support", "other"] });
+      const { res, text } = await chat(limited.key, { model: "nope" });
+      assert.equal(res.status, 404);
+      assert.equal(errorOf(text).message, 'unknown route "nope"; routes this key may use: support, other');
+      const open = await newKey();
+      assert.equal(errorOf((await chat(open.key, { model: "nope" })).text).message, 'unknown route "nope"; configured routes: support, local, other');
+      assert.equal(fake.requests.length, 0);
+    });
+
     it("stops a revoked key, and fails closed while the key store is down", async () => {
       const { key, record } = await newKey();
       await keyStore.revoke(record.prefix);
@@ -203,6 +224,66 @@ describe("security at the gateway", () => {
         assert.equal(errorOf(text).code, "key_store_unavailable");
       } finally {
         keyStore.down = false;
+      }
+    });
+
+    it("answers an address that keeps sending bad keys with a 429 and Retry-After (checkpoint 2)", async () => {
+      const config = parseConfig({ providers: { fake: { baseUrl: fake.baseUrl } }, routes: { support: { targets: [{ provider: "fake", model: "primary" }] } } }, {});
+      const lone = createGatewayServer({
+        config,
+        log,
+        chat: createChatHandler({ env: {}, health: createHealth(), random: () => 0 }),
+        auth: { keys: createKeyAuth({ store: keyStore, cacheMs: 0, failuresPerMinute: 2 }), limiter: createRateLimiter() },
+      });
+      lone.listen(0, "127.0.0.1");
+      await once(lone, "listening");
+      try {
+        const url = `http://127.0.0.1:${(lone.address() as AddressInfo).port}/v1/chat/completions`;
+        const send = (key: string) =>
+          fetch(url, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify({ model: "support", messages: [{ role: "user", content: "hi" }] }) });
+        for (let i = 0; i < 2; i++) assert.equal((await send(`flm_live_${"B".repeat(43)}`)).status, 401);
+        const limited = await send(`flm_live_${"C".repeat(43)}`);
+        assert.equal(limited.status, 429);
+        assert.equal(limited.headers.get("retry-after"), "30");
+        assert.deepEqual(((await limited.json()) as { error: { type: string; code: string } }).error.type, "rate_limit_error");
+        assert.equal(fake.requests.length, 0);
+      } finally {
+        lone.closeAllConnections();
+        lone.close();
+      }
+    });
+  });
+
+  describe("prompt versions (checkpoint 2)", () => {
+    const TRIAGE = { category: "billing", priority: "high", wants_refund: true, summary: "Charged twice; wants the duplicate back." };
+    const triage = (key: string, prompt = "ticket-triage") =>
+      post("/v1/prompts/run", { prompt, route: "support", variables: { ticket_text: "I was charged twice." } }, { authorization: `Bearer ${key}` });
+
+    it("refuses a retired version with a 410 that says how to get the current one", async () => {
+      const { key } = await newKey();
+      const { res, text } = await triage(key, "ticket-triage@1");
+      assert.equal(res.status, 410);
+      assert.deepEqual((JSON.parse(text) as { error: unknown }).error, {
+        type: "invalid_request_error",
+        code: "prompt_retired",
+        param: "prompt",
+        message: "ticket-triage@1 is retired; ask for ticket-triage without a version to get the current one",
+      });
+      assert.equal(fake.requests.length, 0);
+    });
+
+    it("keeps each key on one side of a canary, request after request", async () => {
+      const served: Record<string, string[]> = {};
+      for (let n = 0; n < 6; n++) {
+        const { key, record } = await newKey();
+        for (let run = 0; run < 2; run++) {
+          fake.script("primary", { text: JSON.stringify(TRIAGE) });
+          await triage(key);
+          const line = log.entries.filter((entry) => entry.event === "prompt_run").at(-1)?.fields;
+          (served[record.id] ??= []).push(`${String(line?.prompt)} ${String(line?.selectedBy)}`);
+        }
+        const expected = callerShare(record.id, "ticket-triage") < 0.5 ? "ticket-triage@3 canary" : "ticket-triage@2 pin";
+        assert.deepEqual(served[record.id], [expected, expected], record.id);
       }
     });
   });

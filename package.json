@@ -22,6 +22,7 @@
     "measure:money": "node scripts/measure-money.ts",
     "measure:telemetry": "node scripts/measure-telemetry.ts",
     "money:rebuild": "node scripts/money-rebuild.ts",
+    "money:replay": "node scripts/money-replay.ts",
     "keys": "node scripts/keys.ts",
     "prompts:lock": "node scripts/prompts-lock.ts",
     "eval:prompts": "node scripts/eval-prompts.ts",

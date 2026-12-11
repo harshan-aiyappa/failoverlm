@@ -241,6 +241,26 @@ describe("running a registered prompt", () => {
     assert.equal(fake.requests.length, 0);
   });
 
+  it("checks the model's own text, placeholders and all, and restores the caller's values after (checkpoint 2)", async () => {
+    const email = "priya.sharma@example.com";
+    const ticket = `Charged twice. Write to ${email} please.`;
+    const withPlaceholder = { ...TRIAGE, summary: "Charged twice; reply to <EMAIL_1>." };
+    // The first answer is sent back for repair: the repair must carry the placeholder, never the address.
+    fake.script("m", { text: JSON.stringify({ ...withPlaceholder, wants_refund: "true" }) }, { text: JSON.stringify(withPlaceholder) });
+    verdicts = [{ status: "repair", errors: ['/wants_refund must be boolean, got the string "true"'] }];
+    const { res, body } = await run({ variables: { ticket_text: ticket } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+      checked.map((output) => output.text.includes("<EMAIL_1>") && !output.text.includes(email)),
+      [true, true],
+      "both checks saw the placeholder, not the address",
+    );
+    assert.equal((body.output as { summary: string }).summary, `Charged twice; reply to ${email}.`);
+    for (const request of sent()) assert.ok(!JSON.stringify(request).includes(email), "the address never reached the provider");
+    assert.match(JSON.stringify(sent()[1]?.messages), /<EMAIL_1>/, "the repair used the same placeholder as the first call");
+    assert.equal(lines("prompt_run").at(-1)?.placeholdersRestored, 1);
+  });
+
   it("is a 404 on a gateway started without prompts", async () => {
     const config = parseConfig({ providers: { fake: { baseUrl: fake.baseUrl } }, routes: { local: { targets: [{ provider: "fake", model: "m" }] } } }, {});
     const plain = createGatewayServer({ config, log, chat: async () => {} });

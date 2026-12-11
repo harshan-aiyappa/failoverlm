@@ -10,7 +10,11 @@ export type Scalar = string | number | boolean;
 export type Rule =
   /** If `when.field` equals `when.equals`, then `then.field` must be one of `then.oneOf`. */
   | { kind: "requires"; when: { field: string; equals: Scalar }; then: { field: string; oneOf: Scalar[] }; message: string }
-  /** At most `max` words (split on whitespace) in `field`, or in the whole reply for text output. */
+  /**
+   * At most `max` words in `field`, or in the whole reply for text output. A word is a run of
+   * characters between whitespace: the definition in evals/README.md, with the shared strings in
+   * test/fixtures/words.ts.
+   */
   | { kind: "maxWords"; field?: string; max: number; message: string };
 
 export interface OutputSpec {

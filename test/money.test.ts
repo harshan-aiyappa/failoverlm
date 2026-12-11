@@ -9,6 +9,7 @@ import { parseConfig, resolveRoute } from "../src/config.ts";
 import type { MoneyConfig, ResolvedRoute } from "../src/config.ts";
 import { memoryLogger } from "../src/log.ts";
 import { createMoney } from "../src/money/money.ts";
+import { rowsFromLog } from "../src/money/replay.ts";
 import type { AttemptToReserve, Hold, Money } from "../src/money/money.ts";
 import { createMemoryBudgetStore, createMemoryLedger } from "../src/testing/memory-money.ts";
 import type { MemoryBudgetStore, MemoryLedger } from "../src/testing/memory-money.ts";
@@ -34,7 +35,7 @@ function setup(money: Record<string, unknown> = {}) {
   return { route: resolveRoute(config, "r") as ResolvedRoute, money: config.money as MoneyConfig };
 }
 
-// 400 characters = 100 tokens + 4 for the message = 104 tokens; with the 10% margin, 115.
+// 400 characters = 100 tokens + 4 for the message = 104 tokens; with the 20% margin (checkpoint 2), 124.8 → 125.
 const SENT: ChatRequest = { model: "r", messages: [{ role: "user", content: "x".repeat(400) }], max_tokens: 1_000 };
 const USAGE = { inputTokens: 104, outputTokens: 250, estimated: false };
 
@@ -44,10 +45,11 @@ describe("money", () => {
   let log: ReturnType<typeof memoryLogger>;
   let money: Money;
   let route: ResolvedRoute;
+  let clock = NOW;
   const build = (overrides: Record<string, unknown> = {}) => {
     const built = setup(overrides);
     route = built.route;
-    money = createMoney({ config: built.money, store, ledger, log, now: () => NOW });
+    money = createMoney({ config: built.money, store, ledger, log, now: () => clock });
   };
   const attempt = (extra: Partial<AttemptToReserve> = {}): AttemptToReserve => ({
     requestId: "req-1",
@@ -71,20 +73,21 @@ describe("money", () => {
     store = createMemoryBudgetStore();
     ledger = createMemoryLedger();
     log = memoryLogger();
+    clock = NOW;
     build();
   });
 
-  it("holds the worst case: input estimate + 10%, and all of max_tokens, at the shadow price", async () => {
+  it("holds the worst case: input estimate + 20%, and all of max_tokens, at the shadow price", async () => {
     const hold = await reserved();
-    // 115 × $0.15/M + 1,000 × $0.60/M = 17.25 + 600 = 617.25 → 618 micro-dollars, rounded up.
-    assert.equal(hold.micros, 618);
-    assert.deepEqual(tenantCounter(), { spent: 0, held: 618 });
+    // 125 × $0.15/M + 1,000 × $0.60/M = 18.75 + 600 = 618.75 → 619 micro-dollars, rounded up.
+    assert.equal(hold.micros, 619);
+    assert.deepEqual(tenantCounter(), { spent: 0, held: 619 });
   });
 
   it("on budgetBasis 'cost', holds and counts at the target's own price", async () => {
     build({ budgetBasis: "cost", tenants: { acme: { dailyMicros: 10_000 } } });
     const hold = await reserved();
-    assert.equal(hold.micros, 115 + 2_000); // 115 × $1/M + 1,000 × $2/M
+    assert.equal(hold.micros, 125 + 2_000); // 125 × $1/M + 1,000 × $2/M
     await hold.settle({ usage: USAGE, outcome: "ok", detail: "stop" });
     assert.deepEqual(tenantCounter(), { spent: 104 + 500, held: 0 });
   });
@@ -99,7 +102,8 @@ describe("money", () => {
       [row.tenant, row.feature, row.route, row.provider, row.model, row.usageSource, row.budgetDay, row.outcome, row.detail],
       ["acme", "chat", "r", "paid", "m", "exact", "2026-12-09", "ok", "stop"],
     );
-    assert.deepEqual([row.priceId, row.costMicros, row.shadowPriceId, row.shadowMicros, row.holdMicros], ["paid-m-v1", 604, "ref-2026-12", 166, 618]);
+    assert.deepEqual([row.priceId, row.costMicros, row.shadowPriceId, row.shadowMicros, row.holdMicros], ["paid-m-v1", 604, "ref-2026-12", 166, 619]);
+    assert.equal(row.reasoningTokens, undefined, "no reasoning count was reported, so none is recorded");
     // 104 × $0.15/M + 250 × $0.60/M = 15.6 + 150 = 165.6 → 166
     assert.deepEqual(tenantCounter(), { spent: 166, held: 0 });
   });
@@ -126,12 +130,12 @@ describe("money", () => {
       const hold = await reserved({ attemptNo: index + 1 });
       await hold.settle({ usage: { ...counts, estimated: false } as unknown as typeof USAGE, outcome: "ok", detail: "stop" });
     }
-    // 115 × $1/M + 1,000 × $2/M = 2,115 each: the hold, billed as it was reserved.
+    // 125 × $1/M + 1,000 × $2/M = 2,125 each: the hold, billed as it was reserved.
     assert.deepEqual(
       ledger.rows.map((row) => [row.inputTokens, row.outputTokens, row.usageSource, row.costMicros, row.holdMicros, row.detail]),
-      Array(3).fill([115, 1_000, "estimated", 2_115, 2_115, "stop; usage unpriceable, billed at the hold"]),
+      Array(3).fill([125, 1_000, "estimated", 2_125, 2_125, "stop; usage unpriceable, billed at the hold"]),
     );
-    assert.deepEqual(tenantCounter(), { spent: 3 * 2_115, held: 0 });
+    assert.deepEqual(tenantCounter(), { spent: 3 * 2_125, held: 0 });
     assert.deepEqual(events("usage_unpriceable").map((fields) => [fields.inputType, fields.outputType]), [
       ["object", "string"],
       ["number", "number"],
@@ -147,37 +151,64 @@ describe("money", () => {
   });
 
   it("refuses an attempt the tenant's budget can't hold, naming the scope and when it resets", async () => {
-    await reserved(); // 618 held
-    await reserved(); // 1,236
-    await reserved(); // 1,854
+    await reserved(); // 619 held
+    await reserved(); // 1,238
+    await reserved(); // 1,857
     const refused = await money.reserve(attempt());
     assert.deepEqual(refused, { status: "denied", scope: "tenant acme", resetsAt: Date.UTC(2026, 11, 10) });
-    assert.deepEqual(tenantCounter(), { spent: 0, held: 1_854 });
+    assert.deepEqual(tenantCounter(), { spent: 0, held: 1_857 });
     assert.equal(events("budget_denied").length, 1);
   });
 
   it("a feature with its own cap is refused by that cap, and nothing is held anywhere", async () => {
-    await reserved({ feature: "search" }); // 618 of the feature's 700
+    await reserved({ feature: "search" }); // 619 of the feature's 700
     const refused = await money.reserve(attempt({ feature: "search" }));
     assert.equal(refused.status === "denied" && refused.scope, "feature acme/search");
-    assert.deepEqual(tenantCounter(), { spent: 0, held: 618 });
+    assert.deepEqual(tenantCounter(), { spent: 0, held: 619 });
   });
 
   it("with Valkey down, spends a small allowance (logged), then refuses", async () => {
     build({ offlineAllowanceMicros: 1_000 });
     store.down = true;
-    const first = await reserved(); // 618 of 1,000
+    const first = await reserved(); // 619 of 1,000
     assert.equal(events("budget_offline").length, 1);
     assert.deepEqual(await money.reserve(attempt()), { status: "unavailable" });
     assert.equal(events("budget_store_unavailable").length, 1);
 
-    // Back up: the offline attempt only adds its spend (it was never held in Valkey), and the allowance resets.
+    // Back up: the offline attempt only adds its spend (it was never held in Valkey).
     store.down = false;
     await first.settle({ usage: USAGE, outcome: "ok", detail: "stop" });
     assert.deepEqual(store.settles.at(-1), { holdId: first.attemptId, holdMicros: 0, actualMicros: 166 });
     await reserved();
+  });
+
+  it("keeps the offline allowance per hour: a store that comes back for one request doesn't reset it (checkpoint 2)", async () => {
+    build({ offlineAllowanceMicros: 1_000 });
     store.down = true;
+    await reserved(); // 619 of this hour's 1,000
+    store.down = false;
+    await reserved(); // the store answers once…
+    store.down = true;
+    assert.deepEqual(await money.reserve(attempt()), { status: "unavailable" }, "…and the allowance is still spent");
+    clock = NOW + 3_600_000; // the next window
     await reserved();
+    assert.deepEqual(
+      events("budget_offline").map((fields) => fields.offlineMicros),
+      [619, 619],
+    );
+  });
+
+  it("charges a hold overrun in full and logs it: thinking a provider let run past max_tokens", async () => {
+    const hold = await reserved({ sent: { ...SENT, max_tokens: 100 } }); // 79 held
+    await hold.settle({ usage: { inputTokens: 104, outputTokens: 400, reasoningTokens: 300, estimated: false }, outcome: "ok", detail: "stop" });
+    // 104 × $0.15/M + 400 × $0.60/M = 15.6 + 240 = 255.6 → 256
+    assert.deepEqual(tenantCounter(), { spent: 256, held: 0 });
+    assert.equal(ledger.rows[0]?.reasoningTokens, 300);
+    const [overrun] = events("hold_overrun");
+    assert.deepEqual([overrun?.holdMicros, overrun?.actualMicros, overrun?.maxTokens, overrun?.outputTokens, overrun?.reasoningTokens], [79, 256, 100, 400, 300]);
+    const within = await reserved({ attemptNo: 2 });
+    await within.settle({ usage: USAGE, outcome: "ok", detail: "stop" });
+    assert.equal(events("hold_overrun").length, 1, "a settle inside its hold isn't an overrun");
   });
 
   it("with Postgres down, logs the row as ledger_write_failed and still settles", async () => {
@@ -191,6 +222,39 @@ describe("money", () => {
     assert.deepEqual(tenantCounter(), { spent: 166, held: 0 });
   });
 
+  it("replays ledger_write_failed lines into the ledger once, however often they're read (checkpoint 2)", async () => {
+    const hold = await reserved({ prompt: { id: "ticket-triage", version: 2 }, suspicious: ["json_blob", "role_marker"] });
+    ledger.down = true;
+    await hold.settle({ usage: { ...USAGE, reasoningTokens: 40 }, outcome: "ok", detail: "stop" });
+    // The log as the JSON-lines logger writes it, with the line twice and some noise around it.
+    const line = log.entries
+      .filter((entry) => entry.event === "ledger_write_failed")
+      .map((entry) => JSON.stringify({ ts: "2026-12-09T12:00:01.000Z", event: entry.event, ...entry.fields }))
+      .join("");
+    const text = [JSON.stringify({ event: "chat", outcome: "ok" }), line, line, '{"event":"ledger_write_failed", broken', JSON.stringify({ event: "ledger_write_failed", attemptId: "nope" })].join("\n");
+    const { rows, unreadable } = rowsFromLog(text);
+    assert.equal(rows.length, 1, "the same attempt logged twice is one row");
+    assert.deepEqual(unreadable.map((entry) => entry.line), [4, 5]);
+    assert.match(unreadable[0]?.problem ?? "", /not JSON/);
+    const [replayed] = rows;
+    assert.deepEqual(
+      [replayed?.attemptId, replayed?.tenant, replayed?.promptVersion, replayed?.suspicious, replayed?.shadowMicros, replayed?.holdMicros, replayed?.reasoningTokens, replayed?.startedAt instanceof Date],
+      [hold.attemptId, "acme", 2, ["json_blob", "role_marker"], 166, 619, 40, true],
+    );
+    ledger.down = false;
+    assert.equal(await ledger.record(replayed!), true);
+    assert.equal(await ledger.record(replayed!), false, "a second replay writes nothing");
+    assert.equal(ledger.rows.length, 1);
+  });
+
+  it("registers each price id once and refuses one reused with other numbers (checkpoint 2)", async () => {
+    assert.deepEqual(await ledger.registerPrices([SHADOW, { id: "paid-m-v1", inputMicrosPerMTok: 1, outputMicrosPerMTok: 2 }]), []);
+    assert.deepEqual(await ledger.registerPrices([SHADOW]), [], "the same numbers again are fine: every start registers them");
+    assert.deepEqual(await ledger.registerPrices([{ ...SHADOW, outputMicrosPerMTok: 700_000 }]), [
+      'price "ref-2026-12" was 150000 / 600000 µ$ per million tokens when first used; the config now says 150000 / 700000. A changed price needs a new id, so old rows keep their meaning',
+    ]);
+  });
+
   it("a settle that can't reach Valkey is logged; the hold is left to expire", async () => {
     const hold = await reserved();
     store.down = true;
@@ -201,6 +265,6 @@ describe("money", () => {
 
   it("an attempt with less max_tokens left (a continuation) holds less", async () => {
     const hold = await reserved({ sent: { ...SENT, max_tokens: 100 } });
-    assert.equal(hold.micros, 78); // 115 × $0.15/M + 100 × $0.60/M = 77.25: the sum is rounded up once
+    assert.equal(hold.micros, 79); // 125 × $0.15/M + 100 × $0.60/M = 78.75: the sum is rounded up once
   });
 });

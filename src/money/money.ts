@@ -4,14 +4,22 @@
  *
  *   reserve ─► call ─► ledger row ─► settle      (an attempt that answered)
  *   reserve ─► call fails before any text ─► release   (no row: assumed free)
+ *   reserve ─► first-token timeout ─► estimated input-only row ─► settle
  *
- * - The hold is the worst case: the estimated input plus a margin, and all of
- *   the attempt's max_tokens, at the budget's price (real or shadow).
+ * - The hold is the worst case: the estimated input plus a margin (20%: the
+ *   estimate runs 17% low on code), and all of the attempt's max_tokens, at
+ *   the budget's price (real or shadow). A thinking model's thoughts count
+ *   inside max_tokens, so the hold covers them; a provider that lets thinking
+ *   run past it is charged what it reports at settle, and the overrun is
+ *   logged as hold_overrun (checkpoint 2).
  * - Ledger first, then settle: a crash in between leaves a hold that expires
  *   and a counter the rebuild corrects, never money spent with no record.
- * - If Valkey can't be reached, this instance may spend a small allowance
- *   (logged), then refuses. If Postgres can't be reached, the row goes to the
- *   log as `ledger_write_failed` and the counters are still settled.
+ * - If Valkey can't be reached, this instance may spend a small allowance per
+ *   time window (logged), then refuses. The allowance comes back when the
+ *   window ends, not when Valkey answers once, so a flapping Valkey can't
+ *   reset it (checkpoint 2). If Postgres can't be reached, the row goes to the
+ *   log as `ledger_write_failed` and the counters are still settled;
+ *   `npm run money:replay` writes those rows later.
  *
  * Nothing here throws into a request: store failures become a refusal (before
  * the call) or a log line (after it).
@@ -91,8 +99,13 @@ export interface MoneyOptions {
 
 export function createMoney({ config, store, ledger, log, prefix = "fl:", now = Date.now }: MoneyOptions): Money {
   const basisPrice = (target: ResolvedTarget) => (config.budgetBasis === "shadow" ? config.shadowPrice : priceOf(target));
-  /** Spent by this instance while Valkey was unreachable, since it was last reachable. */
-  let offlineMicros = 0;
+  /** Spent by this instance while Valkey was unreachable, in the current window. */
+  let offline = { windowStartedAt: 0, micros: 0 };
+  /** The offline spend so far in the window `at` falls in (a new window starts at 0). */
+  const offlineSpent = (at: number) => {
+    if (at - offline.windowStartedAt >= config.offlineWindowMs) offline = { windowStartedAt: at, micros: 0 };
+    return offline.micros;
+  };
 
   return {
     knowsTenant: (tenant) => Object.hasOwn(config.tenants, tenant),
@@ -116,10 +129,9 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
       const attemptId = randomUUID();
       const where = { requestId: attempt.requestId, attemptId, tenant: attempt.tenant, feature: attempt.feature };
 
-      let offline = false;
+      let wentOffline = false;
       try {
         const result = await store.reserve(scopes, { id: attemptId, micros, nowMs: startedAt, expiresAtMs: startedAt + route.deadlineMs + config.holdGraceMs });
-        offlineMicros = 0;
         if (!result.ok) {
           log("budget_denied", { ...where, scope: result.refusedBy.label, holdMicros: micros });
           // "tenant acme" → tenant: the metric says which kind of cap refused, the ledger and logs say whose.
@@ -127,17 +139,18 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
           return { status: "denied", scope: result.refusedBy.label, resetsAt: nextUtcMidnight(startedAt) };
         }
       } catch (error) {
-        if (offlineMicros + micros > config.offlineAllowanceMicros) {
-          log("budget_store_unavailable", { ...where, error: errorName(error), offlineMicros, holdMicros: micros });
+        const spent = offlineSpent(startedAt);
+        if (spent + micros > config.offlineAllowanceMicros) {
+          log("budget_store_unavailable", { ...where, error: errorName(error), offlineMicros: spent, holdMicros: micros });
           return { status: "unavailable" };
         }
-        offlineMicros += micros;
-        offline = true;
-        log("budget_offline", { ...where, error: errorName(error), offlineMicros, allowanceMicros: config.offlineAllowanceMicros });
+        offline.micros = spent + micros;
+        wentOffline = true;
+        log("budget_offline", { ...where, error: errorName(error), offlineMicros: offline.micros, allowanceMicros: config.offlineAllowanceMicros, windowMs: config.offlineWindowMs });
       }
 
       // An offline hold never reached Valkey: settling it only adds the spend.
-      const heldMicros = offline ? 0 : micros;
+      const heldMicros = wentOffline ? 0 : micros;
       let done = false;
       const settleCounters = async (actualMicros: number, event: "settle" | "release") => {
         try {
@@ -187,6 +200,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               ...(attempt.traceId !== undefined ? { traceId: attempt.traceId } : {}),
               inputTokens: usage.inputTokens,
               outputTokens: usage.outputTokens,
+              ...(usage.reasoningTokens !== undefined ? { reasoningTokens: usage.reasoningTokens } : {}),
               usageSource: usage.estimated ? "estimated" : "exact",
               priceId: price.id,
               costMicros: cost,
@@ -207,6 +221,11 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               log("ledger_write_failed", { error: errorName(error), ...flatten(row) });
             }
             const counted = config.budgetBasis === "shadow" ? shadow : cost;
+            if (counted > micros) {
+              // More than the worst case: a provider that let thinking (or the answer) run past max_tokens, or an
+              // input the estimate undercounted by more than the margin. Charged in full; logged so it's seen.
+              log("hold_overrun", { ...where, holdMicros: micros, actualMicros: counted, maxTokens: outputWorstCase, outputTokens: usage.outputTokens, reasoningTokens: usage.reasoningTokens });
+            }
             // Spend velocity on the budget's basis. No tenant label: per-tenant spend is the ledger's job.
             meters().cost.add(counted, { route: route.name, provider: target.providerName, model: target.model, basis: config.budgetBasis });
             await settleCounters(counted, "settle");
