@@ -49,8 +49,10 @@ curl -s http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/
       <tr><td><code>npm run measure:money</code></td><td>Bursts, double charges, the crash leak</td></tr>
       <tr><td><code>npm run measure:overhead</code></td><td>Latency added; <code>--concurrency N</code>; <code>--self-check</code></td></tr>
       <tr><td><code>npm run measure:telemetry</code></td><td>Ledger, traces, metrics matched</td></tr>
-      <tr><td><code>npm run eval:prompts</code> · <code>prompts:lock</code></td><td>Compare prompt versions · release them</td></tr>
+      <tr><td><code>npm run eval:prompts</code></td><td>Compare prompt versions on the 60 tickets (<code>--models mistral</code>, or <code>--route &lt;name&gt;</code> for every Ollama model on a route)</td></tr>
+      <tr><td><code>npm run prompts:lock</code></td><td>Release prompts; <code>--check</code> fails on a changed file; <code>--grows-from &lt;ref&gt;</code> fails if the lock lost or changed an entry (CI)</td></tr>
       <tr><td><code>npm run keys -- create --tenant demo --routes test --rate 60</code></td><td>A tenant key, shown once; also <code>list</code>, <code>revoke</code></td></tr>
+      <tr><td><code>npm run money:replay -- --log gateway.log</code></td><td>Write the rows logged as <code>ledger_write_failed</code> into the ledger, once each (<code>--dry-run</code> first); then rebuild</td></tr>
       <tr><td><code>npm run money:rebuild -- --config …</code></td><td>Reset today's counters from the ledger (<code>--dry-run</code> first)</td></tr>
       <tr><td><code>npm run handbook</code></td><td>Rebuild and check this handbook</td></tr>
     </table>

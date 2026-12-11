@@ -9,10 +9,10 @@
   <figure class="info">
     <figcaption><span class="info-tag">Layers</span> The way in, outside in</figcaption>
     <ol class="funnel">
-      <li><b>Tenant key</b><span><code>Bearer flm_live_…</code>, before the body is read</span><em class="exit">401 · 503</em></li>
-      <li><b>Route scope</b><span>the routes the key may use</span><em class="exit">403</em></li>
-      <li><b>Tenant</b><span>the key decides who pays</span><em class="exit">403</em></li>
-      <li><b>Rate</b><span>per-key requests per minute, per process</span><em class="exit">429</em></li>
+      <li><b>Tenant key</b><span><code>Bearer flm_live_…</code> (any case); failed keys limited per address</span><em class="exit">401 · 429 · 503</em></li>
+      <li><b>Rate</b><span>per-key requests per minute, per process, before the body is read</span><em class="exit">429</em></li>
+      <li><b>Route scope</b><span>the routes the key may use; a 404 lists only those</span><em class="exit">403 · 404</em></li>
+      <li><b>Tenant</b><span>the key decides who pays; no budget is a 403</span><em class="exit">403</em></li>
       <li><b>Redaction</b><span>emails, phones, card, Aadhaar, PAN → placeholders</span></li>
       <li><b>Injection flags</b><span>recorded, never acted on</span></li>
       <li><b>Egress</b><span>allowed addresses only, no link-local, no redirects</span></li>
@@ -23,8 +23,10 @@
   <h2>Remember</h2>
   <ul>
     <li><strong>Prompt defences aren't the boundary:</strong> Lesson 7's injected tickets changed a field in 7 of 8, even with random-tag delimiters and a warning.</li>
-    <li><strong>Keys:</strong> only SHA-256 hashes in Postgres; lookups cached 5 s.</li>
-    <li><strong>Redaction:</strong> providers see placeholders (<code>&lt;EMAIL_1&gt;</code>), restored on the way out. Names and street addresses aren't caught.</li>
+    <li><strong>Keys:</strong> only SHA-256 hashes in Postgres; lookups cached 5 s, oldest entry evicted first. Each address gets 30 failed keys a minute, then a 429.</li>
+    <li><strong>Order:</strong> key → rate → body → JSON → route → tenant. A key over its rate never gets its body read.</li>
+    <li><strong>Redaction:</strong> providers see placeholders (<code>&lt;EMAIL_1&gt;</code>), restored on the way out. Output checks see the placeholders too. Names and street addresses aren't caught.</li>
+    <li><strong>Feature caps stop accidents, not a caller:</strong> the key fixes the tenant, the header names the feature.</li>
     <li><strong>Flags record, never gate:</strong> an early version flagged every Hindi ticket; a gate would have refused them all.</li>
     <li><strong>Logs:</strong> IDs, counts and a key's prefix only.</li>
   </ul>
@@ -39,8 +41,36 @@
     </div>
   </div>
 
+  <div class="callout finding">
+    <div class="label">Found at Stop 14 (11 Dec 2026)</div>
+    <ul>
+      <li><strong>Holds:</strong> the 20 cases change no decision. Planted personal data never reached the provider, even on a repair, where the model's restored first answer is sent back: the chat handler redacts every message again.</li>
+      <li><strong>Made-up keys reach Postgres one for one:</strong> 10,000 well-formed keys meant 10,000 lookups, and nothing limits them. They also fill the key cache, which is then cleared whole. If Postgres fails after that, every tenant gets a 503 at once, instead of riding the 5&nbsp;s cache.</li>
+      <li><strong>The rate limit comes last:</strong> it's taken after the body is read and parsed and the route is found. Bodies that aren't JSON and unknown routes never count (a key allowed 3 a minute sent 10 of them, then 3 good requests). A key over its rate still gets ~1&nbsp;MB bodies read.</li>
+      <li><strong>A key scoped to one route learns them all:</strong> an unknown route's 404 lists every configured route, and an unknown prompt lists every prompt.</li>
+      <li><strong>The caller picks the feature:</strong> the key fixes the tenant, but the header names the feature. A capped feature got a 402, and the same request under another feature name got a 200. Feature caps stop accidents, not a caller.</li>
+      <li><strong>The output checks see restored values:</strong> the model wrote 7 words with placeholders, and the checks got 9. A word rule can fail on text the model can't change, and error messages quote the real values.</li>
+      <li><strong>The config accepts listening on <code>0.0.0.0</code> with no keys.</strong> Anyone who can reach the gateway then names their own tenant.</li>
+      <li><strong>Egress misses two metadata forms:</strong> <code>[::ffff:169.254.169.254]</code> (IPv4 written as IPv6) and <code>[fd00:ec2::254]</code> (AWS's IPv6 metadata address) are accepted. A decimal <code>2852039166</code> is caught, because URL parsing rewrites it.</li>
+      <li><strong><code>bearer</code> in lower case is a 401;</strong> HTTP says the scheme name is case-insensitive.</li>
+      <li><strong>The flags caught 14 of 15 text attacks,</strong> and the one missed has no attack text. The patterns and those cases were written together, so the number says little: exercise 6's cases are their first independent test.</li>
+    </ul>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided at checkpoint 2 (11 Dec 2026) · built</div>
+    <p>Failed keys are limited per client address (<code>auth.failedKeysPerMinute</code>, 30) and the key cache evicts its oldest entry instead of clearing. The rate is taken right after the key check. A 404 lists only the routes the key may use. Feature caps are documented as accident limits. Checks run on the model's text with placeholders, and values are restored after. The config refuses a non-loopback host without keys. Egress refuses <code>::ffff:</code>-mapped metadata addresses and <code>fd00:ec2::254</code>. <code>bearer</code> is accepted in any case.</p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>node scripts/walkthrough/stop14.ts   # no Docker
+node --test test/adversarial.test.ts</code></pre>
+    <p>Made-up keys from one address and from many, the cache under 10,000 junk keys, the order of the server's checks, what a scoped key learns, who picks the feature, personal data on the repair path, and config the gateway refuses.</p>
+  </div>
+
   <div class="callout call">
     <div class="label">Exercise 6 · the first 10 adversarial cases</div>
-    <p>Write ten more attacks in <code>test/adversarial/yours.ts</code> (spec: <a class="file" data-path="test/adversarial.test.ts">test/adversarial.test.ts</a>) to reach 30: try other languages, role-play, request fields.</p>
+    <p>Write ten more attacks in <code>test/adversarial/yours.ts</code> (spec: <a class="file" data-path="test/adversarial.test.ts">test/adversarial.test.ts</a>) to reach 30: try other languages, role-play, request fields, personal data hidden in the attack. Stop 14 also found ways to get planted personal data past redaction. They're held back until your ten are in, because finding them is part of the exercise.</p>
   </div>
 </section>

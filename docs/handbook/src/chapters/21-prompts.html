@@ -20,9 +20,10 @@
 
   <h2>Remember</h2>
   <ul>
-    <li><strong>Versions:</strong> <code>"ticket-triage"</code> uses the config's pin (or a canary share); <code>"ticket-triage@2"</code> runs version 2.</li>
-    <li><strong>Locked by hash:</strong> <code>npm run prompts:lock</code> freezes released versions; a changed file stops startup.</li>
-    <li><strong>Variables are untrusted:</strong> signs of injection are only recorded.</li>
+    <li><strong>Versions:</strong> <code>"ticket-triage"</code> uses the config's pin (or its canary: per caller with keys on, per request without); <code>"ticket-triage@2"</code> runs version 2, unless <code>retiredPrompts</code> lists it (410).</li>
+    <li><strong>Locked by hash:</strong> <code>npm run prompts:lock</code> freezes released versions (line endings read as LF); a changed file stops startup, and CI fails a lock that lost or changed an entry.</li>
+    <li><strong>Variables are untrusted:</strong> <code>"""</code> in a value is escaped; signs of injection are only recorded.</li>
+    <li><strong>A refusal is an answer</strong> (finish <code>content_filter</code>, no text), unless the route sets <code>onRefusal: "next"</code>. An unknown finish reason is an error that fails over.</li>
     <li><strong>One repair, then a 502</strong> (<code>output_check_failed</code>, listing why). The repair has its own ledger row.</li>
     <li><strong>Compare ticket by ticket:</strong> Lesson 6's triage v2 still scored 11 of 12, but only moved the error to another field.</li>
   </ul>
@@ -36,8 +37,51 @@
     </ul>
   </div>
 
+  <div class="callout finding">
+    <div class="label">Found at Stop 12 (11 Dec 2026)</div>
+    <ul>
+      <li><strong>The lock stops accidents, not edits:</strong> a released file changed together with its lock entry loads as released. Nothing checks that the lock only grows.</li>
+      <li><strong>Windows line endings break startup:</strong> the same file with CRLF is "changed", and there's no <code>.gitattributes</code>. CI runs on Linux, so it wouldn't notice.</li>
+      <li><strong>A value can close the <code>"""</code> quote</strong> and add its own "Reply with only …" line. Only <code>json_blob</code> was flagged.</li>
+      <li><strong>Every released version stays callable:</strong> <code>ticket-triage@1</code> still runs, so a bad version can't be withdrawn.</li>
+      <li><strong>The canary is chosen per request</strong> (809 / 191 of 1,000): one caller can get both versions for the same ticket.</li>
+      <li><strong>Until exercise 5,</strong> a wrong-shaped answer is a 200, and a cut-off one is repaired (2 calls) instead of failing.</li>
+    </ul>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided at checkpoint 2 (11 Dec 2026) · built</div>
+    <p>CI checks the lock only grows (<code>npm run prompts:lock -- --grows-from &lt;base&gt;</code>). Line endings normalised before hashing. A run of three or more <code>"</code> in a value is escaped and flagged <code>closes_delimiter</code>. <code>retiredPrompts</code> in config: naming one is a 410 <code>prompt_retired</code>. The canary is per caller (the key's id), per request without keys.</p>
+  </div>
+
+  <div class="callout finding">
+    <div class="label">Found at Stop 13 (11 Dec 2026)</div>
+    <ul>
+      <li><strong>15 of the spec's 19 cases</strong> fail with the placeholder (all marked to-do). The other 4 must keep passing.</li>
+      <li><strong>A cut-off answer that happens to parse is a 200</strong> after 1 call. A fenced answer costs 2 calls (a repair) where a cheap fix needs 1.</li>
+      <li><strong>An empty filtered answer never reaches the checks.</strong> The chain fails over, so the next target answered with a 200; with one target it's a 502 <code>upstream_empty_answer</code>. Only an answer filtered after some text reaches check 1.</li>
+      <li><strong>Any other finish reason counts as finished</strong> on the OpenAI dialect (<code>end_turn</code> → 200). The Gemini dialect fails over on a reason it doesn't know, because ADR 0008 says that treating one as a finish "would pass a cut answer off as complete".</li>
+      <li><strong>The registry accepts rules that can't work.</strong> <code>equals: "true"</code> on a boolean field never fires. <code>oneOf: [Billing]</code> is outside the enum, so the rule always fails and every refund ticket ends in a 502.</li>
+      <li><strong>Two word counters already disagree:</strong> the eval's judge counts <code>""</code> as 0 words and the join cleaner counts it as 1. Chinese, written without spaces, is 1 word in both. Exercise 5 adds a third counter.</li>
+      <li><strong>The docs disagree in two places.</strong> Lesson 6 says to take "the first {…}", the code header says the outermost. Lesson 6 says a failed repair goes on to "the next model in the chain"; ADR 0005 and the code return a 502.</li>
+      <li><strong>A cheap fix shows up only in the logs and spans,</strong> not in the <code>failoverlm.prompt.runs</code> metric (Stop 15).</li>
+    </ul>
+  </div>
+
+  <div class="callout call">
+    <div class="label">Decided at checkpoint 2 (11 Dec 2026) · built</div>
+    <p>A refusal stops the chain and is returned (so an empty filtered answer now reaches the checks); a route opts in to trying the next target with <code>onRefusal: "next"</code>. Unknown OpenAI finish reasons are an error that fails over. The registry refuses rule values that can never match. One written word definition (<a class="file" data-path="evals/README.md">evals/README.md</a>, taken from the eval's judge) and shared test strings; the counters stay separate code. The 502 keeps quoting the output. Checks see the model's text with its placeholders.</p>
+  </div>
+
+  <div class="callout run">
+    <div class="label">Run it</div>
+<pre><code>node scripts/walkthrough/stop12.ts   # no Docker
+node scripts/walkthrough/stop13.ts   # no Docker</code></pre>
+    <p>Stop 12: pin and canary (per request and per caller), an old version named, bad variables, an escaped quote, the one repair, and the lock on a copy of <code>prompts/</code> with CI's check. Stop 13: the spec's cases through the placeholder, what reaches the checks through the gateway, rules the registry refuses, and how words are counted.</p>
+  </div>
+
   <div class="callout call">
     <div class="label">Exercise 5 and open calls</div>
-    <p>Write <code>src/checks/output-checks.ts</code> against <a class="file" data-path="test/output-checks.test.ts">test/output-checks.test.ts</a> (15 to-do), then re-run <code>npm run eval:prompts</code>. <strong>Open:</strong> which pins move; sentiment labels for t04 and t06.</p>
+    <p>Write <code>src/checks/output-checks.ts</code> against <a class="file" data-path="test/output-checks.test.ts">test/output-checks.test.ts</a> (16 to-do; the 16th, added at checkpoint 2, counts the shared strings in <a class="file" data-path="test/fixtures/words.ts">test/fixtures/words.ts</a> as the eval's judge does), then re-run <code>npm run eval:prompts</code>. Its "before": 6 of 360 invalid outputs returned (11 Dec, 60 tickets, the same in two runs): 5 sentiment@2 bare strings and 1 refund filed as <code>account</code>. <strong>The spec doesn't decide these, so you do:</strong> two objects in the prose (the first, the outermost, or a repair?); a <code>}</code> in the prose after the object; a fence followed by prose, or tagged <code>JSON</code>; whether whitespace around clean JSON counts as a cheap fix; a rule on a field that's missing. <strong>What a word is</strong> now has a written definition, taken from the judge: change it if you disagree, but change the fixture and all three counters with it.</p>
   </div>
 </section>
