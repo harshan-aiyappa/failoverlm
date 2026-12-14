@@ -77,8 +77,8 @@ export function startAttemptSpan(
 
 /**
  * Ends a span with an outcome. Its status follows the SLI: good is OK, bad is an error with the
- * outcome as its message, and excluded (the caller's own refusals, a caller that left) is left
- * unset, as OpenTelemetry advises for a server's 4xx.
+ * outcome as its message, and excluded (the caller's own refusals, a caller that left mid-answer)
+ * is left unset, as OpenTelemetry advises for a server's 4xx.
  */
 export function endSpan(span: Span | undefined, outcome: string, attributes: Attributes = {}): void {
   if (span === undefined) return;
@@ -150,9 +150,11 @@ export function resetMeters(): void {
  * a request past it ends deadline_exceeded, never ok.
  *
  * Refusals the caller caused (bad request, no key, wrong route, its own budget or rate) are
- * excluded, not bad: they are the gateway doing its job. A caller that left (client_closed) is
- * excluded too. Everything else is bad, including every target being rate-limited: the caller
- * didn't get an answer, whoever's fault it was.
+ * excluded, not bad: they are the gateway doing its job. A caller that left after its answer had
+ * started (client_closed) is excluded too: it was being served. A caller that left before any of
+ * its answer arrived (abandoned) is bad: that is what an outage looks like when callers time out
+ * first (Stop 15, 11 Dec 2026; docs/slo.md). Everything else is bad, including every target being
+ * rate-limited: the caller didn't get an answer, whoever's fault it was.
  */
 export function sli(outcome: string): "good" | "bad" | "excluded" {
   if (GOOD.has(outcome)) return "good";

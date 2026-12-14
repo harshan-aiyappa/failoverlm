@@ -1,6 +1,6 @@
 <section class="chapter" id="observability">
   <header class="chapter-head">
-    <div class="kicker">Part 3 · S7 · checkpoint 2 · your exercise 7</div>
+    <div class="kicker">Part 3 · S7 · checkpoint 2 · exercise 7</div>
     <h1>Observability and evaluation</h1>
     <p class="lead">Every request becomes one trace and one counted outcome, and every cost row points at its trace.</p>
     <div class="files"><a class="file" data-path="src/telemetry.ts">telemetry.ts</a><a class="file" data-path="src/telemetry-sdk.ts">telemetry-sdk.ts</a><a class="file" data-path="observability/grafana-dashboards.yaml">observability/</a><a class="file" data-path="docs/slo.md">docs/slo.md</a><a class="file" data-path="docs/decisions/0007-observability.md">ADR 0007</a></div>
@@ -97,8 +97,14 @@ npm run eval:prompts -- --route default                  # every Ollama model on
     <p>Stop 15: how each request is judged, callers who give up during an outage, what the counters and the "Good requests" stat make of it, and the root span that now outlives a caller who leaves. Stop 16: interval widths, the smallest provable win, the relabel, what the 60 tickets hold, and which versions are served where they were never evaluated. Run the eval twice and compare the "Every case" tables.</p>
   </div>
 
-  <div class="callout call">
-    <div class="label">Exercise 7 · docs/slo.md (design, not code)</div>
-    <p>The SLI and why, the SLO and why that number, the error budget, burn-rate alerts, and the first six dashboard panels (spec: <a class="file" data-path="test/slo-doc.test.ts">test/slo-doc.test.ts</a>). <strong>Stop 15 leaves you these to settle:</strong> when a caller who leaves should count; whether slow can be bad, and how slow; whether a filtered answer is good; what fires when nothing is counted at all (every caller gone, or the gateway itself down); and which six panels, given that two instruments have none.</p>
+  <div class="callout measured">
+    <div class="label">Exercise 7 · given 14 Dec 2026, tested · <a class="file" data-path="docs/slo.md">docs/slo.md</a></div>
+    <ul>
+      <li><strong>A caller who leaves before any of its answer arrives is <code>abandoned</code>, and bad.</strong> Leaving mid-answer stays <code>client_closed</code>, excluded. The line is "had anything reached the caller" (the headers go out with the first text), not a time limit. The new <code>telemetry</code> test fails on the old line.</li>
+      <li><strong>SLO: 99.5% good over 30 days</strong>, error budget 0.5%. Free hosted targets and one machine make 99.9% a pager on every quota-heavy day.</li>
+      <li><strong>Three burn-rate alerts:</strong> 14.4× over 1 h and 5 min (page), 6× over 6 h and 30 min (page), 1× over 3 days and 6 h (ticket), in <a class="file" data-path="observability/alerts/failoverlm-slo.rules.yml">failoverlm-slo.rules.yml</a>.</li>
+      <li><strong>Shown to fire:</strong> promtool 3.16 feeds six synthetic traffic patterns (<a class="file" data-path="test/alerts.test.ts">alerts.test.ts</a>). Stop 15's outage pages as <code>abandoned</code> and pages nobody counted the old way; 0.2% bad fires nothing. A 20× threshold fails the test.</li>
+      <li><strong>Settled from Stop 15:</strong> slow is good inside the deadline; filtered is good on a chat, bad on a prompt run; the gateway itself down isn't counted at all, so it needs a scrape alert from the deployment (a known limit). No new panels: six existing ones named for on-call.</li>
+    </ul>
   </div>
 </section>

@@ -5,7 +5,9 @@
  *   npm run measure:overhead -- --self-check     the harness against itself: its own noise floor
  *
  * Options: --pairs 200 (measured pairs), --warmup 20 (discarded pairs),
- * --concurrency 1 (pairs in flight at once: overhead under load).
+ * --concurrency 1 (pairs in flight at once: overhead under load),
+ * --fallback (the route gets a second target, never called: with someone who could continue the
+ * answer, the gateway holds back the unfinished last word, as on any route with a fallback).
  *
  * The gateway runs as its own process, as it would in production, in front of
  * an in-process fake provider with fixed timing. Each pair is one request
@@ -30,6 +32,7 @@ const { values } = parseArgs({
     pairs: { type: "string", default: "200" },
     warmup: { type: "string", default: "20" },
     concurrency: { type: "string", default: "1" },
+    fallback: { type: "boolean", default: false },
   },
 });
 const pairs = Number(values.pairs);
@@ -40,7 +43,8 @@ if (!Number.isInteger(pairs) || pairs < 1 || !Number.isInteger(warmup) || warmup
   process.exit(1);
 }
 const load =
-  concurrency === 1 ? "one request at a time" : `${concurrency} pairs at once (${concurrency} requests in flight, about half through the gateway)`;
+  (concurrency === 1 ? "one request at a time" : `${concurrency} pairs at once (${concurrency} requests in flight, about half through the gateway)`) +
+  (values.fallback ? ", on a route with a fallback target (never called)" : ", on a route with one target");
 
 // A provider with fixed, known timing: 50 ms to the first token, 5 ms between tokens.
 const fake = await startFakeProvider({ defaultScenario: { firstTokenDelayMs: 50, tokenDelayMs: 5, text: DEFAULT_TEXT } });
@@ -55,7 +59,7 @@ try {
     console.log("Both sides are the same path, so 'added' is the harness's own noise.\n");
     console.log(formatReport(report, { baseline: "direct A", candidate: "direct B" }));
   } else {
-    const gatewayUrl = await startGateway(fake.baseUrl, cleanups);
+    const gatewayUrl = await startGateway(fake.baseUrl, values.fallback, cleanups);
     const viaGateway = () => timeStream(`${gatewayUrl}/v1/chat/completions`, { model: "test", stream: true, messages: message });
     const report = await measureOverhead({ baseline: direct, candidate: viaGateway, pairs, warmup, concurrency });
     console.log(`Gateway overhead: ${pairs} pairs after ${warmup} warm-up pairs, ${load}.`);
@@ -72,8 +76,8 @@ try {
   for (const cleanup of cleanups.reverse()) await cleanup();
 }
 
-/** Starts scripts/gateway.ts as a child process with one route to the fake; returns its URL. */
-async function startGateway(fakeBaseUrl: string, cleanups: (() => Promise<void>)[]): Promise<string> {
+/** Starts scripts/gateway.ts as a child process with one route to the fake (and a fallback, never called); returns its URL. */
+async function startGateway(fakeBaseUrl: string, fallback: boolean, cleanups: (() => Promise<void>)[]): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "failoverlm-overhead-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   const configPath = join(dir, "config.json");
@@ -82,7 +86,9 @@ async function startGateway(fakeBaseUrl: string, cleanups: (() => Promise<void>)
     JSON.stringify({
       server: { host: "127.0.0.1", port: 0 },
       providers: { fake: { baseUrl: fakeBaseUrl } },
-      routes: { test: { targets: [{ provider: "fake", model: "fake" }] } },
+      routes: {
+        test: { targets: [{ provider: "fake", model: "fake" }, ...(fallback ? [{ provider: "fake", model: "fake-backup" }] : [])] },
+      },
     }),
   );
 

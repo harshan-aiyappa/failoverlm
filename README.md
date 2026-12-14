@@ -6,9 +6,8 @@ One API in front of several model providers and a local model. It decides which 
 what happens when one fails, what each request costs, and who is allowed to spend what.
 
 > **Status: v1 built and both checkpoints decided; shipping by 31 January 2027.** Every "done" line below
-> is measured. Before it ships: the SLO and its burn-rate alerts (exercise 7), a first real call to
-> Gemini, the latency numbers rerun on the final code, the decision records accepted, and the release
-> checks.
+> is measured. Before it ships: a first real call to Gemini, the decision records accepted, and the
+> release checks.
 > What's left, line by line with its evidence: [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md). The
 > problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
 > built in measured slices.
@@ -78,9 +77,14 @@ v1 is done when every line here is measured. All eight are; the details and meth
 | 100+ recorded requests with full metadata | **150** requests through the real gateway on three local models; **161 of 161** rows complete |
 | A cost-versus-quality chart across the models it routes to | Below: three local models, on 40 labelled tickets |
 
-And what the gateway costs in latency (target: p95 ≤ 40 ms): **+7.9 / +10.4 ms** at the first token (p50 / p95),
-one request at a time with telemetry on, and **+6.8 / +12.6 ms** at about 950 streamed requests a second
-through one process.
+And what the gateway costs in latency (target: p95 ≤ 40 ms), on the final code: **+7.4 / +9.0 ms** at the
+first token (p50 / p95) one request at a time on a route with a fallback (+2.1 / +3.7 ms with one target, which
+skips the word hold-back), and **+7.2 / +18.3 ms** at 100 requests in flight, about 445 streamed requests a
+second through one process ([record](docs/measurements/2026-12-14-latency.md)). Telemetry adds about 0.3 ms.
+
+And when to wake someone: an SLO of 99.5% good requests over 30 days, with three burn-rate alerts that
+promtool tests show firing on synthetic outages and staying quiet on a healthy service
+([`docs/slo.md`](docs/slo.md)).
 
 ![Cost against quality for ticket triage: mistral 32 of 40 right, llama3 31 of 40, deepseek-coder 6.7B 17 of 40, at $0.05–$0.07 per 1,000 runs](docs/measurements/2026-12-09-cost-quality.svg)
 
@@ -112,10 +116,10 @@ a gateway any app can use.
 | S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | Done (PR #2, 8 Dec 2026) |
 | S2 | Before the first token: routes, timers, error classes, circuit breaker | Done (PR #3–#5, 8 Dec 2026; Retry-After fix PR #13) |
 | S3 | Mid-stream failover | Done (PR #6, 9 Dec 2026); checkpoint 1's eight calls (PR #14) and exercise 3, the join cleaner (PR #15), 10 Dec |
-| S4 | Cost ledger and budgets | Done (PR #7, 9 Dec 2026; usage fix PR #12); exercise 4, crash-safe holds in Lua: contract and spec (PR #18), scripts and the rebuild fix (14 Dec) |
+| S4 | Cost ledger and budgets | Done (PR #7, 9 Dec 2026; usage fix PR #12); exercise 4, crash-safe holds in Lua: contract and spec (PR #18), scripts and the rebuild fix (PR #20, 14 Dec) |
 | S5 | Prompt registry and output checks | Done (PR #8, 9 Dec 2026); exercise 5, the output-check pipeline (PR #17, 11 Dec) |
 | S6 | Security: keys, redaction, adversarial tests | Done (PR #9, 9 Dec 2026); exercise 6, ten more adversarial cases and redaction of disguised forms (PR #19, 14 Dec) |
-| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Built (PR #10, 9 Dec 2026); exercise 7, the SLO and its burn-rate alerts, to do |
+| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Done (PR #10, 9 Dec 2026); exercise 7, the SLO, abandoned requests counted bad and the burn-rate alerts (14 Dec) |
 | S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); a real Gemini call waits for a key; release checks to do |
 
 The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices were
@@ -131,7 +135,7 @@ npm install
 npm run check              # type check, lint, tests
 npm run fake               # the fake provider on http://127.0.0.1:8787/v1, for trying things by hand
 npm run gateway            # the gateway on http://127.0.0.1:8080, routes from config/failoverlm.example.json
-npm run measure:overhead   # the latency the gateway adds (--self-check: the harness's own noise floor; --concurrency 200: under load)
+npm run measure:overhead   # the latency the gateway adds (--self-check: the harness's own noise floor; --concurrency 100: under load; --fallback: a route with a fallback)
 npm run measure:failover   # S2's numbers: failed requests when the primary dies before the first token, calls to an open circuit
 npm run measure:midstream  # S3's numbers: failed requests when the primary dies mid-stream, time to detect a stall (--cross-dialect: across dialects)
 npm run measure:joins      # S3's clean-join rate, with real models through Ollama (local, takes minutes)
@@ -152,6 +156,7 @@ npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini
 docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway    # traces and metrics on; Grafana at http://127.0.0.1:3300
 npm run measure:telemetry  # S7's numbers: 120 prompt runs on three local models + failing chats, checked in the ledger, Tempo, Prometheus and the logs
+node --test test/alerts.test.ts   # exercise 7: the burn-rate alerts against synthetic traffic, with promtool from Docker (docs/slo.md)
 ```
 
 Without Docker, the tests that need Valkey or Postgres are skipped with a reason; CI runs them
@@ -218,7 +223,7 @@ decides.
 | [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Ready to accept |
 | [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Ready to accept |
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Ready to accept |
-| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Ready after exercise 7 |
+| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Ready to accept |
 | [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Ready after a real Gemini call |
 
 ## Licence

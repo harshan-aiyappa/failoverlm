@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-const EXERCISE = { todo: "exercise 7: write docs/slo.md (docs/learn/08)" };
+const EXERCISE = {};
 const SECTIONS = ["The SLI", "The SLO, and why that number", "The error budget", "Burn-rate alerts", "The first six panels"];
 
 describe("docs/slo.md (exercise 7)", () => {
