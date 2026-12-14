@@ -5,8 +5,8 @@ work only. Every NUMBERS row was measured again on the release candidate (the co
 d134c8d): 25 of 26 met. Requests counted by the metrics came to 211 of 212, which found a shutdown race:
 a request still writing its ledger row when the gateway stops loses its SLI count and its span. So F22 and
 M6 are back to in progress until the fix (PR #27) is merged and measured on `main`. The fresh-clone
-check (R4) met three of its four criteria; Google's free tier didn't answer the Gemini calls in the
-window. Left: 4 in progress (F22, M6, R3, R4) and 3 pending (R5 to R7). v1 is COMPLETE only when
+check (R4) met three of its four criteria; Google's free tier didn't answer the Gemini calls, and its
+daily quota ran out. Left: 4 in progress (F22, M6, R3, R4) and 3 pending (R5 to R7). v1 is COMPLETE only when
 every line below is Complete and the release gate at the bottom has passed.
 
 How a line is marked:
@@ -107,7 +107,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | R1 | Open-source licence | Complete | `LICENSE`, Apache-2.0 | — |
 | R2 | `.env.example`; no secret in any merged change | Complete | GitGuardian passes on every pull request | — |
 | R3 | Secret and attribution scan of the whole history | In progress | Passed again 14 Dec on the release candidate's history (48 refs, 111 commits, to d134c8d): gitleaks 8.28 found no leaks (86 commits with changes; the other 25 are GitHub merges); every author and committer is Harshan (gmail, or GitHub's noreply on merges); no AI trailer or footer, no coding-assistant file, no employer name or local path in any revision; 25 pull requests, 0 comments, issues or releases, all clean ([record](docs/measurements/2026-12-14-history-scan.md)) | Rerun on the final history (after the release pull requests) before going public |
-| R4 | End-to-end check from a fresh clone | In progress | Fresh clone of d134c8d, 14 Dec: `npm ci`, the check 589 of 589 with the stores required; real requests through the gateway: Ollama answered; OpenRouter answered (a free model, its usage on the ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter. **Gemini not met:** 19 calls in 40 minutes, 0 answers (503 ×15, no first token in time ×3, 429 ×1) ([record](docs/measurements/2026-12-14-fresh-clone.md)) | One Gemini answer through the gateway on a fresh clone, when Google's free tier answers |
+| R4 | End-to-end check from a fresh clone | In progress | Fresh clone of d134c8d, 14 Dec: `npm ci`, the check 589 of 589 with the stores required; real requests through the gateway: Ollama answered; OpenRouter answered (a free model, its usage on the ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter. **Gemini not met:** 22 calls, 0 answers (503 ×16, no first token in time ×3, 429 ×3); the free tier's daily quota (20 requests a day per model) was used up, Google said directly ([record](docs/measurements/2026-12-14-fresh-clone.md)) | One Gemini answer through the gateway on a fresh clone, after the quota resets (08:00 UTC, 15 Dec) |
 | R5 | Repo public | Pending | Private | Harshan, on release day |
 | R6 | Ship post (decided 14 Dec: one post, kickoff and midpoint folded in, public the same day) | Pending | — | Harshan writes it |
 | R7 | v1 frozen: tag, release notes, final architecture, test results, limitations | Pending | — | After everything above |
@@ -117,7 +117,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | What | Unblocks |
 |---|---|
 | Review the shutdown fix (PR #27) | F22, M6, NUMBERS row 26 |
-| Decide on OpenRouter's per-model 429s: rest the model instead of the whole account (v1.1), or keep it as documented ([R4 record](docs/measurements/2026-12-14-fresh-clone.md)) | An open item in `FAILURES.md` |
+| Decide on two rate-limit refinements: OpenRouter's per-model 429s (rest the model, not the whole account) and Google's wait in the body (`RetryInfo`); v1.1, or keep them as documented ([R4 record](docs/measurements/2026-12-14-fresh-clone.md)) | Two open items in `FAILURES.md` |
 | The repository description on GitHub still says "Design phase" (a setting, not a file) | What goes public with R5 |
 | Approve each pull request, and say "push" | Every merge |
 | Make the repo public and post the ship post on release day | R5, R6 |
@@ -143,7 +143,7 @@ answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in 
   `main` (d134c8d): 25 of 26 met; requests counted by the metrics 211 of 212, a shutdown race, fixed in
   PR #27. F22 and M6 back to in progress until it's merged and measured on `main`: official 42 of
   49 (86%). R4 run on a fresh clone: Ollama, OpenRouter and the fallback met, Gemini not (Google's free
-  tier answered none of 19 calls), so R4 is in progress. R3 passed again on the release candidate's
+  tier answered none of 22 calls, and its daily quota ran out), so R4 is in progress. R3 passed again on the release candidate's
   history; it stays in progress until the final history. Harshan's call on the Gemini timer (keep the
   example's 60 s and 120 s, defaults unchanged, document the free-tier latency) is done: the
   documentation is PR #26.
