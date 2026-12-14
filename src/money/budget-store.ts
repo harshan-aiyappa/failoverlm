@@ -89,6 +89,11 @@ export function scopesFor(
   return scopes;
 }
 
+/** When the scripts' keys may go: the day's counters and every key derived from them (exercise 4). */
+function keysExpireAt(scopes: readonly Scope[]): number {
+  return Math.max(...scopes.map((scope) => scope.keyExpiresAtMs));
+}
+
 type ScriptCall = (numKeys: number, ...keysAndArgs: (string | number)[]) => Promise<unknown>;
 interface Scripted {
   reserveHold: ScriptCall;
@@ -122,9 +127,10 @@ export function createValkeyBudgetStore({ url, commandTimeoutMs = 250 }: ValkeyB
     async reserve(scopes, hold) {
       const keys = scopes.map((scope) => scope.key);
       const caps = scopes.map((scope) => scope.capMicros);
-      const refused = Number(await scripted.reserveHold(keys.length, ...keys, hold.id, hold.micros, hold.nowMs, hold.expiresAtMs, ...caps));
+      const refused = Number(await scripted.reserveHold(keys.length, ...keys, hold.id, hold.micros, hold.nowMs, hold.expiresAtMs, keysExpireAt(scopes), ...caps));
       if (refused === 0) {
         // Housekeeping, not part of the decision: old days' counters go away by themselves.
+        // Exercise 4 moves this into reserve.lua (every key it writes gets ARGV[5]); then this goes.
         const fresh = scopes.filter((scope) => !expirySet.has(scope.key));
         if (fresh.length > 0) {
           const expire = client.pipeline();
@@ -141,7 +147,7 @@ export function createValkeyBudgetStore({ url, commandTimeoutMs = 250 }: ValkeyB
 
     async settle(scopes, hold, actualMicros, nowMs) {
       const keys = scopes.map((scope) => scope.key);
-      return Number(await scripted.settleHold(keys.length, ...keys, hold.id, hold.micros, actualMicros, nowMs)) === 1;
+      return Number(await scripted.settleHold(keys.length, ...keys, hold.id, hold.micros, actualMicros, nowMs, keysExpireAt(scopes))) === 1;
     },
 
     async read(key) {
