@@ -11,7 +11,8 @@ Status: **Fixed** (with the change and its test), **Decided** (a limit accepted 
 
 | What fails | Found | Impact | Plan |
 |---|---|---|---|
-| Nothing open (14 Dec 2026): every failure found so far is fixed or decided below | — | — | — |
+| Stopping the gateway drops the SLI count and request span of a request still writing its ledger row | Release-candidate rerun, 14 Dec: `measure:telemetry` counted 211 of 212 in Prometheus; reproduced 2 times in 10, and 10 in 10 with the stop sent the moment the client has read the last answer ([record](docs/measurements/2026-12-14-release-candidate.md)) | Each stop under traffic under-counts the SLI and loses spans; the stores could close under a ledger write and settle (not seen: every row was written) | PR #27: the stop waits for every request to be logged, counted and its span ended (10 s at most), then closes the stores and flushes telemetry; measured again on `main` once merged |
+| A 429 from one OpenRouter free model rests the whole OpenRouter account | R4, 14 Dec: gemma-4-26b's 429 made the next route skip gemma-4-31b and nemotron without trying them ([record](docs/measurements/2026-12-14-fresh-clone.md)) | A route with several free OpenRouter models leaves OpenRouter sooner than it has to: it falls back to another provider if it has one, and answers 429 if it has none (request 3) | Harshan's call: rest the model, not the account, when the limit is upstream (v1.1), or keep and document |
 
 ## Fixed
 
