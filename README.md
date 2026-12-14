@@ -119,7 +119,7 @@ a gateway any app can use.
 | S4 | Cost ledger and budgets | Done (PR #7, 9 Dec 2026; usage fix PR #12); exercise 4, crash-safe holds in Lua: contract and spec (PR #18), scripts and the rebuild fix (PR #20, 14 Dec) |
 | S5 | Prompt registry and output checks | Done (PR #8, 9 Dec 2026); exercise 5, the output-check pipeline (PR #17, 11 Dec) |
 | S6 | Security: keys, redaction, adversarial tests | Done (PR #9, 9 Dec 2026); exercise 6, ten more adversarial cases and redaction of disguised forms (PR #19, 14 Dec) |
-| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Done (PR #10, 9 Dec 2026); exercise 7, the SLO, abandoned requests counted bad and the burn-rate alerts (14 Dec) |
+| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Done (PR #10, 9 Dec 2026); exercise 7, the SLO, abandoned requests counted bad and the burn-rate alerts (PR #21, 14 Dec) |
 | S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); a real Gemini call waits for a key; release checks to do |
 
 The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices were

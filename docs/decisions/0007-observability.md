@@ -3,7 +3,8 @@
 - **Status:** Ready to accept (14 Dec 2026). Proposed 2026-12-09 and built this way in S7; amended
   at checkpoint 2 and in exercise 7 (both below). Exercise 7 is done: `docs/slo.md` holds the SLO,
   its error budget and alerts, and the burn-rate alerts are built and shown to fire on synthetic
-  traffic (`test/alerts.test.ts`). Accepted when exercise 7 is merged and Harshan approves.
+  traffic (`test/alerts.test.ts`). Exercise 7 merged in PR #21 and was verified again on `main`;
+  accepted on Harshan's approval.
 - **Decides:** what the gateway traces and counts, how a request is judged good or bad, what a
   span or a metric may hold, and how telemetry leaves the process. The reasoning is in
   [`docs/learn/08-observability-and-evaluation.md`](../learn/08-observability-and-evaluation.md).
@@ -63,7 +64,7 @@ Decided after the walkthrough of S7 (Stop 15), and built:
 
 ## Exercise 7 (14 Dec 2026)
 
-Built on `feature/exercise-7`, argued in [`docs/slo.md`](../slo.md):
+Built in PR #21, argued in [`docs/slo.md`](../slo.md):
 
 1. **A caller that leaves before any of its answer arrives is `abandoned`, and bad** (decision 4,
    amended above). Leaving after the answer started stays `client_closed`, excluded. The line is
