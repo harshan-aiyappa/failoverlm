@@ -1,12 +1,17 @@
 # FailoverLM v1: completion checklist
 
-**Official state on 14 Dec 2026: 44 of 49 requirements complete (90%),** counting merged and verified
-work only. Harshan accepted decision records 0003 to 0008 on 14 Dec (D5), so all eight are
-accepted. Before that, the Gemini check against Google (F4, M8, M9) merged in PR #23 (ff80d6d) and
-was verified again on `main`: CI green, and locally with the stores and Docker required 589 tests,
-589 pass, 0 fail, 0 skipped, 0 to-do. Left: 1 in progress (R3, the history scan's rerun) and 4
-pending (R4 to R7). v1 is COMPLETE only when every line below is Complete and the release gate at
-the bottom has passed.
+**Official state on 14 Dec 2026: 42 of 49 requirements complete (86%),** counting merged and verified
+work only. Every NUMBERS row was measured again on the release candidate (d134c8d): 25 of 26 met. The
+26th, requests counted by the metrics, came to 211 of 212 there, which found a shutdown race. Its fix
+(PR #27) is merged (`main` at 7bf023e) and measured on `main`: 212 of 212 counted, every span in 210 of
+210 traces (run `s7-mxn89iop`), so F22 and M6 are complete and 26 of 26 rows are met. Two lines went
+back to in progress after the release audit: F1, because one unauthenticated `GET //` stopped the gateway,
+and D3, because the README on `main` still listed the decision records as to be accepted and didn't give
+the Gemini free tier's limits. Both fixes were merged on 14 Dec (PR #28, 5bac1fa; PR #26, 32ad4ca) and
+are still to be verified on `main`. The fresh-clone check (R4)
+met three of its four criteria; Google's free tier didn't answer the Gemini calls, and its daily quota
+ran out. Left: 4 in progress (F1, D3, R3, R4) and 3 pending (R5 to R7). v1 is COMPLETE only when every
+line below is Complete and the release gate at the bottom has passed.
 
 How a line is marked:
 
@@ -36,17 +41,17 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | Area | Complete | Awaiting merge | In progress | Pending | Official |
 |---|---|---|---|---|---|
-| Features | 25 of 25 | 0 | 0 | 0 | 100% |
+| Features | 24 of 25 | 0 | 1 | 0 | 96% |
 | Measured against targets | 9 of 9 | 0 | 0 | 0 | 100% |
-| Documentation | 8 of 8 | 0 | 0 | 0 | 100% |
-| Release | 2 of 7 | 0 | 1 | 4 | 29% |
-| **All** | **44 of 49** | **0** | **1** | **4** | **90%** |
+| Documentation | 7 of 8 | 0 | 1 | 0 | 88% |
+| Release | 2 of 7 | 0 | 2 | 3 | 29% |
+| **All** | **42 of 49** | **0** | **4** | **3** | **86%** |
 
 ## Features
 
 | # | Requirement | Status | Evidence | Next |
 |---|---|---|---|---|
-| F1 | OpenAI-compatible streaming endpoint | Complete | `openai-compatible`, `server`, `sse-*` tests; overhead in NUMBERS | — |
+| F1 | OpenAI-compatible streaming endpoint | In progress | `openai-compatible`, `server`, `sse-*` tests; overhead in NUMBERS. **Open defect, found by the release audit (14 Dec):** an unauthenticated request whose target isn't a path (`GET //`, and nine others such as `//[` and `http://`) stops the gateway: the path was read with `new URL()`, which throws outside any handler (each of the 10 reproduced on d134c8d). The fix, PR #28 (dbe225d), answers 400 and keeps serving: 3 new tests and one telemetry case, which fail without it; 593 of 593 locally with the stores required and in CI. Merged 14 Dec (5bac1fa); not yet verified on `main` | Verify on `main`: the check, CI, and the 10 targets against a gateway |
 | F2 | Ollama adapter | Complete | Real local models in the join and eval runs; a recorded Ollama stream in `stream-contract` | — |
 | F3 | OpenRouter adapter | Complete | One real OpenRouter stream recorded (checkpoint 1) in `stream-contract` | — |
 | F4 | Gemini adapter (the second hosted dialect) | Complete | Checked against Google with a free AI Studio key, synthetic text: a real stream recorded (`test/fixtures/gemini-flash-stream.sse`) and read unchanged by the parser (the test fails if thinking isn't billed); ADR 0008's questions answered (usage on every event, `maxOutputTokens` bounds thinking, temperature 0–2, errors arrive as statuses); one request answered by Gemini through the gateway: Google's usage on its ledger row (14 in, 226 out, 209 thinking), two-span trace in Tempo. The example config gives Gemini a 60 s first-token limit (Harshan, 14 Dec; defaults unchanged) and Gemini answers its `gemini-free` route. [record](docs/measurements/2026-12-14-gemini.md). Cross-dialect failover 0 of 2,400 against the fake. Merged in PR #23 (ff80d6d) and verified on `main`: the recording byte for byte, the adapter's code unchanged (its header comment only), the defaults still 10 s and 60 s; rechecked live, two requests failed over to mistral at Gemini's 60 s limit, inside the 120 s deadline | — |
@@ -67,7 +72,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | F19 | Redaction of personal data before any provider | Complete | `redact`, `security-gateway`, `adversarial` tests; 0 of 34 forms reach a provider; 23 ms worst case on 200,000 characters | — |
 | F20 | Egress allowlist | Complete | `security-parts`, `security-gateway` tests | — |
 | F21 | Logs and traces without content | Complete | Last test in `security-gateway`: 0 log lines with content | — |
-| F22 | OpenTelemetry traces and metrics, the SLI in the gateway | Complete | `telemetry.test.ts`; 150 of 150 cost rows to their trace; 152 of 152 counted | — |
+| F22 | OpenTelemetry traces and metrics, the SLI in the gateway | Complete | `telemetry.test.ts`, `server-shutdown.test.ts`; 9 Dec: 150 of 150 cost rows to their trace, 152 of 152 counted. Release candidate, 14 Dec: 210 of 210 to their trace, but 211 of 212 counted: a stop dropped the SLI count and request span of a request still writing its ledger row ([record](docs/measurements/2026-12-14-release-candidate.md)). Fixed in PR #27 (merged, `main` at 7bf023e): the gateway waits up to 10 s for running requests before closing the stores and telemetry. On `main`, run `s7-mxn89iop`: **212 of 212 counted, 210 of 210 traces with every span**, 221 of 221 ledger rows filled, 0 duplicate attempts, 0 holds left open; the shutdown repro 10 of 10 logged; `npm run check` 592 of 592 with the stores required, CI run 49282111948 592 of 592 ([record](docs/measurements/2026-12-14-telemetry-main-7bf023e.md)) | — |
 | F23 | Local Grafana dashboard | Complete | `observability/dashboards/failoverlm.json`; confirmed on Prometheus 3.16 (Stop 15) | — |
 | F24 | SLO document (exercise 7) | Complete | [`docs/slo.md`](docs/slo.md) on `main` (PR #21): the SLI, SLO 99.5% / 30 days and why, the error budget, the alerts, six panels; `slo-doc.test.ts` 2 of 2. Stop 15's gap closed: a caller that leaves before any answer is `abandoned`, bad; the `telemetry` test fails on the old line | ADR 0007 approval (D5) |
 | F25 | Burn-rate alerts (v1, decided 14 Dec) | Complete | `observability/alerts/failoverlm-slo.rules.yml` on `main` (PR #21): 5 recording rules, 3 alerts (14.4× and 6× page, 1× ticket); `test/alerts.test.ts` runs promtool 3.16 in the suite and in CI: 8 rules valid, 6 scenarios of synthetic traffic pass (outage, Stop 15 abandoned vs `client_closed`, slow leak, budget overspent, healthy); a 20× threshold fails it | — |
@@ -76,23 +81,23 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | # | Requirement | Status | Evidence | Next |
 |---|---|---|---|---|
-| M1 | Reliability targets (7 rows) | Complete | All met; dated records from 10 Dec | — |
-| M2 | Cost and budget targets (5 rows) | Complete | 5 of 5 met on exercise 4's code in three runs on the branch, and again on `main` after the merge (run 0a6d0b2c): 0% stuck (3 of 66 crashed), $0 over the cap, 0 of 50 after it, 0 of 300 charged twice, 499 of 499 attributed; [record](docs/measurements/2026-12-14-money-exercise-4.md) | — |
-| M3 | Security targets (5 rows) | Complete | All met, 14 Dec record | — |
-| M4 | Latency the gateway adds, alone and under load | Complete | Both NUMBERS rows rerun on the final code, 14 Dec, on `main` (PR #21): first token +7.4 / +9.0 ms with a fallback, +2.1 / +3.7 ms with one target; under load within target up to 100 in flight (about 445 a second; worst p95 +18.3 ms first token, +20.9 ms whole answer). 200 in flight not judged (harness noise 80 ms). [record](docs/measurements/2026-12-14-latency.md), raw reports beside it. Budgets, keys and telemetry off | — |
-| M5 | Quality and evaluation targets (5 rows) | Complete | All met: 3 task types, 0 of 360 invalid, 3 of 3 compared, 150 recorded, the chart | — |
-| M6 | Observability targets (2 rows) | Complete | 150 of 150, 152 of 152 | — |
-| M7 | Test suite green in CI | Complete | CI green on `main` (PR #23 merge, ff80d6d, 14 Dec, run 49240789135): 589 tests, 589 pass, 0 fail, 0 skipped, 0 to-do | Keep green |
-| M8 | Every exercise spec passing | Complete | 0 to-do on `main` (PR #23, ff80d6d): every exercise spec from 1 to 7 and the Gemini recording test pass, in CI and locally with the stores and Docker required (589 of 589) | Keep at 0 to-do |
+| M1 | Reliability targets (7 rows) | Complete | All met; dated records from 10 Dec, and all met again on the release candidate, 14 Dec ([record](docs/measurements/2026-12-14-release-candidate.md)) | — |
+| M2 | Cost and budget targets (5 rows) | Complete | 5 of 5 met on exercise 4's code in three runs on the branch, and again on `main` after the merge (run 0a6d0b2c): 0% stuck (3 of 66 crashed), $0 over the cap, 0 of 50 after it, 0 of 300 charged twice, 499 of 499 attributed; [record](docs/measurements/2026-12-14-money-exercise-4.md); again on the release candidate, three runs: 0%, $0, 0 of 50, 0 of 300, 501 of 501, 507 of 507, 492 of 492 ([record](docs/measurements/2026-12-14-rc-money.md)) | — |
+| M3 | Security targets (5 rows) | Complete | All met, 14 Dec record; again on the release candidate: 0 of 30, 0 of 34, 23.1 ms, 0 log lines, 5.000 s ([record](docs/measurements/2026-12-14-rc-security.md)) | — |
+| M4 | Latency the gateway adds, alone and under load | Complete | Both NUMBERS rows rerun on the final code, 14 Dec, on `main` (PR #21): first token +7.4 / +9.0 ms with a fallback, +2.1 / +3.7 ms with one target; under load within target up to 100 in flight (about 445 a second; worst p95 +18.3 ms first token, +20.9 ms whole answer). 200 in flight not judged (harness noise 80 ms). [record](docs/measurements/2026-12-14-latency.md), raw reports beside it. Budgets, keys and telemetry off. Again on the release candidate: +7.3 / +9.1 ms with a fallback, +2.4 / +3.9 ms with one target; within target up to 100 in flight (worst p95 +19.2 ms first token, +23.9 ms whole answer); 200 not judged (harness noise 39–44 ms) ([record](docs/measurements/2026-12-14-rc-latency.md)) | — |
+| M5 | Quality and evaluation targets (5 rows) | Complete | All met: 3 task types, 0 of 360 invalid, 3 of 3 compared, 150 recorded, the chart; again on the release candidate: 360 runs the same as 11 Dec, 0 invalid, 3 of 3 compared, 210 recorded, the chart on 60 tickets ([record](docs/measurements/2026-12-14-release-candidate.md)) | — |
+| M6 | Observability targets (2 rows) | Complete | Both met on `main` after PR #27 (7bf023e, run `s7-mxn89iop`): **210 of 210** followed from their cost row to their trace, every span there; **212 of 212 counted** (180 prompt runs, 32 chats) ([record](docs/measurements/2026-12-14-telemetry-main-7bf023e.md)). Earlier: 9 Dec 150 of 150, 152 of 152; release candidate 210 of 210, 211 of 212, not met (the shutdown race, F22) ([record](docs/measurements/2026-12-14-release-candidate.md)) | — |
+| M7 | Test suite green in CI | Complete | CI green on `main` (PR #23 merge, ff80d6d, 14 Dec, run 49240789135): 589 tests, 589 pass, 0 fail, 0 skipped, 0 to-do; and after PR #27 (7bf023e, run 49282111948): 592 of 592 | Keep green |
+| M8 | Every exercise spec passing | Complete | 0 to-do on `main` (PR #23, ff80d6d): every exercise spec from 1 to 7 and the Gemini recording test pass, in CI and locally with the stores and Docker required (589 of 589); still 0 to-do after PR #27 (7bf023e: 592 of 592, 0 skipped) | Keep at 0 to-do |
 | M9 | Checked against real providers | Complete | Ollama (joins, evals, telemetry), OpenRouter (one recording) and Gemini (one recording, eight more calls, one request answered through the gateway). One real failover too: Gemini missed the 10 s first-token limit and local mistral answered, with both attempts on the ledger and the trace. Outage rates are still measured against the fake (real providers can't fail on command). Merged in PR #23 and rechecked on `main`: two more real failovers (Gemini past the example's 60 s first-token limit, mistral answered), each with both attempts on the ledger and a 3-span trace | — |
 
 ## Documentation
 
 | # | Requirement | Status | Evidence | Next |
 |---|---|---|---|---|
-| D1 | `NUMBERS.md`, every row dated | Complete | 26 targets, 25 met | Keep current |
-| D2 | Study handbook (`npm run handbook`) | Complete | 51 pages, rebuilt 14 Dec after the Gemini merge (progress counts this checklist) | Rebuild after each change |
-| D3 | `README.md` accurate, with the final numbers | Complete | On `main` (PR #21): build status per slice with its PRs, what the router and fallback do, the 14 Dec latency numbers, the SLO and alerts, links to this file, DECISIONS and FAILURES; the Gemini lines since PR #23 | Keep current: the release status at R7 |
+| D1 | `NUMBERS.md`, every row dated | Complete | 26 targets, every row dated; all 26 measured again on the release candidate, 14 Dec: 25 met, row 26 not (211 of 212, the shutdown race); both observability rows measured again on `main` after the fix (7bf023e): 26 of 26 met. The earlier value is kept beside each new one | Keep current |
+| D2 | Study handbook (`npm run handbook`) | Complete | 52 pages, rebuilt 14 Dec with the release-candidate numbers, and again after PR #27's verification on `main` and the merges of PRs #26 and #28 (progress counts this checklist) | Rebuild after each change |
+| D3 | `README.md` accurate, with the final numbers | In progress | On `main` (PR #21): build status per slice with its PRs, what the router and fallback do, the 14 Dec latency numbers, the SLO and alerts, links to this file, DECISIONS and FAILURES; the Gemini lines since PR #23. **Not accurate on `main` (release audit, 14 Dec):** the status line still says the decision records are to be accepted (all 8 were, 14 Dec), and the Gemini free tier's limits (slow first bytes, 503s, 20 requests a day per model) aren't given. Both fixed in PR #26 (c3dd425), merged 14 Dec (32ad4ca); not yet verified on `main` | Verify the README on `main`; then the release status at R7 |
 | D4 | `docs/architecture.md` current | Complete | On `main` (PR #21): the router as built, both checkpoints, exercise 4's holds, abandoned requests, the SLO and its alerts, the 14 Dec scaling numbers; the Gemini dialect as checked against Google (PR #23) | Keep current |
 | D5 | Decision records accepted | Complete | 8 of 8 accepted. 0003 to 0008 accepted by Harshan on 14 Dec, on built, tested and measured evidence merged and verified on `main`; each status line says what decided it | — |
 | D6 | `COMPLETION_CHECKLIST.md` (this file) | Complete | Merged in PR #20, 14 Dec | Keep it current |
@@ -105,8 +110,8 @@ row-level security isn't built; names and street addresses pass the redaction.
 |---|---|---|---|---|
 | R1 | Open-source licence | Complete | `LICENSE`, Apache-2.0 | — |
 | R2 | `.env.example`; no secret in any merged change | Complete | GitGuardian passes on every pull request | — |
-| R3 | Secret and attribution scan of the whole history | In progress | Passed 14 Dec on every ref (97 commits, to 3f1975e): gitleaks 8.28 found no leaks (77 commits with changes; the other 20 are GitHub merges); every author and committer is Harshan (gmail, or GitHub's noreply on merges); no AI trailer or footer in any message, no tool file ever committed, no employer name in any revision | Rerun on the final history before going public |
-| R4 | End-to-end check from a fresh clone | Pending | — | Clone, `npm ci`, stores up, gateway, real requests on Ollama, OpenRouter and Gemini, rows, traces |
+| R3 | Secret and attribution scan of the whole history | In progress | Passed again 14 Dec on the release candidate's history (48 refs, 111 commits, to d134c8d): gitleaks 8.28 found no leaks (86 commits with changes; the other 25 are GitHub merges); every author and committer is Harshan (gmail, or GitHub's noreply on merges); no AI trailer or footer, no coding-assistant file, no employer name or local path in any revision; 25 pull requests, 0 comments, issues or releases, all clean ([record](docs/measurements/2026-12-14-history-scan.md)) | Rerun on the final history (after the release pull requests) before going public |
+| R4 | End-to-end check from a fresh clone | In progress | Fresh clone of d134c8d, 14 Dec: `npm ci`, the check 589 of 589 with the stores required; real requests through the gateway: Ollama answered; OpenRouter answered (a free model, its usage on the ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter. **Gemini not met:** 22 calls, 0 answers (503 ×16, no first token in time ×3, 429 ×3); the free tier's daily quota (20 requests a day per model) was used up, Google said directly ([record](docs/measurements/2026-12-14-fresh-clone.md)) | One Gemini answer through the gateway on a fresh clone, after the quota resets (08:00 UTC, 15 Dec) |
 | R5 | Repo public | Pending | Private | Harshan, on release day |
 | R6 | Ship post (decided 14 Dec: one post, kickoff and midpoint folded in, public the same day) | Pending | — | Harshan writes it |
 | R7 | v1 frozen: tag, release notes, final architecture, test results, limitations | Pending | — | After everything above |
@@ -115,7 +120,8 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | What | Unblocks |
 |---|---|
-| Optional: keep or raise the example's 60 s Gemini first-token limit. Rechecked on `main` at 08:10 UTC, Google's free tier sent its first bytes after 52 s (called directly) and after more than 60 s twice through the gateway, so those two requests went to mistral | Gemini answering the example route at busy hours; the Gemini request in R4 |
+| Decide on two rate-limit refinements: OpenRouter's per-model 429s (rest the model, not the whole account) and Google's wait in the body (`RetryInfo`); v1.1, or keep them as documented ([R4 record](docs/measurements/2026-12-14-fresh-clone.md)) | Two open items in `FAILURES.md` |
+| The repository description on GitHub still says "Design phase" (a setting, not a file) | What goes public with R5 |
 | Approve each pull request, and say "push" | Every merge |
 | Make the repo public and post the ship post on release day | R5, R6 |
 
@@ -135,6 +141,24 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **14 Dec 2026 (after PR #27):** the shutdown fix merged (`main` at 7bf023e) and verified on `main`
+  from a fresh worktree: `npm run check` 592 of 592 with the stores required, CI 592 of 592 (run
+  49282111948), and `measure:telemetry` (run `s7-mxn89iop`) 212 of 212 counted, 210 of 210 traces with
+  every span, the ledger without duplicates or gaps
+  ([record](docs/measurements/2026-12-14-telemetry-main-7bf023e.md)). F22 and M6 complete; NUMBERS 26 of
+  26. Two lines back to in progress, both found by the release audit: F1 (one unauthenticated `GET //`
+  stopped the gateway) and D3 (the README on `main` was out of date). Their fixes, PR #28 and PR #26,
+  were merged the same day (5bac1fa, 32ad4ca); both stay in progress until verified on `main`. Official stays 42 of 49 (86%). R3 and R4 stay in progress; R5 to R7 pending.
+
+- **14 Dec 2026 (release-candidate verification):** every NUMBERS row measured again on the code on
+  `main` (d134c8d): 25 of 26 met; requests counted by the metrics 211 of 212, a shutdown race, fixed in
+  PR #27. F22 and M6 back to in progress until it's merged and measured on `main`: official 42 of
+  49 (86%). R4 run on a fresh clone: Ollama, OpenRouter and the fallback met, Gemini not (Google's free
+  tier answered none of 22 calls, and its daily quota ran out), so R4 is in progress. R3 passed again on the release candidate's
+  history; it stays in progress until the final history. Harshan's call on the Gemini timer (keep the
+  example's 60 s and 120 s, defaults unchanged, document the free-tier latency) is done: the
+  documentation is PR #26.
 
 - **14 Dec 2026 (decision records):** Harshan accepted ADRs 0003 to 0008 on their evidence; each
   status line now says what decided it. D5 complete: official 44 of 49 (90%).
