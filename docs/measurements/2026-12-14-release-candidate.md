@@ -11,6 +11,9 @@ regression test (`fix/shutdown-drain`, PR #27), and measured again there: 212 of
 210 of 210 traces with every span (run `s7-mxn4fp1r`). The row stays not met until that fix is merged and
 measured on `main`.
 
+**Update, after PR #27 was merged (14 Dec):** row 26 met on `main` (7bf023e): 212 of 212 counted,
+210 of 210 traces with every span. See [Row 26 on `main`](#row-26-on-main-after-the-fix-was-merged) below.
+
 ## What was measured
 
 - **Code:** 3387996, a clean checkout: no tracked file changed at the start or the end of either part
@@ -104,6 +107,19 @@ Reproduced: a throwaway gateway (budgets, ledger and telemetry on), three stream
 after the last one, 10 times: the last request's count lost 2 times in 10; with the SIGTERM sent the
 moment the client has read the last answer, 10 times in 10. On the fix branch, the same: 0 lost in 10.
 The fix and its test are in their own pull request; until it is merged, row 26 is not met on `main`.
+
+## Row 26 on `main`, after the fix was merged
+
+Added 14 Dec, after Harshan merged PR #27 (`main` at 7bf023e). Nothing above was changed.
+
+A fresh worktree of 7bf023e, `npm ci`, nothing else changed: `FAILOVERLM_REQUIRE_STORES=1 npm run check`
+592 of 592 (and CI, run 49282111948, 592 of 592). `npm run measure:telemetry`, run `s7-mxn89iop`:
+**212 of 212 counted** (180 prompt runs, 32 chats) and **210 of 210 traces with every span**; the ledger
+221 rows, every field filled, no duplicate attempt and no gap; no budget hold left open. The shutdown
+repro on `main`: the request in flight when SIGTERM lands was logged 10 times in 10, with no
+`stopping_with_requests_running`. Row 26 is met; 26 of 26. The other 24 rows stand from this record:
+PR #27 changed only how the gateway stops, and they weren't measured again on 7bf023e.
+[Record](2026-12-14-telemetry-main-7bf023e.md).
 
 ## Limitations
 
