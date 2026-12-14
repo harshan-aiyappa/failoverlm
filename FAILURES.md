@@ -11,7 +11,6 @@ Status: **Fixed** (with the change and its test), **Decided** (a limit accepted 
 
 | What fails | Found | Impact | Plan |
 |---|---|---|---|
-| An outage the callers give up on doesn't show: a request the caller closes is excluded from the SLI | Stop 15, 11 Dec, on real Prometheus | During an outage that makes callers time out, the good-request ratio and the burn rate stay flat | Exercise 7: the SLO decides how a closed request counts (checklist F24) |
 | Gemini has never been called for real | Stop 9 and Stop 17 | The second dialect is tested only against the fake's reading of Google's reference | One recorded stream once a free key exists (checklist F4) |
 
 ## Fixed
@@ -42,6 +41,7 @@ Status: **Fixed** (with the change and its test), **Decided** (a limit accepted 
 | A key scoped to one route learned every route from a 404 | Stop 14 | Configuration leaked across tenants | A 404 names only the key's routes | Checkpoint 2 |
 | The output checks saw restored personal data (7 words written, 9 checked) | Stop 14 | Word rules failed on text the model couldn't change; error messages quoted real values | Checks run on placeholders; values restored after | Checkpoint 2; ADR 0006 amendment 5 |
 | Listening on `0.0.0.0` with no keys was accepted; egress missed `[::ffff:169.254.169.254]` and `[fd00:ec2::254]`; `bearer` in lower case was a 401 | Stop 14 | Anyone on the network could name their own tenant; the metadata service reachable in IPv6 form | Non-loopback host refused without keys; IPv6 metadata forms refused; the scheme read in any case | Checkpoint 2; ADR 0006 amendments 6–8 |
+| An outage the callers give up on didn't show: every request the caller closed was excluded from the SLI | Stop 15, 11 Dec, on real Prometheus (5 callers left after 500 ms on a 3 s first token) | During an outage that makes callers time out, the good-request ratio and every burn-rate query read empty | Exercise 7: a caller that leaves before any of its answer arrives is `abandoned`, and bad; leaving mid-answer stays excluded (`docs/slo.md`) | `telemetry` test (fails on the old line), and the burn-rate test where the same outage pages as `abandoned` and pages nobody as `client_closed`, 14 Dec |
 | The root span ended when the caller left, dropping the handler's summary event | Stop 15, 11 Dec | Traces of abandoned requests lost their outcome | The root span ends after the handler (5 of 5 keep the summary) | Checkpoint 2; `telemetry` tests |
 | A key for a tenant with no budget counted as the caller's error | Stop 15 | An operator's mistake hidden in the SLI | `tenant_not_configured` counts as bad; such tenants listed at startup | Checkpoint 2 |
 | Pinned prompts served on models nobody evaluated; two open labels were wrong; the eval's judge copied the rules by hand | Stop 16, 11 Dec | A pin could move on evidence from one model; the judge could drift from the prompt | Evaluate on every model a route can serve before a pin moves; t04 and t06 relabelled; the judge reads rules from the prompt file | Checkpoint 2; `npm run eval:prompts -- --route <name>` (a script, no automated test) |
@@ -68,6 +68,7 @@ Status: **Fixed** (with the change and its test), **Decided** (a limit accepted 
 | The kickoff post and going public, planned for 8–13 Dec, didn't happen | 14 Dec audit | One ship post with the repo going public the same day (decided 14 Dec) |
 | README and the ADR index drifted from the code (the build status still listed done exercises as missing; two README lines claimed more than v1 does) | 14 Dec audit | Corrected with the completion documents |
 | The 14 Dec audit missed the open rebuild double count at first | Re-reading the checkpoint 2 notes the same day | Added to the checklist (F15) before the audit was acted on |
+| After checkpoint 1 the overhead harness measured a one-target route, which no longer holds back the last word: its +2 ms first token described neither a route with a fallback nor the 9 Dec number | 14 Dec latency rerun (first token fell from +7 to +2 ms; traced to d1e9282) | `--fallback` added; both kinds of route measured and recorded (+7.4 / +9.0 ms with a fallback) |
 
 ## Lessons
 

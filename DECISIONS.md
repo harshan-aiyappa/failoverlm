@@ -14,10 +14,10 @@ An ADR is accepted when what it decides is built, tested and measured, and Harsh
 | [0001](docs/decisions/0001-language-and-runtime.md) | TypeScript on Node 24: a library plus a thin service, adapters by hand | Accepted, 8 Dec | — |
 | [0002](docs/decisions/0002-breaker-state-in-process.md) | Circuit-breaker state in each process | Accepted, 10 Dec | — |
 | [0003](docs/decisions/0003-mid-stream-continuation.md) | Continuing a broken answer on another model: prefill, else instruction, schema answers restarted | Ready | Approval |
-| [0004](docs/decisions/0004-money.md) | Ledger in Postgres, budgets in Valkey, worst-case holds | Ready, pending exercise 4 | Crash-safe holds, measured |
+| [0004](docs/decisions/0004-money.md) | Ledger in Postgres, budgets in Valkey, worst-case holds | Ready (exercise 4 merged, PR #20) | Approval |
 | [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files; output checked before it's returned, one repair | Ready | Approval |
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys; personal data redacted; logs without content | Ready | Approval |
-| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand; the SLI computed in the gateway | Ready, pending exercise 7 | The SLO and its burn-rate alerts |
+| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand; the SLI computed in the gateway | Ready (exercise 7 built, awaiting merge) | The merge, then approval |
 | [0008](docs/decisions/0008-provider-dialects.md) | Dialects behind one seam; Gemini as the second | Ready, pending a real stream | One recorded Gemini stream |
 
 ## Gates (8 Dec 2026)
@@ -82,7 +82,7 @@ An ADR is accepted when what it decides is built, tested and measured, and Harsh
 | 4 | Crash-safe holds in Lua | Given, 14 Dec (contract and spec: PR #18); Harshan reviews | 11 and 14 Dec |
 | 5 | Output-check pipeline | Given, PR #17 | 11 Dec |
 | 6 | First 10 adversarial cases | Given, PR #19 | 14 Dec |
-| 7 | The SLO document | Given (to do) | 14 Dec |
+| 7 | The SLO document, with the burn-rate alerts | Given, 14 Dec (awaiting merge) | 14 Dec |
 
 Calls inside the exercises:
 
@@ -104,6 +104,13 @@ Calls inside the exercises:
   people write · spelled-out and internationalised addresses are found; over-redacting "look at
   google dot com" is accepted · every pattern bounded, so cost is linear · the suspicious-input
   flags stay as they are (detection only, overfit).
+- **Exercise 7 (14 Dec):** a caller that leaves before any of its answer arrives is `abandoned`,
+  and bad; leaving mid-answer stays `client_closed`, excluded; the line is "nothing had reached the
+  caller", not a time limit · SLO 99.5% of requests good over a rolling 30 days, budget 0.5% · three
+  multi-window burn-rate alerts: 14.4× over 1 h and 5 min (page), 6× over 6 h and 30 min (page), 1×
+  over 3 days and 6 h (ticket) · fallback rate and spend watched on panels, not alerted · no new
+  panels; six existing ones named for on-call · the alerts tested with promtool on synthetic traffic
+  in the test suite, CI included (no Docker in CI is a failure, not a skip) · the overhead harness measures a route with a fallback too.
 
 ## 14 Dec 2026 (after the completion audit)
 

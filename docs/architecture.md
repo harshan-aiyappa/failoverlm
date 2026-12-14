@@ -2,7 +2,7 @@
 
 > **v1 as built, with both checkpoints' decisions (updated 14 Dec 2026).** Every part below exists
 > and is tested, and has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says
-> otherwise (the SLO and its alerts, exercise 7). The decisions behind
+> otherwise (a real Gemini call, ADR 0008). The decisions behind
 > it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
 > v1 still needs is in [`COMPLETION_CHECKLIST.md`](../COMPLETION_CHECKLIST.md). The reasoning for
 > each part is in [`docs/learn/`](learn/), written before its code.
@@ -103,9 +103,17 @@ upstream is a client span under it (or under the prompt run's span), ending with
 and finish reason; a skipped target is an event, not a span → the layer that knows how the request
 ended writes its outcome on the object it was handed, and the server counts the request as good,
 bad or excluded and ends the root span after the handler finishes, even when the caller has left.
-A key whose tenant has no budget is counted bad (`tenant_not_configured`). No content in any span; no
-tenant in any metric label. Without an SDK registered, all of it is a no-op. See ADR 0007 and
-`docs/learn/08-observability-and-evaluation.md`.
+A key whose tenant has no budget is counted bad (`tenant_not_configured`), and so is a caller that
+left before any of its answer arrived (`abandoned`); one that left mid-answer is excluded
+(`client_closed`). No content in any span; no tenant in any metric label. Without an SDK registered,
+all of it is a no-op. See ADR 0007 and `docs/learn/08-observability-and-evaluation.md`.
+
+**The SLO and its alerts (exercise 7):** 99.5% of requests good over 30 days ([`docs/slo.md`](slo.md)).
+Five Prometheus recording rules turn `failoverlm_requests_total` into the error ratio over 5 minutes
+to 3 days; three multi-window burn-rate alerts page at 14.4× (1 h and 5 min) and 6× (6 h and 30 min)
+and open a ticket at 1× (3 days and 6 h), in `observability/alerts/`. promtool tests feed them
+synthetic traffic (`test/alerts.test.ts`). The local stack has no Alertmanager: locally the rules are
+checked, not delivered.
 
 **Two dialects (S8):** a provider names its dialect in config. The OpenAI-compatible one is a body of
 messages and a stream of `choices[0].delta` chunks ending in `[DONE]`. The Gemini one puts system text
@@ -134,11 +142,15 @@ finish reason is an error in both. See ADR 0008.
 | A 200,000-character message built to slow the redactor | Every pattern is bounded, so the cost is linear | Nothing | 23 ms worst case (was 3.9 s for 80,000 letters) |
 | The telemetry collector is down | Spans are dropped off the request path; logged | Nothing | — |
 
-## Scaling and limits (measured 9 Dec 2026, with budgets, keys and telemetry off)
+## Scaling and limits (budgets, keys and telemetry off)
 
-- **One process, one core.** Up to about 950 streamed requests a second (10-token answers), the gateway adds
-  +6.8 / +12.6 ms to the first token (p50 / p95) and uses under half a core. Near 2,000 a second it reaches one
-  full core. [Record](measurements/2026-12-09-load.md).
+- **One process, one core.** On the final code (14 Dec), up to 100 requests in flight, about 445 streamed
+  requests a second (10-token answers), the gateway adds +7.2 / +18.3 ms to the first token (p50 / p95) on a
+  route with a fallback, where the unfinished word is held back, and +1.9 / +11.4 ms on a route with one
+  target. 200 in flight couldn't be judged that day (the harness's own noise was 80 ms).
+  [Record](measurements/2026-12-14-latency.md). On 9 Dec, before checkpoint 1, it was within target at about
+  950 a second, under half a core, reaching one full core near 2,000 a second.
+  [Record](measurements/2026-12-09-load.md).
 - **Scaling out is more processes behind a load balancer.** What they share is already outside the process:
   budgets and holds in Valkey, the ledger and keys in Postgres, prompts as files. What they don't share is breaker
   state (ADR 0002): each process learns a dead target on its own, up to 10 calls each.
