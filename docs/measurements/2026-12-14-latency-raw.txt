@@ -1,0 +1,261 @@
+# Raw reports for 2026-12-14-latency.md, in run order.
+# One-target runs on main at 3f1975e; --fallback runs on feature/exercise-7 (harness change only).
+# A first pass at 100 and 200 pairs was discarded: tests were running alongside it. These are the reruns with the machine otherwise idle.
+
+### self-check
+Self-check: the fake provider against itself, 200 pairs after 20 warm-up pairs, one request at a time.
+Both sides are the same path, so 'added' is the harness's own noise.
+
+                                 p50       p95
+direct A, first token        52.9 ms   53.7 ms
+direct A, whole answer      103.5 ms  105.6 ms
+direct B, first token        53.0 ms   53.6 ms
+direct B, whole answer      103.2 ms  106.0 ms
+added, first token            0.0 ms    1.4 ms
+added, whole answer          -0.2 ms    3.1 ms
+### overhead run 1
+Gateway overhead: 200 pairs after 20 warm-up pairs, one request at a time.
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          52.9 ms   53.5 ms
+direct, whole answer        103.6 ms  106.1 ms
+via gateway, first token     55.0 ms   56.3 ms
+via gateway, whole answer   103.9 ms  108.0 ms
+added, first token            2.1 ms    3.7 ms
+added, whole answer           0.3 ms    5.3 ms
+
+Through the gateway: 5 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### overhead run 2
+Gateway overhead: 200 pairs after 20 warm-up pairs, one request at a time.
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          52.9 ms   53.7 ms
+direct, whole answer        103.3 ms  106.2 ms
+via gateway, first token     54.8 ms   56.3 ms
+via gateway, whole answer   104.1 ms  108.0 ms
+added, first token            2.0 ms    3.7 ms
+added, whole answer           0.6 ms    5.0 ms
+
+Through the gateway: 5 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### concurrency 10 run 1
+Gateway overhead: 200 pairs after 20 warm-up pairs, 10 pairs at once (10 requests in flight, about half through the gateway).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          51.9 ms   54.6 ms
+direct, whole answer        101.2 ms  104.8 ms
+via gateway, first token     53.0 ms   56.6 ms
+via gateway, whole answer   103.0 ms  107.9 ms
+added, first token            1.1 ms    4.6 ms
+added, whole answer           1.6 ms    7.1 ms
+
+Through the gateway: 49 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### concurrency 10 run 2
+Gateway overhead: 200 pairs after 20 warm-up pairs, 10 pairs at once (10 requests in flight, about half through the gateway).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          52.2 ms   54.7 ms
+direct, whole answer        103.1 ms  107.2 ms
+via gateway, first token     53.1 ms   56.8 ms
+via gateway, whole answer   105.0 ms  109.0 ms
+added, first token            1.1 ms    4.2 ms
+added, whole answer           2.0 ms    7.7 ms
+
+Through the gateway: 48 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### concurrency 50 run 1
+Gateway overhead: 200 pairs after 20 warm-up pairs, 50 pairs at once (50 requests in flight, about half through the gateway).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          52.5 ms   57.5 ms
+direct, whole answer        101.6 ms  104.4 ms
+via gateway, first token     54.0 ms   59.1 ms
+via gateway, whole answer   104.1 ms  109.2 ms
+added, first token            1.6 ms    5.4 ms
+added, whole answer           2.6 ms    7.7 ms
+
+Through the gateway: 241 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### concurrency 50 run 2
+Gateway overhead: 200 pairs after 20 warm-up pairs, 50 pairs at once (50 requests in flight, about half through the gateway).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          52.0 ms   56.1 ms
+direct, whole answer        100.4 ms  106.6 ms
+via gateway, first token     52.8 ms   56.9 ms
+via gateway, whole answer   101.5 ms  109.1 ms
+added, first token            0.7 ms    5.0 ms
+added, whole answer           1.2 ms    8.1 ms
+
+Through the gateway: 245 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### self-check concurrency 100
+Self-check: the fake provider against itself, 200 pairs after 20 warm-up pairs, 100 pairs at once (100 requests in flight, about half through the gateway).
+Both sides are the same path, so 'added' is the harness's own noise.
+
+                                 p50       p95
+direct A, first token        57.3 ms   65.5 ms
+direct A, whole answer      107.3 ms  123.5 ms
+direct B, first token        57.1 ms   65.6 ms
+direct B, whole answer      107.2 ms  123.5 ms
+added, first token           -0.0 ms    8.2 ms
+added, whole answer           0.0 ms   12.4 ms
+### concurrency 100 run 1
+Gateway overhead: 200 pairs after 20 warm-up pairs, 100 pairs at once (100 requests in flight, about half through the gateway).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          54.9 ms   63.9 ms
+direct, whole answer        103.6 ms  119.5 ms
+via gateway, first token     58.0 ms   66.9 ms
+via gateway, whole answer   108.1 ms  128.6 ms
+added, first token            1.9 ms   11.3 ms
+added, whole answer           1.8 ms   20.9 ms
+
+Through the gateway: 444 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### concurrency 100 run 2
+Gateway overhead: 200 pairs after 20 warm-up pairs, 100 pairs at once (100 requests in flight, about half through the gateway).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          54.7 ms   64.1 ms
+direct, whole answer        104.2 ms  119.8 ms
+via gateway, first token     57.2 ms   66.0 ms
+via gateway, whole answer   105.1 ms  125.2 ms
+added, first token            0.8 ms   11.4 ms
+added, whole answer           0.6 ms   20.4 ms
+
+Through the gateway: 450 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### self-check concurrency 200
+Self-check: the fake provider against itself, 200 pairs after 20 warm-up pairs, 200 pairs at once (200 requests in flight, about half through the gateway).
+Both sides are the same path, so 'added' is the harness's own noise.
+
+                                 p50       p95
+direct A, first token        67.6 ms  132.7 ms
+direct A, whole answer      121.1 ms  181.5 ms
+direct B, first token        67.6 ms  132.7 ms
+direct B, whole answer      121.2 ms  181.7 ms
+added, first token            3.6 ms   80.1 ms
+added, whole answer          -0.2 ms   79.6 ms
+### concurrency 200 run 1
+Gateway overhead: 200 pairs after 20 warm-up pairs, 200 pairs at once (200 requests in flight, about half through the gateway).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          67.5 ms   72.0 ms
+direct, whole answer        116.9 ms  124.8 ms
+via gateway, first token     67.8 ms   77.8 ms
+via gateway, whole answer   116.5 ms  134.4 ms
+added, first token           -2.5 ms   22.6 ms
+added, whole answer          -6.5 ms   31.7 ms
+
+Through the gateway: 666 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### concurrency 200 run 2
+Gateway overhead: 200 pairs after 20 warm-up pairs, 200 pairs at once (200 requests in flight, about half through the gateway).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          55.2 ms   71.4 ms
+direct, whole answer        104.2 ms  125.1 ms
+via gateway, first token     67.1 ms   79.3 ms
+via gateway, whole answer   118.0 ms  138.4 ms
+added, first token           -1.4 ms   28.3 ms
+added, whole answer          -2.9 ms   39.5 ms
+
+Through the gateway: 769 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### fallback, one at a time, run 1
+Gateway overhead: 200 pairs after 20 warm-up pairs, one request at a time, on a route with a fallback target (never called).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          53.1 ms   53.8 ms
+direct, whole answer        103.8 ms  106.3 ms
+via gateway, first token     60.3 ms   61.8 ms
+via gateway, whole answer   104.2 ms  107.6 ms
+added, first token            7.4 ms    8.8 ms
+added, whole answer           0.4 ms    4.5 ms
+
+Through the gateway: 5 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### fallback, one at a time, run 2
+Gateway overhead: 200 pairs after 20 warm-up pairs, one request at a time, on a route with a fallback target (never called).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          53.1 ms   53.7 ms
+direct, whole answer        104.0 ms  107.0 ms
+via gateway, first token     60.3 ms   61.9 ms
+via gateway, whole answer   103.8 ms  107.1 ms
+added, first token            7.3 ms    9.0 ms
+added, whole answer           0.2 ms    4.4 ms
+
+Through the gateway: 5 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### fallback, concurrency 100, run 1
+Gateway overhead: 200 pairs after 20 warm-up pairs, 100 pairs at once (100 requests in flight, about half through the gateway), on a route with a fallback target (never called).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          53.8 ms   62.7 ms
+direct, whole answer        104.8 ms  117.7 ms
+via gateway, first token     62.5 ms   71.8 ms
+via gateway, whole answer   108.7 ms  120.6 ms
+added, first token            6.0 ms   18.3 ms
+added, whole answer           0.6 ms   16.0 ms
+
+Through the gateway: 444 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
+### fallback, concurrency 100, run 2
+Gateway overhead: 200 pairs after 20 warm-up pairs, 100 pairs at once (100 requests in flight, about half through the gateway), on a route with a fallback target (never called).
+Node v24.14.1, Apple M4, 2026-12-14.
+
+                                 p50       p95
+direct, first token          54.4 ms   62.6 ms
+direct, whole answer        105.5 ms  114.5 ms
+via gateway, first token     65.2 ms   69.9 ms
+via gateway, whole answer   111.8 ms  123.2 ms
+added, first token            7.2 ms   15.5 ms
+added, whole answer           2.1 ms   15.8 ms
+
+Through the gateway: 446 streamed requests a second (as many again direct).
+
+Target p50 ≤ 15 ms, p95 ≤ 40 ms: first token within target, whole answer within target.
+Compare with --self-check: about that much of 'added' is measurement noise.
