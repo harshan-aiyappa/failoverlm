@@ -4,12 +4,14 @@
     "gemini": {
       "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
       "dialect": "gemini",
-      "apiKeyEnv": "GEMINI_API_KEY"
+      "apiKeyEnv": "GEMINI_API_KEY",
+      "firstTokenTimeoutMs": 60000
     },
     "ollama": { "baseUrl": "http://localhost:11434/v1", "firstTokenTimeoutMs": 30000 }
   },
   "routes": {
     "gemini-free": {
+      "deadlineMs": 120000,
       "targets": [
         { "provider": "gemini", "model": "gemini-flash-latest", "continuation": "instruction" },
         { "provider": "ollama", "model": "mistral", "continuation": "prefill" }

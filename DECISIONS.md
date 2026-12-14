@@ -18,7 +18,7 @@ An ADR is accepted when what it decides is built, tested and measured, and Harsh
 | [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files; output checked before it's returned, one repair | Ready | Approval |
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys; personal data redacted; logs without content | Ready | Approval |
 | [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand; the SLI computed in the gateway | Ready (exercise 7 merged, PR #21) | Approval |
-| [0008](docs/decisions/0008-provider-dialects.md) | Dialects behind one seam; Gemini as the second | Ready, pending a real stream | One recorded Gemini stream |
+| [0008](docs/decisions/0008-provider-dialects.md) | Dialects behind one seam; Gemini as the second | Ready (checked against Google 14 Dec, awaiting merge) | The merge, then approval |
 
 ## Gates (8 Dec 2026)
 
@@ -122,6 +122,12 @@ Calls inside the exercises:
   folded into it (G4 was "public at the kickoff post").
 - **Exercise 4's Lua is given** (written for Harshan, who reviews the code and its numbers), the
   opposite of the morning's call that he'd write it. Its explain-back moves to the study phase.
+- **Gemini through Google AI Studio's free key (option A),** not through OpenRouter: OpenRouter speaks
+  the OpenAI dialect and would never run the native adapter. The adapter and its acceptance criteria
+  stay as they are. Done the same day: [record](docs/measurements/2026-12-14-gemini.md).
+- **Gemini's first-token limit:** 60 s for the Gemini provider and a 120 s deadline for `gemini-free`,
+  in the example config only (free-tier first bytes came after 31 to 42 s). The defaults stay 10 s per
+  provider and 60 s per route.
 - **Release order:** every technical, security and release check first (a full-history secret and
   attribution scan, a fresh-clone check, the v1 tag, release notes and limitations); the repo goes
   public only on Harshan's final approval.

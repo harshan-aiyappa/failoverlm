@@ -2,10 +2,12 @@
  * The Gemini dialect: Google's generateContent API, as AI Studio serves it.
  *
  * Built from Google's API reference (checked 9 Dec 2026) and tested against the
- * fake provider's Gemini mode. No real Gemini stream is recorded yet: that needs
- * a GEMINI_API_KEY, and until then test/stream-contract.test.ts keeps a todo for
- * it. Where the reference is silent, the choice is written down here and in
- * ADR 0008 instead of guessed at quietly.
+ * fake provider's Gemini mode. Checked against Google on 14 Dec 2026: a real
+ * stream is recorded (test/fixtures/gemini-flash-stream.sse) and this parser
+ * reads it unchanged; usageMetadata came on every event, maxOutputTokens bounded
+ * the thinking, and the temperature range is 0 to 2 (ADR 0008). Where the
+ * reference is silent, the choice is written down here and in ADR 0008 instead
+ * of guessed at quietly.
  *
  * How it differs from the OpenAI dialect, and what this file does about it:
  * - Roles are "user" and "model", and system text is a separate

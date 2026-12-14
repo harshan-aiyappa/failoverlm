@@ -6,8 +6,7 @@ One API in front of several model providers and a local model. It decides which 
 what happens when one fails, what each request costs, and who is allowed to spend what.
 
 > **Status: v1 built and both checkpoints decided; shipping by 31 January 2027.** Every "done" line below
-> is measured. Before it ships: a first real call to Gemini, the decision records accepted, and the
-> release checks.
+> is measured. Before it ships: the decision records accepted and the release checks.
 > What's left, line by line with its evidence: [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md). The
 > problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
 > built in measured slices.
@@ -55,8 +54,9 @@ reviews want one audited path to every model; and more workloads mix cloud and l
 
 Providers for v1, at ₹0: free models on OpenRouter, local models through Ollama, and Google's Gemini API
 (free tier), which speaks its own dialect. A fake provider that fails on command, in either dialect, drives
-every reliability test. The Gemini dialect is tested against the fake's reading of Google's reference; a
-real call waits for a free key ([ADR 0008](docs/decisions/0008-provider-dialects.md)). Paid providers
+every reliability test. The Gemini dialect is tested against the fake's reading of Google's reference, and
+that reading was checked against Google on the free tier: a real stream reads through the parser unchanged
+([ADR 0008](docs/decisions/0008-provider-dialects.md), [record](docs/measurements/2026-12-14-gemini.md)). Paid providers
 (Claude, OpenAI) plug into the same interface; they get tested later with a small, capped spend.
 
 **v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a dashboard.
@@ -120,7 +120,7 @@ a gateway any app can use.
 | S5 | Prompt registry and output checks | Done (PR #8, 9 Dec 2026); exercise 5, the output-check pipeline (PR #17, 11 Dec) |
 | S6 | Security: keys, redaction, adversarial tests | Done (PR #9, 9 Dec 2026); exercise 6, ten more adversarial cases and redaction of disguised forms (PR #19, 14 Dec) |
 | S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Done (PR #10, 9 Dec 2026); exercise 7, the SLO, abandoned requests counted bad and the burn-rate alerts (PR #21, 14 Dec) |
-| S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); a real Gemini call waits for a key; release checks to do |
+| S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); first real Gemini calls (14 Dec); release checks to do |
 
 The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices were
 built first and closed at two checkpoints, after S3 and after S8; every call made at them is in
@@ -224,7 +224,7 @@ decides.
 | [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Ready to accept |
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Ready to accept |
 | [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Ready to accept |
-| [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Ready after a real Gemini call |
+| [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Ready to accept |
 
 ## Licence
 

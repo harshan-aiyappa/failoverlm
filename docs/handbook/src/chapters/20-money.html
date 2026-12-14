@@ -46,7 +46,7 @@
     <ul>
       <li><strong>The offline allowance is per outage, not per hour:</strong> any reachable reserve resets it. Two flaps gave 16 answers with Valkey down, 8 per outage, per instance. Their spend reaches the counters only through <code>money:rebuild</code>.</li>
       <li><strong>A settle sent twice counts twice:</strong> 200 µ$ for a 100 µ$ answer, and it also freed another request's 615 µ$ hold. <code>settle.lua</code> needs the hold id (exercise 4).</li>
-      <li><strong>A hold is only as good as the provider's <code>max_tokens</code>:</strong> thinking that runs past it was billed 307 µ$ on a 122 µ$ hold. The fake's Gemini mode does this. Forum reports say real Gemini counts thinking inside <code>maxOutputTokens</code>; not yet checked against Google's docs.</li>
+      <li><strong>A hold is only as good as the provider's <code>max_tokens</code>:</strong> thinking that runs past it was billed 307 µ$ on a 122 µ$ hold. The fake's Gemini mode does this. Real Gemini counts thinking inside <code>maxOutputTokens</code>: checked 14 Dec, 34 thinking + 2 answer tokens at a limit of 40.</li>
       <li><strong>The 10% input margin is under the estimator's own error</strong> on Kannada (−11%) and code (−17%), so a long input can be billed a few percent over its hold.</li>
       <li><strong>A first-token timeout writes no row,</strong> but the provider had the call. "Assumed free" (ADR 0004) is not checked anywhere.</li>
     </ul>
