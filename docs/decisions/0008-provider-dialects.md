@@ -1,10 +1,9 @@
 # ADR 0008: Provider dialects behind one seam, and Gemini as the second
 
-- **Status:** Ready to accept (14 Dec 2026). Proposed 2026-12-09, built in S8 and tested against the
-  fake provider's Gemini mode; amended at checkpoint 2 (below). Checked against Google on 14 Dec
-  (below): one real stream recorded as a fixture and read by the parser, the open questions answered,
-  and one request answered by Gemini through the gateway, with Google's usage on its ledger row and
-  trace. The check merged in PR #23 and was verified again on `main`; accepted on Harshan's approval.
+- **Status:** Accepted, 2026-12-14 (Harshan): built and tested against the fake's Gemini mode
+  (cross-dialect failover 0 of 2,400) and checked against Google on the free tier: one recorded stream
+  read unchanged, the open questions answered, and Gemini's usage on its ledger row and trace.
+  Proposed 2026-12-09; amended at checkpoint 2 and on 14 Dec (the example's 60 s first-token limit).
 - **Decides:** where one provider's API stops and the gateway starts, and how the Gemini API is spoken.
   The plan asked for "one more free hosted API with its own dialect" in v1 (`docs/learn/09-build-plan.md`, G2).
 

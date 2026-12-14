@@ -1,10 +1,8 @@
 # ADR 0007: OpenTelemetry by hand, the SLI decided in the gateway, cost per trace
 
-- **Status:** Ready to accept (14 Dec 2026). Proposed 2026-12-09 and built this way in S7; amended
-  at checkpoint 2 and in exercise 7 (both below). Exercise 7 is done: `docs/slo.md` holds the SLO,
-  its error budget and alerts, and the burn-rate alerts are built and shown to fire on synthetic
-  traffic (`test/alerts.test.ts`). Exercise 7 merged in PR #21 and was verified again on `main`;
-  accepted on Harshan's approval.
+- **Status:** Accepted, 2026-12-14 (Harshan): built, tested and measured. 150 of 150 cost rows to
+  their trace, 152 of 152 requests counted, and the burn-rate alerts fire in 6 of 6 synthetic-traffic
+  scenarios. Proposed 2026-12-09; amended at checkpoint 2 and with exercise 7.
 - **Decides:** what the gateway traces and counts, how a request is judged good or bad, what a
   span or a metric may hold, and how telemetry leaves the process. The reasoning is in
   [`docs/learn/08-observability-and-evaluation.md`](../learn/08-observability-and-evaluation.md).

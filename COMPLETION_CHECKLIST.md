@@ -1,12 +1,12 @@
 # FailoverLM v1: completion checklist
 
-**Official state on 14 Dec 2026: 43 of 49 requirements complete (88%),** counting merged and verified
-work only. The Gemini check against Google (F4, M8, M9) merged in PR #23 (ff80d6d) and was verified
-again on `main`: CI green, and locally with the stores and Docker required 589 tests, 589 pass, 0
-fail, 0 skipped, 0 to-do. Before that, exercise 7 (PR #21, dea85dd) and exercise 4 with the
-completion documents (PR #20, 3f1975e). Left: 2 in progress (D5, the decision approvals; R3, the
-history scan's rerun) and 4 pending (R4 to R7). v1 is COMPLETE only when every line below is Complete
-and the release gate at the bottom has passed.
+**Official state on 14 Dec 2026: 44 of 49 requirements complete (90%),** counting merged and verified
+work only. Harshan accepted decision records 0003 to 0008 on 14 Dec (D5), so all eight are
+accepted. Before that, the Gemini check against Google (F4, M8, M9) merged in PR #23 (ff80d6d) and
+was verified again on `main`: CI green, and locally with the stores and Docker required 589 tests,
+589 pass, 0 fail, 0 skipped, 0 to-do. Left: 1 in progress (R3, the history scan's rerun) and 4
+pending (R4 to R7). v1 is COMPLETE only when every line below is Complete and the release gate at
+the bottom has passed.
 
 How a line is marked:
 
@@ -38,9 +38,9 @@ row-level security isn't built; names and street addresses pass the redaction.
 |---|---|---|---|---|---|
 | Features | 25 of 25 | 0 | 0 | 0 | 100% |
 | Measured against targets | 9 of 9 | 0 | 0 | 0 | 100% |
-| Documentation | 7 of 8 | 0 | 1 | 0 | 88% |
+| Documentation | 8 of 8 | 0 | 0 | 0 | 100% |
 | Release | 2 of 7 | 0 | 1 | 4 | 29% |
-| **All** | **43 of 49** | **0** | **2** | **4** | **88%** |
+| **All** | **44 of 49** | **0** | **1** | **4** | **90%** |
 
 ## Features
 
@@ -94,7 +94,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | D2 | Study handbook (`npm run handbook`) | Complete | 51 pages, rebuilt 14 Dec after the Gemini merge (progress counts this checklist) | Rebuild after each change |
 | D3 | `README.md` accurate, with the final numbers | Complete | On `main` (PR #21): build status per slice with its PRs, what the router and fallback do, the 14 Dec latency numbers, the SLO and alerts, links to this file, DECISIONS and FAILURES; the Gemini lines since PR #23 | Keep current: the release status at R7 |
 | D4 | `docs/architecture.md` current | Complete | On `main` (PR #21): the router as built, both checkpoints, exercise 4's holds, abandoned requests, the SLO and its alerts, the 14 Dec scaling numbers; the Gemini dialect as checked against Google (PR #23) | Keep current |
-| D5 | Decision records accepted | In progress | 2 of 8 accepted. From 14 Dec an ADR is accepted on evidence plus Harshan's approval: 0003 to 0008 are ready now (their evidence is merged and verified on `main`) | Harshan approves each |
+| D5 | Decision records accepted | Complete | 8 of 8 accepted. 0003 to 0008 accepted by Harshan on 14 Dec, on built, tested and measured evidence merged and verified on `main`; each status line says what decided it | — |
 | D6 | `COMPLETION_CHECKLIST.md` (this file) | Complete | Merged in PR #20, 14 Dec | Keep it current |
 | D7 | `DECISIONS.md`: every decision in one place | Complete | Merged in PR #20, 14 Dec | Keep it current |
 | D8 | `FAILURES.md`: what failed, how it was found, what fixed it | Complete | Merged in PR #20, 14 Dec | Keep it current |
@@ -115,7 +115,6 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | What | Unblocks |
 |---|---|
-| Approve ADRs 0003 to 0008 (proposed status lines are ready) | D5 |
 | Optional: keep or raise the example's 60 s Gemini first-token limit. Rechecked on `main` at 08:10 UTC, Google's free tier sent its first bytes after 52 s (called directly) and after more than 60 s twice through the gateway, so those two requests went to mistral | Gemini answering the example route at busy hours; the Gemini request in R4 |
 | Approve each pull request, and say "push" | Every merge |
 | Make the repo public and post the ship post on release day | R5, R6 |
@@ -136,6 +135,9 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **14 Dec 2026 (decision records):** Harshan accepted ADRs 0003 to 0008 on their evidence; each
+  status line now says what decided it. D5 complete: official 44 of 49 (90%).
 
 - **14 Dec 2026 (after PR #23):** the Gemini check merged (ff80d6d) and verified on `main`: CI green
   (run 49240789135), and locally with the stores and Docker required 589 tests, 589 pass, 0 fail, 0

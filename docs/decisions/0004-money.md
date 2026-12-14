@@ -1,10 +1,8 @@
 # ADR 0004: The cost ledger in Postgres, budgets in Valkey
 
-- **Status:** Ready to accept on Harshan's approval (14 Dec 2026). Proposed 2026-12-09 and built this
-  way in S4; amended at checkpoint 2 and with exercise 4 (below). Exercise 4's crash-safe,
-  idempotent hold scripts are in (given 14 Dec) and measured: budget stuck after crashes 24% → 0% of
-  a cap (32% on 9 Dec); the rebuild's double count is closed. The explain-back moved to the study
-  phase after v1.
+- **Status:** Accepted, 2026-12-14 (Harshan): built, tested and measured. 0 charged twice, 0 started
+  past a cap, $0 overspend, and 0% of a cap stuck after crashes, on `main` after PR #20. Proposed
+  2026-12-09; amended at checkpoint 2 and with exercise 4.
 - **Decides:** where cost and budget state live, how a budget stops spend, and what happens when
   either store is down. The measurements behind it are in
   [`docs/learn/05-budgets-and-the-ledger.md`](../learn/05-budgets-and-the-ledger.md).

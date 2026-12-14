@@ -219,12 +219,12 @@ decides.
 |---|---|---|
 | [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime: TypeScript, a library plus a thin service | Accepted |
 | [0002](docs/decisions/0002-breaker-state-in-process.md) | Breaker state in each process; budgets in Valkey | Accepted |
-| [0003](docs/decisions/0003-mid-stream-continuation.md) | Continuing a broken answer on another model | Ready to accept |
-| [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Ready to accept |
-| [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Ready to accept |
-| [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Ready to accept |
-| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Ready to accept |
-| [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Ready to accept |
+| [0003](docs/decisions/0003-mid-stream-continuation.md) | Continuing a broken answer on another model | Accepted |
+| [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Accepted |
+| [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Accepted |
+| [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Accepted |
+| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Accepted |
+| [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Accepted |
 
 ## Licence
 
