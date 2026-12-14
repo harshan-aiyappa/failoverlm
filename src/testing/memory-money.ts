@@ -2,9 +2,9 @@
  * In-memory stand-ins for the budget store and the ledger, so the chat handler's
  * money paths can be tested without Valkey or Postgres.
  *
- * The store does what the placeholder Lua does (an atomic, all-or-none
- * reserve and a plain settle) and nothing more: crash safety and idempotent
- * settles are tested against the real scripts in test/budget-holds.test.ts.
+ * The store keeps only what the chat handler's tests need (an atomic,
+ * all-or-none reserve and a plain settle): hold expiry and idempotent settles
+ * are tested against the real scripts in test/budget-holds.test.ts.
  * Either can be told to fail, to test what happens when a store is down.
  */
 import type { BudgetStore } from "../money/budget-store.ts";
@@ -111,6 +111,11 @@ export function createMemoryLedger(): MemoryLedger {
         }
       }
       return [...totals.values()];
+    },
+    async attemptsOn(day, basis) {
+      return ledger.rows
+        .filter((row) => row.budgetDay === day)
+        .map((row) => ({ attemptId: row.attemptId, tenant: row.tenant, feature: row.feature, micros: basis === "shadow" ? row.shadowMicros : row.costMicros }));
     },
     async ping() {},
     async close() {},

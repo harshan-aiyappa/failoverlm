@@ -2,7 +2,8 @@
 
 - **Status:** Ready to accept, pending exercise 7 (11 Dec 2026). Proposed 2026-12-09 and built this
   way in S7; amended at checkpoint 2 (below). Accepted when `docs/slo.md` (the SLO, its error budget
-  and alerts) is written.
+  and alerts) is written, the burn-rate alerts are built and shown to fire (part of v1, decided
+  14 Dec), and Harshan approves.
 - **Decides:** what the gateway traces and counts, how a request is judged good or bad, what a
   span or a metric may hold, and how telemetry leaves the process. The reasoning is in
   [`docs/learn/08-observability-and-evaluation.md`](../learn/08-observability-and-evaluation.md).

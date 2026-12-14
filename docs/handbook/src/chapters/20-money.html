@@ -1,6 +1,6 @@
 <section class="chapter part-start" id="money">
   <header class="chapter-head">
-    <div class="kicker">Part 3 · S4 · checkpoint 2 · your exercise 4</div>
+    <div class="kicker">Part 3 · S4 · checkpoint 2 · exercise 4</div>
     <h1>Money: budgets and the ledger</h1>
     <p class="lead">FailoverLM reserves the worst case before every attempt and settles the real cost after.</p>
     <div class="files"><a class="file" data-path="src/money/money.ts">money.ts</a><a class="file" data-path="src/money/budget-store.ts">budget-store.ts</a><a class="file" data-path="src/money/ledger.ts">ledger.ts</a><a class="file" data-path="src/money/prices.ts">prices.ts</a><a class="file" data-path="docs/decisions/0004-money.md">ADR 0004</a></div>
@@ -37,7 +37,7 @@
       <div class="stat good"><b>$0</b><span>over a $0.10 cap in bursts (Lesson 5's check-then-charge: 212%)</span></div>
       <div class="stat good"><b>0 of 50</b><span>started once the cap was used up</span></div>
       <div class="stat good"><b>0 of 300</b><span>charged twice after a failover</span></div>
-      <div class="stat call"><b>32%</b><span>of a cap stuck after 10% of requests crash</span></div>
+      <div class="stat good"><b>0%</b><span>of a cap stuck after 10% of requests crash (24% before exercise 4; 32% on 9 Dec)</span></div>
     </div>
   </div>
 
@@ -67,7 +67,7 @@
   <div class="callout call">
     <div class="label">Decided at checkpoint 2 (11 Dec 2026) · built</div>
     <p>The allowance is per hour (Stop 10 rerun: down, up for one request, down: 8 answered, then 0). The fake counts thinking inside <code>max_tokens</code>; the overrun is its own scenario, charged and logged. Margin 20%. A first-token timeout gets an estimated, input-only row. <code>npm run money:replay -- --log &lt;file&gt;</code> loads <code>ledger_write_failed</code> lines (Stop 11 rerun: 40 µ$ counted, 40 in the ledger after replay and rebuild). Reasoning tokens filled; the cached column dropped. A <code>prices</code> table refuses a changed price under an old id, and the config refuses one id with two prices. Reconciliation: not in v1.</p>
-    <p>Still open: exercise 4, and the rebuild's double count (a row written before its read and settled after its write).</p>
+    <p>Left open at the checkpoint, both closed on 14 Dec: exercise 4, and the rebuild's double count (below).</p>
   </div>
 
   <div class="callout run">
@@ -82,9 +82,11 @@ node scripts/walkthrough/stop11.ts   # docker compose up -d valkey postgres</cod
     <p>An attempt gets a 503, its retry answers. How many holds, how many ledger rows?</p>
   </div>
 
-  <div class="callout call">
-    <div class="label">Exercise 4 · crash-safe holds in Lua</div>
-    <p>Write <code>src/money/lua/reserve.lua</code> and <code>settle.lua</code> so an unsettled hold stops counting once it expires (spec: <a class="file" data-path="test/budget-holds.test.ts">test/budget-holds.test.ts</a>, 5 to-do). Re-run part 5 of <code>npm run measure:money</code>: 32% should fall to 0.</p>
-    <p><strong>Decided 11 Dec:</strong> per scope, a sorted set of hold ids by expiry (the sweep) and a hash of id → amount (the settle); a settled hold's amount becomes a marker that lives as long as the day's counters; every reserve sweeps all expired holds before its check; every key gets the day's expiry, passed in. A hold is expired once its expiry has passed, and settle releases the stored amount.</p>
+  <div class="callout measured">
+    <div class="label">Exercise 4 · crash-safe holds in Lua · given 14 Dec, measured</div>
+    <p><a class="file" data-path="src/money/lua/reserve.lua">reserve.lua</a> and <a class="file" data-path="src/money/lua/settle.lua">settle.lua</a> pass their spec, 17 of 17 (<a class="file" data-path="test/budget-holds.test.ts">test/budget-holds.test.ts</a>). Part 5 of <code>npm run measure:money</code>: <strong>24% of a cap stuck with the placeholder, 0% with the scripts</strong>, in three runs; every other money target met again; the reserve still one round trip, 0.17–0.18 ms at p50 (<a class="file" data-path="docs/measurements/2026-12-14-money-exercise-4.md">record</a>).</p>
+    <p><strong>Decided 11 Dec, built:</strong> per scope, a sorted set of hold ids by expiry (the sweep) and a hash of id → amount (the settle); a settled hold's amount becomes a marker that lives as long as the day's counters; every reserve sweeps all expired holds before its check; every key gets the day's expiry, passed in. A hold is expired once its expiry has passed, and settle releases the stored amount.</p>
+    <p><strong>How the scripts are shaped:</strong> read every scope, check every cap, then write, because a script is atomic but not transactional. Settle sorts each scope into open (release the stored amount, mark), settled (count nothing) or unknown (swept, offline, lost in a restart: add the spend, mark). A time is put into a command as the caller's string: Lua's <code>..</code> keeps only 14 significant digits.</p>
+    <p><strong>The rebuild's double count, closed:</strong> <code>money:rebuild</code> reads ids and spend in one statement, sets <code>spent</code> and marks every counted attempt settled (<a class="file" data-path="src/money/lua/rebuild.lua">rebuild.lua</a>); a late settle counts nothing. Tested on real stores in <a class="file" data-path="test/money-rebuild.test.ts">test/money-rebuild.test.ts</a> (6 tests; 3 fail without the marks). A settle between the read and the write can still drop out of <code>spent</code>: run it again.</p>
   </div>
 </section>

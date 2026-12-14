@@ -18,7 +18,7 @@ import { createValkeyBudgetStore } from "../src/money/budget-store.ts";
 import type { BudgetStore, Scope } from "../src/money/budget-store.ts";
 import { TEST_VALKEY_URL, skipUnlessReachable } from "./helpers/stores.ts";
 
-const EXERCISE = { todo: "exercise 4: crash-safe holds in src/money/lua/reserve.lua and settle.lua" };
+const EXERCISE = {};
 const skip = await skipUnlessReachable(TEST_VALKEY_URL, "Valkey");
 
 describe("budget holds in Valkey", { skip }, () => {
@@ -181,6 +181,14 @@ describe("budget holds in Valkey", { skip }, () => {
       await store.reserve([tenant], hold(60, T0, T0 + 1_000));
       assert.deepEqual(await store.reserve([tenant], hold(50, T0 + 1_000)), { ok: false, refusedBy: tenant });
       assert.deepEqual(await store.reserve([tenant], hold(50, T0 + 1_001)), { ok: true });
+    });
+
+    it("compares times exactly at any size a double holds exactly (a Lua number written into a command string loses digits)", async () => {
+      const tenant = scope(100);
+      const t = 1_234_567_890_123_456; // 16 digits: '(' .. t in Lua gives '(1.2345678901235e+15'
+      await store.reserve([tenant], hold(60, t, t + 1_000));
+      assert.deepEqual(await store.reserve([tenant], hold(50, t + 1_000)), { ok: false, refusedBy: tenant }, "still counts at its expiry");
+      assert.deepEqual(await store.reserve([tenant], hold(50, t + 1_001)), { ok: true }, "expired once that has passed");
     });
 
     it("one reserve sweeps every expired hold, however many", EXERCISE, async () => {

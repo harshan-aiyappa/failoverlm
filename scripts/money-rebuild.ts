@@ -7,17 +7,19 @@
  *   npm run money:rebuild -- --config … --dry-run             (show, change nothing)
  *
  * Use it after Valkey lost its data, or after a crash between a ledger write
- * and its settle left a counter short. Only `spent` is set; holds in flight are
- * left alone. A settle that lands between the ledger read and the write here
- * can be lost from the counter (it's still in the ledger), so run it when
- * traffic is quiet, or run it twice.
+ * and its settle left a counter short. `spent` is set from the ledger and every
+ * attempt it counts is marked settled, so a late settle can't count it twice;
+ * holds in flight with no row yet are left alone. A settle that lands between
+ * the ledger read and the write here can drop out of the counter (it's still
+ * in the ledger): run it again, which is safe (src/money/rebuild.ts).
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ConfigError, DATABASE_URL_ENV, VALKEY_URL_ENV, loadConfig } from "../src/config.ts";
-import { createValkeyBudgetStore, scopesFor, utcDay } from "../src/money/budget-store.ts";
+import { createValkeyBudgetStore, utcDay } from "../src/money/budget-store.ts";
 import { createPostgresLedger } from "../src/money/ledger.ts";
+import { rebuildBudgets } from "../src/money/rebuild.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 if (existsSync(`${root}.env`)) process.loadEnvFile(`${root}.env`);
@@ -56,32 +58,16 @@ const store = createValkeyBudgetStore({ url: process.env[VALKEY_URL_ENV] ?? "" }
 const ledger = createPostgresLedger({ url: process.env[DATABASE_URL_ENV] ?? "" });
 try {
   await store.ping();
-  const spend = await ledger.spendByScope(day, money.budgetBasis);
-  const rows: string[][] = [["scope", "counter before", "ledger", "change"]];
-
-  for (const [tenant, budget] of Object.entries(money.tenants)) {
-    const features = Object.entries(budget.features);
-    const scopes = [
-      { scope: scopesFor("fl:", dayStart, { name: tenant, dailyMicros: budget.dailyMicros }, undefined)[0], feature: undefined },
-      ...features.map(([feature, cap]) => ({
-        scope: scopesFor("fl:", dayStart, { name: tenant, dailyMicros: budget.dailyMicros }, { name: feature, dailyMicros: cap.dailyMicros })[1],
-        feature,
-      })),
-    ];
-    for (const { scope, feature } of scopes) {
-      if (scope === undefined) continue;
-      const truth = spend.find((entry) => entry.tenant === tenant && entry.feature === feature)?.micros ?? 0;
-      const before = await store.read(scope.key);
-      if (!values["dry-run"] && before.spent !== truth) await store.setSpent(scope, truth);
-      rows.push([scope.label, String(before.spent), String(truth), before.spent === truth ? "—" : `${truth - before.spent > 0 ? "+" : ""}${truth - before.spent}`]);
-    }
+  const result = await rebuildBudgets({ store, ledger, money, day, dryRun: values["dry-run"] });
+  const rows: string[][] = [["scope", "counter before", "ledger", "change", "attempts marked"]];
+  for (const { scope, before, ledger: truth, attempts } of result.scopes) {
+    const change = truth - before;
+    rows.push([scope.label, String(before), String(truth), change === 0 ? "—" : `${change > 0 ? "+" : ""}${change}`, values["dry-run"] ? "—" : String(attempts)]);
   }
-  const unknown = [...new Set(spend.filter((entry) => !Object.hasOwn(money.tenants, entry.tenant)).map((entry) => entry.tenant))];
-
   const widths = rows[0]?.map((_, column) => Math.max(...rows.map((row) => row[column]?.length ?? 0))) ?? [];
   console.log(`Budget counters for ${day} (UTC), on the ${money.budgetBasis} basis, in micro-dollars${values["dry-run"] ? " (dry run: nothing changed)" : ""}:\n`);
   for (const row of rows) console.log(row.map((cell, column) => cell.padEnd(widths[column] ?? 0)).join("  "));
-  if (unknown.length > 0) console.log(`\nIn the ledger but not in this config (left alone): ${unknown.join(", ")}`);
+  if (result.unknownTenants.length > 0) console.log(`\nIn the ledger but not in this config (left alone): ${result.unknownTenants.join(", ")}`);
 } finally {
   await store.close();
   await ledger.close();

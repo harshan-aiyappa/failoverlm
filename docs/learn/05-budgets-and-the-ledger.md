@@ -90,6 +90,12 @@ once, and settling after expiry adds the spend without releasing the hold a seco
 - **Why per-field hash expiry (Valkey 9) doesn't do it:** a field Valkey expires by itself takes
   nothing off `held`. An expiry you can't see is an amount you can't release.
 
+**Built 14 Dec 2026 (exercise 4, given):** `src/money/lua/reserve.lua` and `settle.lua`, to the
+calls above; the spec (`test/budget-holds.test.ts`) passes 17 of 17. Budget stuck after crashes,
+measured the same way as at the top of this note: **24% of a cap with the placeholder, 0% with
+the scripts**, in three runs ([record](../measurements/2026-12-14-money-exercise-4.md)). The rebuild
+now marks the holds it counts as settled, so a late settle can't count a request twice.
+
 ## Where the state lives
 
 - **Postgres ledger = source of truth.** One row per attempt, append-only.

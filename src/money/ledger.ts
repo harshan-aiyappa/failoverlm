@@ -74,6 +74,14 @@ export interface ScopeSpend {
   micros: number;
 }
 
+/** One attempt's spend in a budget day, on one basis: what the rebuild sums and marks. */
+export interface CountedAttempt {
+  attemptId: string;
+  tenant: string;
+  feature: string;
+  micros: number;
+}
+
 /** A price as the ledger stores it: its id and its numbers. */
 export interface PriceRecord {
   id: string;
@@ -102,6 +110,11 @@ export interface Ledger {
   record(row: AttemptRow): Promise<boolean>;
   /** Spend per tenant and per tenant × feature in one budget day, on the given basis (for rebuilding counters). */
   spendByScope(day: string, basis: BudgetBasis): Promise<ScopeSpend[]>;
+  /**
+   * Every attempt counted in one budget day, with its spend on the given basis, read in one statement
+   * so the ids and the sums agree (the rebuild marks exactly the holds its sums include).
+   */
+  attemptsOn(day: string, basis: BudgetBasis): Promise<CountedAttempt[]>;
   ping(): Promise<void>;
   close(): Promise<void>;
 }
@@ -263,6 +276,18 @@ export function createPostgresLedger({ url, schema = "public", statementTimeoutM
         [day],
       );
       return result.rows.map((row) => ({ tenant: row.tenant_id, ...(row.feature !== null ? { feature: row.feature } : {}), micros: Number(row.micros) }));
+    },
+
+    async attemptsOn(day, basis) {
+      const column = basis === "cost" ? "a.cost_micros + coalesce(adj.delta, 0)" : "a.shadow_micros";
+      const result = await pool.query<{ attempt_id: string; tenant_id: string; feature: string; micros: string }>(
+        `select a.attempt_id, a.tenant_id, a.feature, (${column})::bigint as micros
+           from attempts a
+           left join (select attempt_id, sum(delta_micros) as delta from adjustments group by attempt_id) adj using (attempt_id)
+          where a.budget_day = $1`,
+        [day],
+      );
+      return result.rows.map((row) => ({ attemptId: row.attempt_id, tenant: row.tenant_id, feature: row.feature, micros: Number(row.micros) }));
     },
 
     async ping() {

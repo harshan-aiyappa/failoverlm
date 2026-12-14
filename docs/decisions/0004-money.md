@@ -1,8 +1,10 @@
 # ADR 0004: The cost ledger in Postgres, budgets in Valkey
 
-- **Status:** Ready to accept, pending exercise 4 (11 Dec 2026). Proposed 2026-12-09 and built this
-  way in S4; amended at checkpoint 2 (below). The hold scripts are a placeholder until exercise 4
-  makes them crash-safe and idempotent; this is accepted when they are in and measured.
+- **Status:** Ready to accept on Harshan's approval (14 Dec 2026). Proposed 2026-12-09 and built this
+  way in S4; amended at checkpoint 2 and with exercise 4 (below). Exercise 4's crash-safe,
+  idempotent hold scripts are in (given 14 Dec) and measured: budget stuck after crashes 24% → 0% of
+  a cap (32% on 9 Dec); the rebuild's double count is closed. The explain-back moved to the study
+  phase after v1.
 - **Decides:** where cost and budget state live, how a budget stops spend, and what happens when
   either store is down. The measurements behind it are in
   [`docs/learn/05-budgets-and-the-ledger.md`](../learn/05-budgets-and-the-ledger.md).
@@ -19,7 +21,7 @@ leaking 21% of a cap through holds that were never settled.
 |---|---|---|---|
 | 1 | **Reserve before every attempt, settle after it.** The hold is the attempt's worst case: estimated input (+20%) and `max_tokens` of output, at the budget's price. (Amended 11 Dec 2026: the margin was 10%; the estimator runs 17% low on code and 11% low on Kannada.) | The race is in the design, not the database: only a reservation closes it. | A burst admits fewer requests than the budget could pay for (Lesson 5: 31% used when 150 arrive at once). |
 | 2 | **Every route has `maxOutputTokens`** (default 1,024); the gateway sends `min(client's max_tokens, route's)` upstream. | A hold is only a bound if the call can't exceed it. | Clients can't ask for more than the route allows. |
-| 3 | **Holds have IDs and expire;** settling is idempotent by hold ID (exercise 4, Lua in Valkey). | A crashed request must not leak budget; a retried settle must not count twice. | — |
+| 3 | **Holds have IDs and expire;** settling is idempotent by hold ID (exercise 4, Lua in Valkey; built 14 Dec 2026, below). | A crashed request must not leak budget; a retried settle must not count twice. | A settled marker per request per scope, kept as long as the day's counters (about 63 bytes each). |
 | 4 | **Ledger first, then settle.** One Postgres row per attempt, upserted by attempt ID; corrections are new rows in `adjustments`. | A crash between the two leaves a hold that expires and an undercount the rebuild fixes. The reverse order can leave money spent with no record, which nothing fixes. | Two writes at the end of every attempt (after the client already has its answer). |
 | 5 | **Integer micro-dollars and a `price_id` on every row.** | Floats drift over millions of additions; prices change, history must not. | — |
 | 6 | **Shadow cost:** every row also records what its tokens would cost at a configured reference price. Budgets can be set on real cost or on shadow cost. | At ₹0 (free and local models) every real cost is zero; shadow cost makes budgets, the burst test and the cost chart real while spending nothing. | The reference price is a stand-in, chosen in config, and labelled as such. |
@@ -110,4 +112,32 @@ Decided after the walkthrough of S4 (Stops 10 and 11), and built:
    keep their meaning.
 8. **Reconciliation against providers' bills is not in v1** (the "as built" text above, amended).
 
-Still open before this is accepted: exercise 4.
+## Exercise 4 (14 Dec 2026): crash-safe holds, as built
+
+The scripts follow the layout decided on 11 Dec (`docs/learn/05`, "Holds must expire"); the spec is
+`test/budget-holds.test.ts` (17 tests).
+
+- **`reserve.lua`** reads every scope first (its counters and the holds whose expiry has passed),
+  checks every cap, then writes: the expired holds come out (`<key>:exp`, `<key>:amt`, `held`), and
+  only if every scope had room the new hold goes in. A hold still counts at the moment of its expiry.
+  The sweep is written even when the reserve is refused. Every key written gets the day's expiry
+  in the script, so a reserve is one round trip (the separate `PEXPIREAT` call is gone).
+- **`settle.lua`** decides per scope: an open hold releases the amount the store holds (never the
+  caller's) and becomes a settled marker; a marked hold counts nothing; a hold the store doesn't know
+  (swept, reserved while Valkey was down, lost in a restart) adds the spend and is marked. `held`
+  never goes below 0.
+- **`money:rebuild` marks what it counts.** It reads each attempt's id and spend in one statement,
+  sets `spent` to the ledger's total and marks those attempts settled (`rebuild.lua`), releasing any
+  still-open hold. A row written before the rebuild and settled after it is now counted once (the
+  double count left open at checkpoint 2). A settle that lands between the ledger read and the
+  counter write can still drop out of `spent`; a second run restores it (`test/money-rebuild.test.ts`).
+- **Measured** ([record](../measurements/2026-12-14-money-exercise-4.md)): budget stuck after crashes
+  0% in three runs, the last on the final scripts (24% with the placeholder the same morning); every other money target met again;
+  the reserve round trip 0.17–0.18 / 0.21–0.22 ms (p50 / p95).
+- **Found while reviewing it:** a Lua number written into a command string keeps 14 significant
+  digits, so the sweep's time bound is built from the caller's string, with a test at 16 digits.
+- **Limits:** expiry is judged by the calling instance's clock (`now` is passed in), so clocks
+  between gateway instances must agree to well within `holdGraceMs` (30 s), or one instance can sweep
+  another's live holds early. Markers grow with traffic: about 60 MB a day at a million requests.
+  A reserve that is retried with the same hold id would hold twice; the gateway never does that (one
+  new id per attempt).
