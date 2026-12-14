@@ -119,9 +119,35 @@ export const TENANT_HEADER = "x-failoverlm-tenant";
 export const FEATURE_HEADER = "x-failoverlm-feature";
 const PAYER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
+/** Per server: requests not yet fully done, and who is waiting for none to be left (see whenIdle). */
+const inFlight = new WeakMap<Server, { count: number; waiters: (() => void)[] }>();
+
+/**
+ * Resolves true once every request the server has taken is fully done: answered, its ledger written
+ * by the handler, then logged, counted and its root span ended. `server.close()` alone isn't that: it
+ * waits for connections, and a request can still be settling its budget, writing its ledger row and
+ * recording its SLI count after its client has the whole answer and the connection has closed. Stop the
+ * stores and telemetry only after this, or that request's row, count and span race the shutdown.
+ * Resolves false if requests are still running after `timeoutMs`, so a stuck one can't hold a
+ * shutdown forever.
+ */
+export function whenIdle(server: Server, timeoutMs = 10_000): Promise<boolean> {
+  const state = inFlight.get(server);
+  if (state === undefined || state.count === 0) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), timeoutMs);
+    state.waiters.push(() => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
+}
+
 export function createGatewayServer({ config, chat, log, prompts, auth }: GatewayServerOptions): Server {
-  return createServer((req, res) => {
+  const state = { count: 0, waiters: [] as (() => void)[] };
+  const server = createServer((req, res) => {
     const started = performance.now();
+    state.count += 1;
     const header = req.headers["x-request-id"];
     const requestId = typeof header === "string" && CLIENT_REQUEST_ID.test(header) ? header : randomUUID();
     res.setHeader("x-request-id", requestId);
@@ -140,6 +166,14 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
     });
     /** The log line, the SLI count and the end of the root span: once both the response and the handler are done. */
     const record = () => {
+      try {
+        recordOnce();
+      } finally {
+        state.count -= 1;
+        if (state.count === 0) for (const wake of state.waiters.splice(0)) wake();
+      }
+    };
+    const recordOnce = () => {
       const durationMs = (closedAt ?? performance.now()) - started;
       const traceId = traceIdOf(traced?.span);
       log("request", {
@@ -291,6 +325,8 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
       sendError(res, 404, "invalid_request_error", `unknown route "${name}"; ${list}`, param, "model_not_found");
     }
   });
+  inFlight.set(server, state);
+  return server;
 }
 
 /** The payer named by the headers, or what's wrong with them. */
