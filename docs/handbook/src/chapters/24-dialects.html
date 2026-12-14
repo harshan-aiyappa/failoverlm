@@ -65,7 +65,7 @@
       <li><strong>The parser reads a real stream unchanged</strong> (<a class="file" data-path="test/fixtures/gemini-flash-stream.sse">gemini-flash-stream.sse</a>): the whole answer in one event, the finish in a second, usage 22 in and 249 out (18 + 231 thinking). Thinking was billed but not streamed.</li>
       <li><strong>Answered:</strong> usage comes on every event (8 of 8); <code>maxOutputTokens</code> bounds thinking (34 + 2 at 40, <code>MAX_TOKENS</code>); temperature is 0 to 2; errors (two 503s at "high demand", one 400) came as statuses before any event.</li>
       <li><strong>Through the gateway:</strong> Gemini answered with Google's usage on the ledger row (14 in, 226 out, 209 thinking) and a two-span trace.</li>
-      <li><strong>Your call:</strong> first bytes came after 31 to 42 s on the free tier, past the 10 s first-token default, so <code>gemini-free</code> failed over to mistral (correctly). Give Gemini a longer first-token limit in the example config, or keep 10 s?</li>
+      <li><strong>Decided:</strong> first bytes came after 31 to 42 s on the free tier, past the 10 s first-token default, so <code>gemini-free</code> failed over to mistral (correctly). The example config now gives Gemini 60 s and the route 120 s; the defaults stay 10 s and 60 s. Gemini then answered the example route at 41.8 s.</li>
     </ul>
 <pre><code>npm run gateway -- --config config/failoverlm.gemini.example.json</code></pre>
   </div>

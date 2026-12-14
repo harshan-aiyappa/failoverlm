@@ -122,8 +122,9 @@ stream has no end marker, so a clean end is a mapped finish reason. Both produce
 finish, usage, error, and thinking), HTTP statuses mean the same thing for both, and an unknown
 finish reason is an error in both. Checked against Google on 14 Dec: the parser reads a real stream
 unchanged; usage comes on every event; `maxOutputTokens` bounds the thinking. On the free tier that day the
-first bytes came after 31 to 42 s, with no thinking streamed before them, so the 10 s first-token default
-fails `gemini-free` over to local mistral (the limit for Gemini is an open call). See ADR 0008.
+first bytes came after 31 to 42 s, with no thinking streamed before them, past the 10 s first-token
+default, so the example config gives the Gemini provider 60 s and `gemini-free` a 120 s deadline (the
+defaults are unchanged). See ADR 0008.
 
 ## Failure modes at a glance
 

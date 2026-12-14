@@ -124,8 +124,10 @@ Calls inside the exercises:
   opposite of the morning's call that he'd write it. Its explain-back moves to the study phase.
 - **Gemini through Google AI Studio's free key (option A),** not through OpenRouter: OpenRouter speaks
   the OpenAI dialect and would never run the native adapter. The adapter and its acceptance criteria
-  stay as they are. Done the same day: [record](docs/measurements/2026-12-14-gemini.md). Open from it:
-  the Gemini provider's first-token limit in the example config (first bytes came after 31 to 42 s).
+  stay as they are. Done the same day: [record](docs/measurements/2026-12-14-gemini.md).
+- **Gemini's first-token limit:** 60 s for the Gemini provider and a 120 s deadline for `gemini-free`,
+  in the example config only (free-tier first bytes came after 31 to 42 s). The defaults stay 10 s per
+  provider and 60 s per route.
 - **Release order:** every technical, security and release check first (a full-history secret and
   attribution scan, a fresh-clone check, the v1 tag, release notes and limitations); the repo goes
   public only on Harshan's final approval.

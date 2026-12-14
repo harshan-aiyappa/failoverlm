@@ -89,11 +89,16 @@ by the gateway ([record](../measurements/2026-12-14-gemini.md)). `gemini-flash-l
 6. **Through the gateway:** a Gemini-only route answered with Google's usage on the ledger row (14 in,
    226 out, 209 thinking, inside the 512-token hold) and a two-span trace.
 
-**Found, and open for Harshan:** on the free tier that day the first bytes came after 31 to 42 s, even
-for two tokens. The headers come only when the answer is ready, and thought parts aren't streamed
-unless `includeThoughts` is asked for, so checkpoint 2's "thinking is a sign of life" sees nothing
-before then. With the default 10 s first-token limit, `gemini-free` in the example config failed over
-to local mistral (a correct failover, but the route's first target rarely answers at that latency).
-The choice: give the Gemini provider a longer first-token limit in the example config (callers wait
-longer before a failover when Gemini is slow), or keep 10 s and let the local model answer. Nothing is
-changed until it's decided.
+**Found:** on the free tier that day the first bytes came after 31 to 42 s, even for two tokens. The
+headers come only when the answer is ready, and thought parts aren't streamed unless `includeThoughts`
+is asked for, so checkpoint 2's "thinking is a sign of life" sees nothing before then. With the default
+10 s first-token limit, `gemini-free` in the example config failed over to local mistral (a correct
+failover, but the route's first target rarely answered at that latency).
+
+**Decided (Harshan, 14 Dec):** in `config/failoverlm.gemini.example.json` only, the Gemini provider's
+first-token limit is 60 s and the `gemini-free` route's deadline 120 s. The defaults don't move (10 s per
+provider, 60 s per route; `test/config.test.ts` checks both). A real outage still fails over fast:
+Google's 503s came back in about 1.5 s, and a status ends the attempt at once; the longer limit only
+covers a slow, healthy answer. Checked live with the example config (only its port changed): Gemini
+answered `gemini-free` with its first token at 41.8 s, one attempt, no fallback. Given up: when Gemini
+hangs without a status, a caller waits up to 60 s before mistral takes over.

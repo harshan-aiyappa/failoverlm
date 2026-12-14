@@ -60,6 +60,15 @@ describe("config", () => {
       resolveRoute(config, "gemini-free")?.targets.map((target) => target.provider.dialect),
       ["gemini", "openai"],
     );
+    // Free-tier Gemini sent its first bytes after 31 to 42 s (14 Dec, docs/measurements/2026-12-14-gemini.md),
+    // so the example gives that provider 60 s and the route 120 s (Harshan, 14 Dec). Its own settings only:
+    assert.equal(config.providers.gemini?.firstTokenTimeoutMs, 60_000);
+    assert.equal(config.providers.ollama?.firstTokenTimeoutMs, 30_000);
+    assert.equal(resolveRoute(config, "gemini-free")?.deadlineMs, 120_000);
+    // and the defaults stay where they were: a provider that sets no timer gets 10 s, a route 60 s.
+    const plain = await loadConfig(fileURLToPath(EXAMPLE), { OPENROUTER_API_KEY: "test-key" });
+    assert.equal(plain.providers.openrouter?.firstTokenTimeoutMs, 10_000);
+    assert.equal(resolveRoute(plain, "hosted-free")?.deadlineMs, 60_000);
     await assert.rejects(loadConfig(GEMINI, {}), /needs GEMINI_API_KEY, which is not set/);
   });
 
