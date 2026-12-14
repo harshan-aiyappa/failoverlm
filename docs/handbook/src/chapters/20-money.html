@@ -85,5 +85,6 @@ node scripts/walkthrough/stop11.ts   # docker compose up -d valkey postgres</cod
   <div class="callout call">
     <div class="label">Exercise 4 · crash-safe holds in Lua</div>
     <p>Write <code>src/money/lua/reserve.lua</code> and <code>settle.lua</code> so an unsettled hold stops counting once it expires (spec: <a class="file" data-path="test/budget-holds.test.ts">test/budget-holds.test.ts</a>, 5 to-do). Re-run part 5 of <code>npm run measure:money</code>: 32% should fall to 0.</p>
+    <p><strong>Decided 11 Dec:</strong> per scope, a sorted set of hold ids by expiry (the sweep) and a hash of id → amount (the settle); a settled hold's amount becomes a marker that lives as long as the day's counters; every reserve sweeps all expired holds before its check; every key gets the day's expiry, passed in. A hold is expired once its expiry has passed, and settle releases the stored amount.</p>
   </div>
 </section>

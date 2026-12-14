@@ -73,6 +73,23 @@ Every hold gets an ID and an expiry (the route's deadline + margin). The reserve
 clears expired holds, then checks. Settling is **idempotent by hold ID**: settling twice counts
 once, and settling after expiry adds the spend without releasing the hold a second time.
 
+**Decided 11 Dec 2026 (exercise 4), measured on Valkey 9.0.3 first:**
+- **Layout per scope:** `<key>:exp`, a sorted set of hold ids by expiry, for the sweep; `<key>:amt`,
+  a hash of id → amount, for the settle. Only in-flight holds are open, so their ~164 bytes each
+  stay small.
+- **Settled markers** replace the amount in `<key>:amt` and live as long as the day's counters (two
+  days after the day ends): exact for any retry. About 63 bytes per request per scope, measured:
+  KBs at FailoverLM's volume, ~60 MB a day at a million requests.
+- **The sweep takes every expired hold,** in the reserve script, before the check. A script blocks
+  the server (~0.4 µs per call inside it), but expired holds come only from crashes, so the backlog
+  stays small (1,000 at once is 1–2 ms).
+- **Every key the scripts touch gets the day's expiry,** passed in as an argument: no key without
+  one, and no separate round trip to set it.
+- **Defaults:** a hold is expired once its expiry has passed (`expiresAt < now`); settle releases
+  the stored amount, never the caller's.
+- **Why per-field hash expiry (Valkey 9) doesn't do it:** a field Valkey expires by itself takes
+  nothing off `held`. An expiry you can't see is an amount you can't release.
+
 ## Where the state lives
 
 - **Postgres ledger = source of truth.** One row per attempt, append-only.
