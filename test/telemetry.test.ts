@@ -288,6 +288,21 @@ describe("traces and metrics", () => {
     assert.equal(request.attributes["failoverlm.sli"], "excluded");
   });
 
+  it("a client that leaves before any of its answer arrives is abandoned and counted bad (Stop 15: an outage callers give up on)", async () => {
+    fake.script("primary", { firstTokenDelayMs: 3_000 });
+    fake.script("backup", { firstTokenDelayMs: 3_000 });
+    const leaving = new AbortController();
+    const sent = chatRequest("pair", { signal: leaving.signal }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 300)); // the caller's patience, as in Stop 15
+    leaving.abort();
+    await sent;
+    const request = await root("/v1/chat/completions");
+    assert.equal(request.attributes["failoverlm.outcome"], "abandoned");
+    assert.equal(request.attributes["failoverlm.sli"], "bad");
+    assert.equal(request.status.code, SpanStatusCode.ERROR);
+    assert.equal(sum(await points("failoverlm.requests"), { route: "pair", sli: "bad", outcome: "abandoned" }), 1);
+  });
+
   it("ends the root span after the handler, so a client that leaves early causes no writes to an ended span (checkpoint 2)", async () => {
     const warnings: string[] = [];
     const keep = (message: string) => void warnings.push(message);

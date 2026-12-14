@@ -154,8 +154,10 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
         ...(traceId !== undefined ? { traceId } : {}),
       });
       if (traced === undefined) return;
-      // A client that left mid-answer is client_closed, whatever the handler had got to.
-      const outcome = res.writableFinished ? (traced.outcome ?? statusOutcome(res.statusCode, true)) : "client_closed";
+      // A client that left before the response finished: client_closed if its answer had started
+      // (headers go out with the first answer text, or with the failover notice when the first model
+      // broke inside its first word), abandoned if nothing had reached it (docs/slo.md).
+      const outcome = res.writableFinished ? (traced.outcome ?? statusOutcome(res.statusCode, true)) : res.headersSent ? "client_closed" : "abandoned";
       const labels = { route: routeName ?? "none", kind: traced.kind, sli: sli(outcome) };
       meters().requests.add(1, { ...labels, outcome });
       meters().duration.record(durationMs, labels);

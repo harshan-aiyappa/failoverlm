@@ -1,9 +1,9 @@
 # ADR 0007: OpenTelemetry by hand, the SLI decided in the gateway, cost per trace
 
-- **Status:** Ready to accept, pending exercise 7 (11 Dec 2026). Proposed 2026-12-09 and built this
-  way in S7; amended at checkpoint 2 (below). Accepted when `docs/slo.md` (the SLO, its error budget
-  and alerts) is written, the burn-rate alerts are built and shown to fire (part of v1, decided
-  14 Dec), and Harshan approves.
+- **Status:** Ready to accept (14 Dec 2026). Proposed 2026-12-09 and built this way in S7; amended
+  at checkpoint 2 and in exercise 7 (both below). Exercise 7 is done: `docs/slo.md` holds the SLO,
+  its error budget and alerts, and the burn-rate alerts are built and shown to fire on synthetic
+  traffic (`test/alerts.test.ts`). Accepted when exercise 7 is merged and Harshan approves.
 - **Decides:** what the gateway traces and counts, how a request is judged good or bad, what a
   span or a metric may hold, and how telemetry leaves the process. The reasoning is in
   [`docs/learn/08-observability-and-evaluation.md`](../learn/08-observability-and-evaluation.md).
@@ -21,7 +21,7 @@ only its own signals do. Two things those signals must not do: grow with the num
 | 1 | **Gateway code uses only `@opentelemetry/api`.** The SDK is registered by scripts (`src/telemetry-sdk.ts`, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set) and by tests (in-memory exporters). | Vendor-neutral, and without an SDK every call is a no-op: the 350 tests that predate S7 run unchanged. | Auto-instrumentation: every span is written by hand. |
 | 2 | **Parents are passed explicitly** (`Traced`: a span and an outcome, through the request context), not through a context manager. | The tree is the same in tests and in production, and the same object carries each layer's outcome back up. | Library spans (pg, Valkey, fetch) don't nest under ours; database time isn't in the trace. |
 | 3 | **One server span per chat or prompt request; a `failoverlm.prompt_run` span and a `failoverlm.checks` span per check for prompt runs; one client span per call sent upstream,** named `chat {model}` with the GenAI attributes (`gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.*`, `gen_ai.response.finish_reasons`) and ours (attempt number, probe, after-failover, continuation method, outcome, error type, time to first token). Skips (open circuit, rate-limit rest, budget), breaker changes and the request's summary are **events** on the parent. | A span is a call that took time and can fail; a skip sent nothing. Events don't overwrite: a prompt run's repair adds its own summary beside the first call's. | No guard span (key check, budget reserve: 0.2 ms in Lesson 5) or ledger span (written after the answer; failures logged). Health checks and unknown paths aren't traced. |
-| 4 | **The gateway decides the SLI: good, bad or excluded,** on the root span (`failoverlm.sli`) and the requests counter. Good: the chat finished, or the prompt run's output passed its checks, first time or after the repair. Excluded: refusals the caller caused (bad body, no key, wrong route or tenant, its own rate, its own budget, bad variables) and callers that left. Bad: everything else, every target rate-limited included, and a key issued for a tenant the config has no budget for (`tenant_not_configured`, amended 11 Dec 2026). Span status follows: OK, ERROR, or unset. | A 200 isn't a good request (Lesson 8): a stream can break after its 200. Counting the caller's own refusals as bad would page someone for a client bug. | The rules live in code (`sli()` in `src/telemetry.ts`), so changing what counts needs a release; `docs/slo.md` (exercise 7) is where they're argued. A finished chat with `content_filter` counts as good: the caller got a terminal finish. |
+| 4 | **The gateway decides the SLI: good, bad or excluded,** on the root span (`failoverlm.sli`) and the requests counter. Good: the chat finished, or the prompt run's output passed its checks, first time or after the repair. Excluded: refusals the caller caused (bad body, no key, wrong route or tenant, its own rate, its own budget, bad variables) and callers that left after their answer had started (`client_closed`). Bad: everything else, every target rate-limited included, a key issued for a tenant the config has no budget for (`tenant_not_configured`, amended 11 Dec 2026), and a caller that left before any of its answer arrived (`abandoned`, amended 14 Dec 2026). Span status follows: OK, ERROR, or unset. | A 200 isn't a good request (Lesson 8): a stream can break after its 200. Counting the caller's own refusals as bad would page someone for a client bug. | The rules live in code (`sli()` in `src/telemetry.ts`), so changing what counts needs a release; `docs/slo.md` (exercise 7) is where they're argued. A finished chat with `content_filter` counts as good: the caller got a terminal finish. |
 | 5 | **Metric labels come from config, never from callers:** route, provider, model, outcome, result, failover reason and method, flag, the kind of budget cap, prompt and version. **Never tenant, feature, key or request id.** | Series stay bounded by the config, not by traffic. Per-tenant and per-feature cost is SQL on the ledger. | No per-tenant dashboard panel; a tenant's view is a ledger query. |
 | 6 | **`trace_id` on every ledger row and on the request's log line.** | A cost line or a log line leads straight to what happened. | — |
 | 7 | **An attempt is counted once, when it ends, by how it ended** (`failoverlm.attempts`: ok, a failure code before the first token, or the break mid-stream), and a skipped target once. | Counting a call when it starts answering would file a mid-stream break, the failure this gateway exists for, as a success. | A call in progress isn't counted until it ends. |
@@ -41,7 +41,9 @@ only its own signals do. Two things those signals must not do: grow with the num
   what telemetry itself costs.
 - `npm run measure:telemetry` checks the chain on real traffic: every request's ledger rows, its
   trace in Tempo, the counts in Prometheus and the log lines.
-- Alerts are not built: the burn-rate windows depend on the SLO, which is exercise 7.
+- Burn-rate alerts are Prometheus rules in `observability/alerts/failoverlm-slo.rules.yml`, tested with
+  promtool against synthetic traffic (`test/alerts.test.ts`). The local stack has no Alertmanager, so
+  locally they are checked, not delivered.
 
 ## Checkpoint 2 (11 Dec 2026)
 
@@ -59,4 +61,28 @@ Decided after the walkthrough of S7 (Stop 15), and built:
 3. **No new panels.** `failoverlm.request.duration` and `failoverlm.fallbacks` still have none;
    which panels and alerts follow from the SLO is exercise 7.
 
-Still open before this is accepted: exercise 7.
+## Exercise 7 (14 Dec 2026)
+
+Built on `feature/exercise-7`, argued in [`docs/slo.md`](../slo.md):
+
+1. **A caller that leaves before any of its answer arrives is `abandoned`, and bad** (decision 4,
+   amended above). Leaving after the answer started stays `client_closed`, excluded. The line is
+   whether anything had reached the caller (`res.headersSent`: headers go out with the first answer
+   text, or with the failover notice when the first model broke inside its first word, a narrow gap
+   that stays `client_closed`), not a time limit. Stop 15 found the hole: five callers who gave up after 500 ms on a 3 s
+   first token were all excluded, so the SLI read empty during what was, for them, an outage.
+   Tested in `test/telemetry.test.ts`; the test fails on the old line (mutation-checked).
+   Given up: a caller that cancels on purpose before its first token counts against the gateway.
+2. **SLO: 99.5% of requests good over a rolling 30 days;** error budget 0.5%. Per request, not per
+   minute. Free hosted targets and one machine make 99.9% a pager on every quota-heavy day.
+3. **Three multi-window burn-rate alerts** (the SRE workbook's): 14.4× over 1 h and 5 min (page),
+   6× over 6 h and 30 min (page), 1× over 3 days and 6 h (ticket), on five recording rules for the
+   error ratio. No traffic, no ratio, no alert. Fallback rate and spend velocity are watched on
+   panels, not alerted.
+4. **Shown to fire, not just written:** promtool 3.16 (the Prometheus in `grafana/otel-lgtm:0.42.0`)
+   runs six scenarios of synthetic traffic: 10% bad pages fast in 10 minutes and slow by 30; Stop 15's
+   abandoned callers page, and the same outage counted the old way pages nobody; 4% bad pages slow,
+   not fast; 1% gives a ticket, no page; 0.2% fires nothing. A fast threshold of 20× instead of 14.4×
+   fails the test (mutation-checked).
+5. **The first six panels** an on-call engineer reads are named in `docs/slo.md`, from the existing
+   dashboard; no new panels.

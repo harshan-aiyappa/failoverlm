@@ -1,0 +1,110 @@
+# promtool unit tests for failoverlm-slo.rules.yml: synthetic traffic in, which alerts fire when.
+# Run by test/alerts.test.ts (promtool test rules). Counters grow by the given amount each minute.
+rule_files:
+  - failoverlm-slo.rules.yml
+evaluation_interval: 1m
+
+tests:
+  # 1. Healthy: 0.2% bad, well inside the 0.5% budget, plus requests the SLI excludes. Nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="good",outcome="ok"}'
+        values: '0+998x420'
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="bad",outcome="all_targets_failed"}'
+        values: '0+2x420'
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="excluded",outcome="budget_exhausted"}'
+        values: '0+500x420'
+    alert_rule_test:
+      - {eval_time: 70m, alertname: FailoverLMErrorBudgetFastBurn, exp_alerts: []}
+      - {eval_time: 7h, alertname: FailoverLMErrorBudgetSlowBurn, exp_alerts: []}
+      - {eval_time: 7h, alertname: FailoverLMErrorBudgetTicket, exp_alerts: []}
+
+  # 2. An outage the chain can't absorb: 10% of requests bad. The fast burn pages within minutes;
+  #    the slow burn pages once its 15 minutes have passed.
+  - interval: 1m
+    input_series:
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="good",outcome="ok"}'
+        values: '0+900x120'
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="bad",outcome="all_targets_failed"}'
+        values: '0+100x120'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FailoverLMErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: FailoverLM is burning its error budget 14.4 times too fast
+              description: Over 7.2% of requests were bad in the last hour and the last 5 minutes; at this rate the 30-day budget is gone in about 2 days. See docs/slo.md.
+      - {eval_time: 10m, alertname: FailoverLMErrorBudgetSlowBurn, exp_alerts: []}
+      - eval_time: 30m
+        alertname: FailoverLMErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: FailoverLM is burning its error budget 6 times too fast
+              description: Over 3% of requests were bad in the last 6 hours and the last 30 minutes; at this rate the 30-day budget is gone in 5 days. See docs/slo.md.
+
+  # 3. Stop 15's outage: after a healthy hour, every caller gives up before a first token. Counted as
+  #    abandoned (bad), the fast burn pages ...
+  - interval: 1m
+    input_series:
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="good",outcome="ok"}'
+        values: '0+1000x60 60000+0x30'
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="bad",outcome="abandoned"}'
+        values: '0x60 0+1000x30'
+    alert_rule_test:
+      - {eval_time: 60m, alertname: FailoverLMErrorBudgetFastBurn, exp_alerts: []}
+      - eval_time: 75m
+        alertname: FailoverLMErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: FailoverLM is burning its error budget 14.4 times too fast
+              description: Over 7.2% of requests were bad in the last hour and the last 5 minutes; at this rate the 30-day budget is gone in about 2 days. See docs/slo.md.
+
+  # 4. ... while the same outage counted the old way (client_closed, excluded) pages nobody.
+  - interval: 1m
+    input_series:
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="good",outcome="ok"}'
+        values: '0+1000x60 60000+0x30'
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="excluded",outcome="client_closed"}'
+        values: '0x60 0+1000x30'
+    alert_rule_test:
+      - {eval_time: 75m, alertname: FailoverLMErrorBudgetFastBurn, exp_alerts: []}
+      - {eval_time: 90m, alertname: FailoverLMErrorBudgetSlowBurn, exp_alerts: []}
+
+  # 5. A slow leak: 4% bad. Too slow for the fast burn (7.2%), fast enough for the slow one (3%).
+  - interval: 1m
+    input_series:
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="good",outcome="ok"}'
+        values: '0+960x120'
+      - series: 'failoverlm_requests_total{route="default",kind="prompt",sli="bad",outcome="output_check_failed"}'
+        values: '0+40x120'
+    alert_rule_test:
+      - {eval_time: 60m, alertname: FailoverLMErrorBudgetFastBurn, exp_alerts: []}
+      - eval_time: 60m
+        alertname: FailoverLMErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: FailoverLM is burning its error budget 6 times too fast
+              description: Over 3% of requests were bad in the last 6 hours and the last 30 minutes; at this rate the 30-day budget is gone in 5 days. See docs/slo.md.
+
+  # 6. Just over budget: 1% bad. No page; a ticket once its hour has passed.
+  - interval: 1m
+    input_series:
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="good",outcome="ok"}'
+        values: '0+990x180'
+      - series: 'failoverlm_requests_total{route="default",kind="chat",sli="bad",outcome="deadline_exceeded"}'
+        values: '0+10x180'
+    alert_rule_test:
+      - {eval_time: 2h, alertname: FailoverLMErrorBudgetFastBurn, exp_alerts: []}
+      - {eval_time: 2h, alertname: FailoverLMErrorBudgetSlowBurn, exp_alerts: []}
+      - {eval_time: 30m, alertname: FailoverLMErrorBudgetTicket, exp_alerts: []}
+      - eval_time: 2h
+        alertname: FailoverLMErrorBudgetTicket
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              summary: FailoverLM is on track to use its whole error budget
+              description: Over 0.5% of requests were bad in the last 3 days and the last 6 hours. See docs/slo.md.

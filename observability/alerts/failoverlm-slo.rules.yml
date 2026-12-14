@@ -1,0 +1,55 @@
+# FailoverLM's SLO (docs/slo.md): 99.5% of requests good over 30 days, so the error budget is 0.5%.
+#
+# Error ratio = bad / (good + bad). Excluded requests (the caller's own refusals, a caller that left
+# after its answer started) are in neither. A caller that left before any of its answer arrived is
+# bad (outcome "abandoned"). With no good or bad traffic the ratio is empty and nothing fires.
+#
+# Multi-window, multi-burn-rate alerts (Google SRE workbook): a long window says the budget is really
+# burning, a short one says it still is, so an alert stops soon after the problem does.
+#
+#   burn   long + short window   budget gone          severity
+#   14.4×  1 h + 5 min           2% of 30 days in 1 h  page
+#   6×     6 h + 30 min          5% in 6 h             page
+#   1×     3 d + 6 h             on track to use all   ticket
+#
+# Tested with promtool against synthetic traffic: failoverlm-slo.test.yml (test/alerts.test.ts).
+groups:
+  - name: failoverlm-slo-error-ratio
+    rules:
+      - record: failoverlm:request_error_ratio:rate5m
+        expr: sum(rate(failoverlm_requests_total{sli="bad"}[5m])) / sum(rate(failoverlm_requests_total{sli=~"good|bad"}[5m]))
+      - record: failoverlm:request_error_ratio:rate30m
+        expr: sum(rate(failoverlm_requests_total{sli="bad"}[30m])) / sum(rate(failoverlm_requests_total{sli=~"good|bad"}[30m]))
+      - record: failoverlm:request_error_ratio:rate1h
+        expr: sum(rate(failoverlm_requests_total{sli="bad"}[1h])) / sum(rate(failoverlm_requests_total{sli=~"good|bad"}[1h]))
+      - record: failoverlm:request_error_ratio:rate6h
+        expr: sum(rate(failoverlm_requests_total{sli="bad"}[6h])) / sum(rate(failoverlm_requests_total{sli=~"good|bad"}[6h]))
+      - record: failoverlm:request_error_ratio:rate3d
+        expr: sum(rate(failoverlm_requests_total{sli="bad"}[3d])) / sum(rate(failoverlm_requests_total{sli=~"good|bad"}[3d]))
+
+  - name: failoverlm-slo-burn-rate
+    rules:
+      - alert: FailoverLMErrorBudgetFastBurn
+        expr: failoverlm:request_error_ratio:rate1h > (14.4 * 0.005) and failoverlm:request_error_ratio:rate5m > (14.4 * 0.005)
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: FailoverLM is burning its error budget 14.4 times too fast
+          description: Over 7.2% of requests were bad in the last hour and the last 5 minutes; at this rate the 30-day budget is gone in about 2 days. See docs/slo.md.
+      - alert: FailoverLMErrorBudgetSlowBurn
+        expr: failoverlm:request_error_ratio:rate6h > (6 * 0.005) and failoverlm:request_error_ratio:rate30m > (6 * 0.005)
+        for: 15m
+        labels:
+          severity: page
+        annotations:
+          summary: FailoverLM is burning its error budget 6 times too fast
+          description: Over 3% of requests were bad in the last 6 hours and the last 30 minutes; at this rate the 30-day budget is gone in 5 days. See docs/slo.md.
+      - alert: FailoverLMErrorBudgetTicket
+        expr: failoverlm:request_error_ratio:rate3d > 0.005 and failoverlm:request_error_ratio:rate6h > 0.005
+        for: 1h
+        labels:
+          severity: ticket
+        annotations:
+          summary: FailoverLM is on track to use its whole error budget
+          description: Over 0.5% of requests were bad in the last 3 days and the last 6 hours. See docs/slo.md.
