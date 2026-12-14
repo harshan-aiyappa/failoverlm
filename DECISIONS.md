@@ -79,7 +79,7 @@ An ADR is accepted when what it decides is built, tested and measured, and Harsh
 | 1 | Stream parser | Written with guidance (S1) | 8 Dec |
 | 2 | Circuit breaker | Written with guidance (S2) | 8 Dec |
 | 3 | Join cleaner | Given, PR #15 | 10 Dec |
-| 4 | Crash-safe holds in Lua | Given (to do); contract and spec merged, PR #18; Harshan reviews | 11 and 14 Dec |
+| 4 | Crash-safe holds in Lua | Given, 14 Dec (contract and spec: PR #18); Harshan reviews | 11 and 14 Dec |
 | 5 | Output-check pipeline | Given, PR #17 | 11 Dec |
 | 6 | First 10 adversarial cases | Given, PR #19 | 14 Dec |
 | 7 | The SLO document | Given (to do) | 14 Dec |
@@ -90,6 +90,12 @@ Calls inside the exercises:
   id → amount, or a settled marker kept for the day); every expired hold swept before the check;
   the day's expiry passed in and set on every key; a hold is expired once its expiry < now; settle
   releases the stored amount, never the caller's.
+- **Exercise 4 (14 Dec, as built):** read every scope, check every cap, then write · the sweep is
+  written even when the reserve is refused · settle decides per scope (open, settled, unknown) and
+  returns 1 if any scope counted · `held` never below 0 · times enter commands as the caller's
+  strings · the rebuild marks what it counts, from one ledger statement, ids sent in pieces of
+  2,000 with the spend set by the last · a rebuild race that loses a settle stays (a second run
+  restores it) · clocks between instances must agree well within `holdGraceMs`.
 - **Exercise 5 (11 Dec):** the cheap fix takes the outermost braces and fails closed · no separate
   fence step · whitespace around clean JSON isn't a fix · a rule whose condition field is missing
   doesn't apply; a missing value it requires breaks it.

@@ -11,9 +11,6 @@ Status: **Fixed** (with the change and its test), **Decided** (a limit accepted 
 
 | What fails | Found | Impact | Plan |
 |---|---|---|---|
-| Holds never expire: a request that crashes between reserve and settle keeps its hold forever | Lesson 5 (21% of a cap leaked), S4's measurement (32% with the placeholder scripts) | A customer's budget fills with dead holds and refuses traffic it has room for | Exercise 4: crash-safe holds in Lua (checklist F14) |
-| A settle sent twice counts twice | Stop 10, 10 Dec | A retried settle doubles the spend and releases the hold twice | Exercise 4's settled markers |
-| The budget rebuild can count a request twice: a row written before the rebuild reads, settled after it writes | Stop 11, 11 Dec; left open at checkpoint 2 | `money:rebuild` during traffic can over-count spend, so a customer is refused early | After exercise 4: the rebuild marks the holds it counted as settled (checklist F15) |
 | An outage the callers give up on doesn't show: a request the caller closes is excluded from the SLI | Stop 15, 11 Dec, on real Prometheus | During an outage that makes callers time out, the good-request ratio and the burn rate stay flat | Exercise 7: the SLO decides how a closed request counts (checklist F24) |
 | Gemini has never been called for real | Stop 9 and Stop 17 | The second dialect is tested only against the fake's reading of Google's reference | One recorded stream once a free key exists (checklist F4) |
 
@@ -21,6 +18,10 @@ Status: **Fixed** (with the change and its test), **Decided** (a limit accepted 
 
 | What failed | Found | Impact | Fix | Evidence |
 |---|---|---|---|---|
+| Holds never expired: a request that crashed between reserve and settle kept its hold forever | Lesson 5 (21% of a cap leaked); S4 (32% with the placeholder) | A budget fills with dead holds and refuses traffic it has room for | Exercise 4: holds stored by id with an expiry; every reserve takes out the expired ones first | 24% → 0% stuck, three runs, 14 Dec ([record](docs/measurements/2026-12-14-money-exercise-4.md)); `budget-holds` tests |
+| A settle sent twice counted twice and released the hold twice | Stop 10, 10 Dec | A retried settle doubles the spend and frees another request's room | Exercise 4: a settled marker per hold id; the stored amount is released, never the caller's | `budget-holds` tests, 14 Dec |
+| The budget rebuild could count a request twice: a row written before it read the ledger, settled after it wrote | Stop 11, 11 Dec; left open at checkpoint 2 | `money:rebuild` during traffic over-counts, so a customer is refused early | The rebuild marks every attempt it counts as settled, reading ids and sums in one statement | `money-rebuild` tests (3 of 6 fail without the marks), 14 Dec |
+| Found in review, before it shipped: the sweep's time bound was a Lua number written into a string, which keeps 14 significant digits | Exercise 4 self-review, 14 Dec | Harmless for today's 13-digit times; a 16-digit time swept a live hold early | The bound is built from the caller's string | A test at 16 digits, which fails on the old line |
 | A `[DONE]` followed by a finish event counted as a clean end | S1 spec, 8 Dec | A stream that kept sending after its end marker looked healthy | Anything after `[DONE]` is an error | Commit 910d8f2; `sse-parser` tests |
 | Unchecked usage counts (`null`, `"2"`, `-5`) reached the client as exact, and made `settle()` throw | Stop 4 walkthrough, 10 Dec | Wrong token counts shown as exact; with budgets on, the hold stayed stuck | A count that isn't a whole number ≥ 0 is estimated and marked; `settle()` never throws | PR #12; `usage` tests |
 | A 429 with no Retry-After rested the account 30 s but told the caller 1 s; an hour-long Retry-After told it 3,600 s, past the 600 s cap | Stop 8 walkthrough, 10 Dec | Callers retried into a rested account, or waited far longer than the gateway would | The gateway reports its own rest, read back from health | PR #13; two tests that failed on the old code |

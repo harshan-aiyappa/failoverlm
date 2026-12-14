@@ -2,7 +2,7 @@
 
 > **v1 as built, with both checkpoints' decisions (updated 14 Dec 2026).** Every part below exists
 > and is tested, and has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says
-> otherwise (crash-safe holds, exercise 4; the SLO and its alerts, exercise 7). The decisions behind
+> otherwise (the SLO and its alerts, exercise 7). The decisions behind
 > it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
 > v1 still needs is in [`COMPLETION_CHECKLIST.md`](../COMPLETION_CHECKLIST.md). The reasoning for
 > each part is in [`docs/learn/`](learn/), written before its code.
@@ -74,8 +74,11 @@ reserves, so its hold can't block its own continuation; if no continuation fits 
 answer ends where it broke, with `budget_exhausted`. A first-token timeout writes an estimated,
 input-only row. Valkey unreachable: a small allowance per instance and per hour, then 503
 `budget_store_unavailable`. Postgres unreachable: the row goes to the log (`ledger_write_failed`)
-and the counters still settle; `npm run money:replay` loads those lines back. Not yet: holds that
-expire on their own (exercise 4), so a crash between reserve and settle can strand budget. See ADR 0004 and `docs/learn/05-budgets-and-the-ledger.md`.
+and the counters still settle; `npm run money:replay` loads those lines back. A crash between
+reserve and settle strands nothing: each hold is stored by id with its expiry, every reserve first
+takes out the holds whose expiry has passed, and a settle counts once per hold id, even after its
+hold expired (exercise 4: 0% of a cap stuck, from 24%). `npm run money:rebuild` resets the counters
+from the ledger and marks what it counted, so a late settle can't count it again. See ADR 0004 and `docs/learn/05-budgets-and-the-ledger.md`.
 
 **Failure before the first token:** timeout, 5xx, a dead connection or an empty answer → the
 target's circuit breaker counts it → next target in the chain → the caller sees one answer, the
@@ -120,8 +123,9 @@ finish reason is an error in both. See ADR 0008.
 | A provider mid-stream (error event, early end, reset, stall) | Continue on another target from the last whole word, prefill first | One unbroken answer, plus a `failover` chunk | 0 of 2,400; 0 of 2,400 across dialects |
 | A provider keeps failing | Its breaker opens; probes after a cool-down | Nothing: it's skipped. If every circuit is open, a 503 with Retry-After set to when the first one lets a probe through | 0 calls while open |
 | A tenant's budget runs out | No attempt starts that the budget can't cover | 402 `budget_exhausted` with the reset time | 0 of 50 started; $0 over |
-| A request crashes holding budget | The hold expires after the deadline plus grace | — | Exercise 4: 32% of a cap stuck before it |
-| Valkey down | A small allowance per instance, then 503 | 503 `budget_store_unavailable` | Tested |
+| A request crashes holding budget | The hold expires after the deadline plus grace; the next reserve takes it out | — | 0% of a cap stuck after crashes (24% before exercise 4) |
+| A settle is retried, or arrives after its hold expired | Counted once per hold id; the stored amount is released, never the caller's | — | 17 spec tests |
+| Valkey down | A small allowance per instance per hour, then 503 | 503 `budget_store_unavailable` | Tested |
 | Postgres down at the end of an attempt | The row goes to the log; the counters still settle | Nothing | Tested |
 | A provider reports usage no bill can use (null, text, negative, fractional, missing, past 2^53) | The parser drops it and the gateway estimates, marked as such. If a bad count ever reached settle, the hold's worst case is billed and logged | The answer, with usage marked `estimated` | 6 shapes × 2 dialects, end to end (found 9 Dec: before, "02" reached the client and no ledger row was written) |
 | A model's output breaks its prompt's schema or rules | One repair with the exact errors, then an honest 502 | The checked value, or a 502 listing why | 0 of 360 returned invalid (6 repaired) |
