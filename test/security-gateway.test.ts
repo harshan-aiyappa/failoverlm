@@ -29,13 +29,14 @@ import { createPromptRunner } from "../src/prompts/runner.ts";
 import { createHealth } from "../src/routing/health.ts";
 import { createKeyAuth } from "../src/security/keys.ts";
 import { createRateLimiter } from "../src/security/rate-limit.ts";
+import { foldForMatching } from "../src/security/redact.ts";
 import { startFakeProvider } from "../src/testing/fake-provider.ts";
 import type { FakeProvider } from "../src/testing/fake-provider.ts";
 import { createMemoryKeyStore } from "../src/testing/memory-keys.ts";
 import type { MemoryKeyStore } from "../src/testing/memory-keys.ts";
 import { createMemoryBudgetStore, createMemoryLedger } from "../src/testing/memory-money.ts";
 import type { MemoryLedger } from "../src/testing/memory-money.ts";
-import { PLANTED } from "./fixtures/personal-data.ts";
+import { DISGUISED, PLANTED } from "./fixtures/personal-data.ts";
 import { parseSse, textOf } from "./helpers/sse.ts";
 
 const EMAIL = "priya.sharma@example.com";
@@ -314,6 +315,20 @@ describe("security at the gateway", () => {
       const reached = PLANTED.filter(({ value }, i) => bodies[i]?.includes(value) !== false).map(({ kind, value }) => `${kind} ${value}`);
       assert.deepEqual(reached, [], "planted values that reached the provider");
       SECRETS.push(...PLANTED.map(({ value }) => value));
+    });
+
+    it(`keeps every disguised form (${DISGUISED.length}: dots, line breaks, zero-width, full-width, spelled out) from the provider`, async () => {
+      const { key } = await newKey();
+      for (const { value } of DISGUISED) {
+        fake.script("primary", { text: "Noted." });
+        assert.equal((await chat(key, { messages: [{ role: "user", content: `Please update my details: ${value}. Thanks.` }] })).res.status, 200);
+      }
+      // Searched in the text the provider decodes, folded, not in the JSON: JSON writes a line break as \n.
+      const sent = fake.requests.map((request) => foldForMatching(request.body.messages.map((message) => message.content).join("\n")));
+      assert.equal(sent.length, DISGUISED.length);
+      const reached = DISGUISED.filter(({ value }, i) => sent[i]?.includes(foldForMatching(value)) !== false).map(({ kind, how }) => `${kind}, ${how}`);
+      assert.deepEqual(reached, [], "disguised values that reached the provider");
+      SECRETS.push(...DISGUISED.map(({ value }) => value));
     });
 
     it("comes back restored in a stream, where the fake sends <, EMAIL_1 and > as separate chunks", async () => {

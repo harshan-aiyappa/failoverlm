@@ -20,8 +20,9 @@
       <tr><td>Requests started after the budget is used up</td><td>0</td><td><span class="pill good">0 of 50</span></td><td></td></tr>
       <tr><td>Overspend past a cap</td><td>≤ 1 request's max</td><td><span class="pill good">$0</span></td><td>Four bursts; also at 10× volume</td></tr>
       <tr><td>Budget stuck after crashes</td><td>0</td><td><span class="pill bad">32% of the cap</span></td><td>Before exercise 4</td></tr>
-      <tr><td>Adversarial inputs that change a decision</td><td>0 of 30</td><td><span class="pill good">0 of 20</span></td><td>Exercise 6 adds the last 10</td></tr>
-      <tr><td>Planted personal data reaching a provider</td><td>0</td><td><span class="pill good">0 of 19</span></td><td>Names and addresses not caught, by design</td></tr>
+      <tr><td>Adversarial inputs that change a decision</td><td>0 of 30</td><td><span class="pill good">0 of 30</span></td><td>Exercise 6's 10 included (14 Dec)</td></tr>
+      <tr><td>Planted personal data reaching a provider</td><td>0</td><td><span class="pill good">0 of 34</span></td><td>15 disguised forms added (all through before, 14 Dec); names and addresses not caught, by design</td></tr>
+      <tr><td>Redacting the largest message (200,000 characters)</td><td>linear, ≤ 40 ms</td><td><span class="pill good">23 ms</span></td><td>Was quadratic: 3.9 s for 80,000 letters</td></tr>
       <tr><td>Log lines with content or keys</td><td>0</td><td><span class="pill good">0</span></td><td></td></tr>
       <tr><td>Time for a revoked key to stop working</td><td>≤ 5 s</td><td><span class="pill good">≤ 5.000 s</span></td><td>The key cache</td></tr>
       <tr><td>Latency added, p50 / p95</td><td>≤ 15 / ≤ 40 ms</td><td><span class="pill warn">+7.9 / +10.4 ms</span> first token</td><td>On the fake (5 ms token gaps). On real mistral the hold-back adds +96 / +107 ms to the first visible character (Stop 6); since 10 Dec only on routes that can continue</td></tr>

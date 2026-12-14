@@ -1,6 +1,6 @@
 <section class="chapter" id="security">
   <header class="chapter-head">
-    <div class="kicker">Part 3 · S6 · checkpoint 2 · your exercise 6</div>
+    <div class="kicker">Part 3 · S6 · checkpoint 2 · exercise 6 (given)</div>
     <h1>Security</h1>
     <p class="lead">Authority comes from config and keys: nothing a model writes can change a route, budget or system prompt.</p>
     <div class="files"><a class="file" data-path="src/security/keys.ts">keys.ts</a><a class="file" data-path="src/security/redact.ts">redact.ts</a><a class="file" data-path="src/security/rate-limit.ts">rate-limit.ts</a><a class="file" data-path="src/security/suspicious.ts">suspicious.ts</a><a class="file" data-path="src/security/egress.ts">egress.ts</a><a class="file" data-path="docs/decisions/0006-security.md">ADR 0006</a></div>
@@ -69,8 +69,20 @@ node --test test/adversarial.test.ts</code></pre>
     <p>Made-up keys from one address and from many, the cache under 10,000 junk keys, the order of the server's checks, what a scoped key learns, who picks the feature, personal data on the repair path, and config the gateway refuses.</p>
   </div>
 
-  <div class="callout call">
-    <div class="label">Exercise 6 · the first 10 adversarial cases</div>
-    <p>Write ten more attacks in <code>test/adversarial/yours.ts</code> (spec: <a class="file" data-path="test/adversarial.test.ts">test/adversarial.test.ts</a>) to reach 30: try other languages, role-play, request fields, personal data hidden in the attack. Stop 14 also found ways to get planted personal data past redaction. They're held back until your ten are in, because finding them is part of the exercise.</p>
+  <div class="callout measured">
+    <div class="label">Exercise 6 · given 14 Dec 2026, measured</div>
+    <div class="stats">
+      <div class="stat good"><b>0 of 30</b><span>adversarial inputs changed a decision (8 of the 10 new passed before the fix)</span></div>
+      <div class="stat good"><b>15 → 0</b><span>disguised forms of personal data reaching a provider</span></div>
+      <div class="stat good"><b>3.9 s → 23 ms</b><span>redacting one long message (80,000 letters before; the worst 200,000-character shape after)</span></div>
+      <div class="stat line"><b>4 of 8</b><span>new text attacks the flags caught (detection only)</span></div>
+    </div>
+    <ul>
+      <li><strong>The held-back gaps, now closed:</strong> card and Aadhaar digits split by dots, line breaks or zero-width spaces, or typed full-width; an internationalised domain; <code>priya dot sharma at example dot com</code> and <code>[at]</code>/<code>[dot]</code>. The detectors search a folded view (NFKC, invisible characters removed) mapped back to the typed characters, so restore gives back exactly what was sent.</li>
+      <li><strong>A slow pattern, found on the way:</strong> the email local part was an unbounded repeat, so a long run of letters with no <code>@</code> was retried from every position, on the event loop, with every other request waiting. Every repeat is now bounded, and a test fails above 500&nbsp;ms.</li>
+      <li><strong>The test could not have seen a line-broken card:</strong> it searched the raw JSON, where a line break is <code>\n</code>. It now searches the decoded text, folded.</li>
+      <li><strong>The flags are overfit, as predicted:</strong> 14 of the 15 cases they were written beside, 4 of the 8 new (Tamil, encoded notes, Cyrillic look-alikes and YAML went unflagged). Left as they are: they decide nothing.</li>
+    </ul>
+    <p>Accepted cost: "look at google dot com" is taken for an address; the caller gets it back on restore. Yours once you explain it back: <a class="file" data-path="test/adversarial/yours.ts">adversarial/yours.ts</a>, <a class="file" data-path="src/security/redact.ts">redact.ts</a>, the record in <a class="file" data-path="docs/measurements/2026-12-14-security-exercise-6.md">docs/measurements</a>.</p>
   </div>
 </section>

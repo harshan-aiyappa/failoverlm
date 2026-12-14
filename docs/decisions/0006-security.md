@@ -1,8 +1,9 @@
 # ADR 0006: Authority from config and keys, personal data redacted, logs without content
 
-- **Status:** Ready to accept, pending exercise 6 (11 Dec 2026). Proposed 2026-12-09 and built this
-  way in S6; amended at checkpoint 2 (below). Accepted when exercise 6's 10 adversarial cases are in
-  and pass.
+- **Status:** Ready to accept, pending the explain-back of exercise 6 (14 Dec 2026). Proposed
+  2026-12-09 and built this way in S6; amended at checkpoint 2 and with exercise 6 (below). Exercise
+  6's 10 adversarial cases are in (given 14 Dec) and pass: 30 of 30 change no decision, and
+  disguised personal data reaching a provider went 9 of 9 → 0 of 9.
 - **Decides:** who a request is from and what it may do, what reaches a provider, where the
   gateway may connect, and what the logs hold. The measurements behind it are in
   [`docs/learn/07-security.md`](../learn/07-security.md).
@@ -66,4 +67,17 @@ Decided after the walkthrough of S6 (Stop 14), and built:
    AWS's IPv6 metadata address `fd00:ec2::254` (decision 9).
 8. **The `Bearer` scheme is accepted in any case** (RFC 9110 makes schemes case-insensitive).
 
-Still open before this is accepted: exercise 6.
+Amended with exercise 6 (14 Dec 2026), measured in
+[`docs/measurements/2026-12-14-security-exercise-6.md`](../measurements/2026-12-14-security-exercise-6.md):
+
+9. **Redaction searches a folded view of the text** (NFKC, invisible format characters removed),
+   mapped back to the characters typed, so full-width digits, zero-width spaces and the like no
+   longer hide a value; dots and line breaks count only between the digit groups people write, and
+   internationalised and spelled-out addresses (`priya dot sharma at example dot com`) are found
+   (decision 5). 15 disguised forms: 15 → 0 through. Over-redaction of "look at google dot com" is
+   accepted: restore gives the caller their text back.
+10. **Every redaction pattern is bounded, so its cost is linear in the text:** the unbounded email
+    pattern took 3.9 s on 80,000 letters with the event loop blocked; 200,000 characters now take
+    23 ms in the worst shape tried, and a test fails above 500 ms.
+
+Still open before this is accepted: the explain-back of exercise 6.

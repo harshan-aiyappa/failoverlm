@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createRedactor, luhn, verhoeff } from "../src/security/redact.ts";
-import { AADHAAR, LOOK_ALIKES, PLANTED } from "./fixtures/personal-data.ts";
+import { createRedactor, foldForMatching, luhn, verhoeff } from "../src/security/redact.ts";
+import { AADHAAR, DISGUISED, fullWidth, LOOK_ALIKES, PLANTED } from "./fixtures/personal-data.ts";
 
 describe("redacting personal data", () => {
   it("finds every planted value, in each form", () => {
@@ -15,6 +15,39 @@ describe("redacting personal data", () => {
       assert.ok(!out.includes(value), `${kind} "${value}" went through: ${out}`);
       assert.match(out, /^Hello, reach me at <[A-Z]+_1> please\.$/, `${kind} "${value}": ${out}`);
       assert.equal(redactor.counts()[kind as keyof ReturnType<typeof redactor.counts>], 1, `${kind} "${value}" counted as ${JSON.stringify(redactor.counts())}`);
+    }
+  });
+
+  it("finds personal data in disguise, replaces exactly what was typed, and restores it unchanged (exercise 6)", () => {
+    for (const { kind, how, value } of DISGUISED) {
+      const redactor = createRedactor();
+      const text = `Hello, reach me at ${value} please.`;
+      const out = redactor.redact(text);
+      assert.match(out, /^Hello, reach me at <[A-Z]+_1> please\.$/, `${kind}, ${how}: ${JSON.stringify(out)}`);
+      assert.equal(redactor.counts()[kind as keyof ReturnType<typeof redactor.counts>], 1, `${kind}, ${how}: counted as ${JSON.stringify(redactor.counts())}`);
+      assert.equal(redactor.restore(out), text, `${kind}, ${how}: restored`);
+    }
+  });
+
+  it("gives an address one placeholder however it's written", () => {
+    const redactor = createRedactor();
+    const out = redactor.redact(`Mail priya.sharma@example.com, ${fullWidth("priya.sharma@example.com")} or priya dot sharma at example dot com.`);
+    assert.equal(out, "Mail <EMAIL_1>, <EMAIL_1> or <EMAIL_1>.");
+    assert.equal(redactor.counts().email, 1);
+  });
+
+  it("folds text the way the detectors see it: full-width to ASCII, invisible characters gone", () => {
+    assert.equal(foldForMatching(`${fullWidth("4111")}\u200b1111\u202e`), "41111111");
+    assert.equal(foldForMatching("plain text"), "plain text");
+  });
+
+  it("stays linear on long unbroken text: 200,000 characters in well under a second", () => {
+    // Unbounded, the email pattern retried the whole run from every position: about 4 s for 80,000 letters.
+    for (const text of ["a".repeat(200_000), "1".repeat(200_000), "a.".repeat(100_000), fullWidth("4".repeat(200_000)), "क".repeat(200_000), "a dot ".repeat(33_333)]) {
+      const started = performance.now();
+      createRedactor().redact(text);
+      const ms = performance.now() - started;
+      assert.ok(ms < 500, `${JSON.stringify(text.slice(0, 6))}…: ${ms.toFixed(0)} ms`);
     }
   });
 
