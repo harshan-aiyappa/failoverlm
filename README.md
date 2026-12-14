@@ -60,8 +60,10 @@ that reading was checked against Google on the free tier: a real stream reads th
 **The Gemini free tier is slow to start, and often busy:** on 14 Dec its first bytes came after 31 to 52 s,
 twice took longer than 60 s, and some calls were refused with 503 ("high demand"). So the Gemini example
 waits 60 s for the first token and gives its route 120 s, which leaves room for local mistral to answer
-when Gemini doesn't; the defaults stay 10 s and 60 s. Paid providers (Claude, OpenAI) plug into the same
-interface; they get tested later with a small, capped spend.
+when Gemini doesn't; the defaults stay 10 s and 60 s. The free tier also allows only 20 requests a day per
+model: on 14 Dec it was used up by 10:33 UTC (Google's 429 says `RESOURCE_EXHAUSTED` and names the quota),
+and the example route then answered from mistral, as it does whenever Gemini is rate-limited or down. Paid
+providers (Claude, OpenAI) plug into the same interface; they get tested later with a small, capped spend.
 
 **v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a dashboard.
 
