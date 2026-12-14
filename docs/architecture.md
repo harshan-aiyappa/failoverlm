@@ -124,7 +124,8 @@ finish reason is an error in both. Checked against Google on 14 Dec: the parser 
 unchanged; usage comes on every event; `maxOutputTokens` bounds the thinking. On the free tier that day the
 first bytes came after 31 to 42 s, with no thinking streamed before them, past the 10 s first-token
 default, so the example config gives the Gemini provider 60 s and `gemini-free` a 120 s deadline (the
-defaults are unchanged). See ADR 0008.
+defaults are unchanged). An hour later 60 s wasn't always enough: 52 s direct, and twice past 60 s through
+the gateway, where local mistral answered inside the deadline. Free-tier latency moves. See ADR 0008.
 
 ## Failure modes at a glance
 

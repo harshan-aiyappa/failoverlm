@@ -66,6 +66,7 @@
       <li><strong>Answered:</strong> usage comes on every event (8 of 8); <code>maxOutputTokens</code> bounds thinking (34 + 2 at 40, <code>MAX_TOKENS</code>); temperature is 0 to 2; errors (two 503s at "high demand", one 400) came as statuses before any event.</li>
       <li><strong>Through the gateway:</strong> Gemini answered with Google's usage on the ledger row (14 in, 226 out, 209 thinking) and a two-span trace.</li>
       <li><strong>Decided:</strong> first bytes came after 31 to 42 s on the free tier, past the 10 s first-token default, so <code>gemini-free</code> failed over to mistral (correctly). The example config now gives Gemini 60 s and the route 120 s; the defaults stay 10 s and 60 s. Gemini then answered the example route at 41.8 s.</li>
+      <li><strong>Limit:</strong> an hour later Google thought longer: 52 s direct, and through the gateway Gemini passed the 60 s limit twice, so mistral answered inside the 120 s deadline (calls 11 to 13 in the record). Free-tier latency moves; 60 s is not always enough, and the fallback is what makes the route dependable.</li>
     </ul>
 <pre><code>npm run gateway -- --config config/failoverlm.gemini.example.json</code></pre>
   </div>

@@ -64,7 +64,7 @@ Targets marked *proposed* are confirmed when the measurement method is written d
   every span in 210 of 210 traces, so both observability rows are met: 26 of 26. The other 24 rows
   stand from the release candidate (d134c8d): PR #27 changed only how the gateway stops
   (`src/api/server.ts`, `scripts/gateway.ts`), and they weren't measured again on 7bf023e. The release
-  gate's rerun on the code being released is still to come (PR #28 changes `src/api/server.ts` again).
+  gate's rerun on the code being released is still to come (PR #28, merged after this run, changed `src/api/server.ts` again).
 - **2026-12-14 (release candidate):** every row measured again on the code on `main` (d134c8d), as the
   release gate asks ([summary](docs/measurements/2026-12-14-release-candidate.md)). No target changed.
   25 of 26 met; "requests counted by the metrics" was not (211 of 212), which found a shutdown race

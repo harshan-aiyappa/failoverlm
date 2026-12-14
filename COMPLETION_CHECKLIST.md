@@ -5,9 +5,10 @@ work only. Every NUMBERS row was measured again on the release candidate (d134c8
 26th, requests counted by the metrics, came to 211 of 212 there, which found a shutdown race. Its fix
 (PR #27) is merged (`main` at 7bf023e) and measured on `main`: 212 of 212 counted, every span in 210 of
 210 traces (run `s7-mxn89iop`), so F22 and M6 are complete and 26 of 26 rows are met. Two lines went
-back to in progress after the release audit: F1, because one unauthenticated `GET //` stops the gateway
-(the fix is PR #28, open), and D3, because the README on `main` still lists the decision records as to
-be accepted and doesn't give the Gemini free tier's limits (PR #26, open). The fresh-clone check (R4)
+back to in progress after the release audit: F1, because one unauthenticated `GET //` stopped the gateway,
+and D3, because the README on `main` still listed the decision records as to be accepted and didn't give
+the Gemini free tier's limits. Both fixes were merged on 14 Dec (PR #28, 5bac1fa; PR #26, 32ad4ca) and
+are still to be verified on `main`. The fresh-clone check (R4)
 met three of its four criteria; Google's free tier didn't answer the Gemini calls, and its daily quota
 ran out. Left: 4 in progress (F1, D3, R3, R4) and 3 pending (R5 to R7). v1 is COMPLETE only when every
 line below is Complete and the release gate at the bottom has passed.
@@ -50,7 +51,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | # | Requirement | Status | Evidence | Next |
 |---|---|---|---|---|
-| F1 | OpenAI-compatible streaming endpoint | In progress | `openai-compatible`, `server`, `sse-*` tests; overhead in NUMBERS. **Open defect, found by the release audit (14 Dec):** an unauthenticated request whose target isn't a path (`GET //`, and nine others such as `//[` and `http://`) stops the gateway: the path was read with `new URL()`, which throws outside any handler (each of the 10 reproduced on d134c8d). The fix, PR #28 (dbe225d), answers 400 and keeps serving: 3 new tests and one telemetry case, which fail without it; 593 of 593 locally with the stores required and in CI. Open, not merged | PR #28 merged, then verified on `main` |
+| F1 | OpenAI-compatible streaming endpoint | In progress | `openai-compatible`, `server`, `sse-*` tests; overhead in NUMBERS. **Open defect, found by the release audit (14 Dec):** an unauthenticated request whose target isn't a path (`GET //`, and nine others such as `//[` and `http://`) stops the gateway: the path was read with `new URL()`, which throws outside any handler (each of the 10 reproduced on d134c8d). The fix, PR #28 (dbe225d), answers 400 and keeps serving: 3 new tests and one telemetry case, which fail without it; 593 of 593 locally with the stores required and in CI. Merged 14 Dec (5bac1fa); not yet verified on `main` | Verify on `main`: the check, CI, and the 10 targets against a gateway |
 | F2 | Ollama adapter | Complete | Real local models in the join and eval runs; a recorded Ollama stream in `stream-contract` | — |
 | F3 | OpenRouter adapter | Complete | One real OpenRouter stream recorded (checkpoint 1) in `stream-contract` | — |
 | F4 | Gemini adapter (the second hosted dialect) | Complete | Checked against Google with a free AI Studio key, synthetic text: a real stream recorded (`test/fixtures/gemini-flash-stream.sse`) and read unchanged by the parser (the test fails if thinking isn't billed); ADR 0008's questions answered (usage on every event, `maxOutputTokens` bounds thinking, temperature 0–2, errors arrive as statuses); one request answered by Gemini through the gateway: Google's usage on its ledger row (14 in, 226 out, 209 thinking), two-span trace in Tempo. The example config gives Gemini a 60 s first-token limit (Harshan, 14 Dec; defaults unchanged) and Gemini answers its `gemini-free` route. [record](docs/measurements/2026-12-14-gemini.md). Cross-dialect failover 0 of 2,400 against the fake. Merged in PR #23 (ff80d6d) and verified on `main`: the recording byte for byte, the adapter's code unchanged (its header comment only), the defaults still 10 s and 60 s; rechecked live, two requests failed over to mistral at Gemini's 60 s limit, inside the 120 s deadline | — |
@@ -95,8 +96,8 @@ row-level security isn't built; names and street addresses pass the redaction.
 | # | Requirement | Status | Evidence | Next |
 |---|---|---|---|---|
 | D1 | `NUMBERS.md`, every row dated | Complete | 26 targets, every row dated; all 26 measured again on the release candidate, 14 Dec: 25 met, row 26 not (211 of 212, the shutdown race); both observability rows measured again on `main` after the fix (7bf023e): 26 of 26 met. The earlier value is kept beside each new one | Keep current |
-| D2 | Study handbook (`npm run handbook`) | Complete | 51 pages, rebuilt 14 Dec with the release-candidate numbers, and again after PR #27's verification on `main` (progress counts this checklist) | Rebuild after each change |
-| D3 | `README.md` accurate, with the final numbers | In progress | On `main` (PR #21): build status per slice with its PRs, what the router and fallback do, the 14 Dec latency numbers, the SLO and alerts, links to this file, DECISIONS and FAILURES; the Gemini lines since PR #23. **Not accurate on `main` (release audit, 14 Dec):** the status line still says the decision records are to be accepted (all 8 were, 14 Dec), and the Gemini free tier's limits (slow first bytes, 503s, 20 requests a day per model) aren't given. Both fixed in PR #26 (c3dd425), open, not merged | PR #26 merged; then the release status at R7 |
+| D2 | Study handbook (`npm run handbook`) | Complete | 52 pages, rebuilt 14 Dec with the release-candidate numbers, and again after PR #27's verification on `main` and the merges of PRs #26 and #28 (progress counts this checklist) | Rebuild after each change |
+| D3 | `README.md` accurate, with the final numbers | In progress | On `main` (PR #21): build status per slice with its PRs, what the router and fallback do, the 14 Dec latency numbers, the SLO and alerts, links to this file, DECISIONS and FAILURES; the Gemini lines since PR #23. **Not accurate on `main` (release audit, 14 Dec):** the status line still says the decision records are to be accepted (all 8 were, 14 Dec), and the Gemini free tier's limits (slow first bytes, 503s, 20 requests a day per model) aren't given. Both fixed in PR #26 (c3dd425), merged 14 Dec (32ad4ca); not yet verified on `main` | Verify the README on `main`; then the release status at R7 |
 | D4 | `docs/architecture.md` current | Complete | On `main` (PR #21): the router as built, both checkpoints, exercise 4's holds, abandoned requests, the SLO and its alerts, the 14 Dec scaling numbers; the Gemini dialect as checked against Google (PR #23) | Keep current |
 | D5 | Decision records accepted | Complete | 8 of 8 accepted. 0003 to 0008 accepted by Harshan on 14 Dec, on built, tested and measured evidence merged and verified on `main`; each status line says what decided it | — |
 | D6 | `COMPLETION_CHECKLIST.md` (this file) | Complete | Merged in PR #20, 14 Dec | Keep it current |
@@ -119,8 +120,6 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | What | Unblocks |
 |---|---|
-| Review the `GET //` fix (PR #28) | F1 |
-| Review the README and Gemini-limits fix (PR #26) | D3 |
 | Decide on two rate-limit refinements: OpenRouter's per-model 429s (rest the model, not the whole account) and Google's wait in the body (`RetryInfo`); v1.1, or keep them as documented ([R4 record](docs/measurements/2026-12-14-fresh-clone.md)) | Two open items in `FAILURES.md` |
 | The repository description on GitHub still says "Design phase" (a setting, not a file) | What goes public with R5 |
 | Approve each pull request, and say "push" | Every merge |
@@ -149,8 +148,8 @@ answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in 
   every span, the ledger without duplicates or gaps
   ([record](docs/measurements/2026-12-14-telemetry-main-7bf023e.md)). F22 and M6 complete; NUMBERS 26 of
   26. Two lines back to in progress, both found by the release audit: F1 (one unauthenticated `GET //`
-  stops the gateway; fix in PR #28, open) and D3 (the README on `main` is out of date; fix in PR #26,
-  open). Official stays 42 of 49 (86%). R3 and R4 stay in progress; R5 to R7 pending.
+  stopped the gateway) and D3 (the README on `main` was out of date). Their fixes, PR #28 and PR #26,
+  were merged the same day (5bac1fa, 32ad4ca); both stay in progress until verified on `main`. Official stays 42 of 49 (86%). R3 and R4 stay in progress; R5 to R7 pending.
 
 - **14 Dec 2026 (release-candidate verification):** every NUMBERS row measured again on the code on
   `main` (d134c8d): 25 of 26 met; requests counted by the metrics 211 of 212, a shutdown race, fixed in

@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { Server } from "node:http";
+import { connect } from "node:net";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
@@ -369,6 +370,27 @@ describe("traces and metrics", () => {
     await (await fetch(`${base}/health`)).text();
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert.deepEqual(exporter.getFinishedSpans(), []);
+  });
+
+  it("an unreadable request target (GET //) gets a 400 and, like an unknown path, no span and no SLI count", async () => {
+    // Sent raw: a client that tidies its URL would never send this target (see server-request-target.test.ts).
+    const status = await new Promise<number>((resolve, reject) => {
+      const socket = connect(Number(new URL(base).port), "127.0.0.1", () => socket.write("GET // HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"));
+      let text = "";
+      socket.setEncoding("utf8");
+      socket.setTimeout(2_000, () => socket.destroy()); // no answer is a failure (status 0), not a hang
+      socket.on("data", (chunk: string) => (text += chunk));
+      socket.on("error", reject);
+      socket.on("close", () => resolve(Number(/^HTTP\/1\.1 (\d{3})/.exec(text)?.[1] ?? 0)));
+    });
+    assert.equal(status, 400);
+    const unknown = await fetch(`${base}/nope`);
+    assert.equal(unknown.status, 404);
+    await unknown.text();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(exporter.getFinishedSpans(), [], "neither request is traced");
+    assert.equal(sum(await points("failoverlm.requests")), 0, "neither request counts in the SLI");
+    assert.ok(log.entries.some((entry) => entry.event === "request" && entry.fields.status === 400 && entry.fields.path === undefined), "the refusal is logged");
   });
 
   it("no span or metric carries what a user wrote, what a model answered, or a tenant name", async () => {

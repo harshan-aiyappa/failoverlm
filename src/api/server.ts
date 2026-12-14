@@ -152,7 +152,10 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
     const requestId = typeof header === "string" && CLIENT_REQUEST_ID.test(header) ? header : randomUUID();
     res.setHeader("x-request-id", requestId);
 
-    const path = new URL(req.url ?? "/", "http://gateway").pathname;
+    // undefined when the target can't be read as a URL: "//", "http://", "//host:99999/" read as a
+    // URL with a missing or bad host. `new URL` threw on those here, outside any catch, and the throw
+    // stopped the whole process (found 14 Dec). URL.parse reads every other target exactly as before.
+    const path = URL.parse(req.url ?? "/", "http://gateway")?.pathname;
     let routeName: string | undefined;
     let key: TenantKey | undefined;
     /** Set once the request is a chat or a prompt run: health checks and unknown paths aren't traced. */
@@ -210,6 +213,8 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
       });
 
     async function handle(): Promise<void> {
+      // Answered here, like an unknown path, so it is logged (without the target) and recorded like any request.
+      if (path === undefined) return sendError(res, 400, "invalid_request_error", "the request target is not a path");
       if (path === "/health") {
         if (req.method !== "GET") return sendError(res, 405, "invalid_request_error", "use GET");
         res.writeHead(200, { "content-type": "application/json" });
