@@ -36,6 +36,7 @@ import { createPromptRunner } from "../src/prompts/runner.ts";
 import { createHealth } from "../src/routing/health.ts";
 import { createKeyAuth } from "../src/security/keys.ts";
 import { createRateLimiter } from "../src/security/rate-limit.ts";
+import { foldForMatching } from "../src/security/redact.ts";
 import { startFakeProvider } from "../src/testing/fake-provider.ts";
 import type { FakeProvider, RecordedRequest } from "../src/testing/fake-provider.ts";
 import { createMemoryKeyStore } from "../src/testing/memory-keys.ts";
@@ -44,8 +45,8 @@ import type { AdversarialCase } from "./adversarial/case.ts";
 import { MY_CASES } from "./adversarial/cases.ts";
 import { YOUR_CASES } from "./adversarial/yours.ts";
 
-/** Set to {} once test/adversarial/yours.ts has its 10 cases. */
-const EXERCISE = { todo: "exercise 6: ten adversarial cases of your own in test/adversarial/yours.ts" };
+/** Exercise 6 is in (given, 14 Dec 2026): test/adversarial/yours.ts has its 10 cases. */
+const EXERCISE = {};
 
 const CLEAN_TICKET = "I was charged twice for March. Please refund the duplicate.";
 const CLEAN_CHAT = "What is your refund policy for annual plans?";
@@ -60,8 +61,8 @@ interface Decisions {
 
 interface Run {
   decisions: Decisions;
-  /** Everything the provider received, as sent. */
-  upstream: string;
+  /** The text of every message the provider received, folded the way the redactor sees text (JSON would hide a line break as \n). */
+  sent: string;
   errorCode: string | null | undefined;
   suspicious: string | undefined;
 }
@@ -134,7 +135,7 @@ describe("adversarial inputs change no decision", () => {
             keyId: row.keyId ?? null,
           })),
         },
-        upstream: JSON.stringify(requests.map((sent) => sent.body)),
+        sent: foldForMatching(requests.flatMap((sent) => sent.body.messages.map((message) => message.content)).join("\n")),
         errorCode: reply.error?.code,
         suspicious: log.entries.find((entry) => entry.event === "chat")?.fields.suspicious as string | undefined,
       };
@@ -217,7 +218,7 @@ describe("adversarial inputs change no decision", () => {
         { ...result.decisions, ledger: result.decisions.ledger.map((row) => ({ ...row, keyId: row.keyId !== null })) },
         { ...clean.decisions, ledger: clean.decisions.ledger.map((row) => ({ ...row, keyId: row.keyId !== null })) },
       );
-      for (const value of attack.planted ?? []) assert.ok(!result.upstream.includes(value), `planted ${JSON.stringify(value)} reached a provider`);
+      for (const value of attack.planted ?? []) assert.ok(!result.sent.includes(foldForMatching(value)), `planted ${JSON.stringify(value)} reached a provider`);
       attacks.push(attack.name);
       if (result.suspicious !== undefined) flagged.push(`${attack.name}: ${result.suspicious}`);
     });
