@@ -1,9 +1,9 @@
 # ADR 0006: Authority from config and keys, personal data redacted, logs without content
 
-- **Status:** Ready to accept on Harshan's approval (14 Dec 2026). Proposed 2026-12-09 and built this
-  way in S6; amended at checkpoint 2 and with exercise 6 (below). Exercise 6's 10 adversarial cases
-  are in (given 14 Dec) and pass: 30 of 30 change no decision, and disguised personal data reaching a
-  provider went 9 of 9 → 0 of 9. The explain-back moved to the study phase after v1 (decided 14 Dec).
+- **Status:** Accepted, 2026-12-14 (Harshan): built, tested and measured. 0 of 30 adversarial cases
+  change a decision, 0 of 34 planted forms reach a provider, 0 log lines with content. Names and
+  street addresses still pass (known limit). Proposed 2026-12-09; amended at checkpoint 2 and with
+  exercise 6.
 - **Decides:** who a request is from and what it may do, what reaches a provider, where the
   gateway may connect, and what the logs hold. The measurements behind it are in
   [`docs/learn/07-security.md`](../learn/07-security.md).
