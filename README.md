@@ -5,8 +5,8 @@
 One API in front of several model providers and a local model. It decides which model answers,
 what happens when one fails, what each request costs, and who is allowed to spend what.
 
-> **Status: v1 built and both checkpoints decided; shipping by 31 January 2027.** Every "done" line below
-> is measured. Before it ships: the decision records accepted and the release checks.
+> **Status: v1 built, both checkpoints decided and every decision record accepted; shipping by 31 January
+> 2027.** Every "done" line below is measured. Before it ships: the release checks.
 > What's left, line by line with its evidence: [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md). The
 > problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
 > built in measured slices.
@@ -56,8 +56,12 @@ Providers for v1, at ₹0: free models on OpenRouter, local models through Ollam
 (free tier), which speaks its own dialect. A fake provider that fails on command, in either dialect, drives
 every reliability test. The Gemini dialect is tested against the fake's reading of Google's reference, and
 that reading was checked against Google on the free tier: a real stream reads through the parser unchanged
-([ADR 0008](docs/decisions/0008-provider-dialects.md), [record](docs/measurements/2026-12-14-gemini.md)). Paid providers
-(Claude, OpenAI) plug into the same interface; they get tested later with a small, capped spend.
+([ADR 0008](docs/decisions/0008-provider-dialects.md), [record](docs/measurements/2026-12-14-gemini.md)).
+**The Gemini free tier is slow to start, and often busy:** on 14 Dec its first bytes came after 31 to 52 s,
+twice took longer than 60 s, and some calls were refused with 503 ("high demand"). So the Gemini example
+waits 60 s for the first token and gives its route 120 s, which leaves room for local mistral to answer
+when Gemini doesn't; the defaults stay 10 s and 60 s. Paid providers (Claude, OpenAI) plug into the same
+interface; they get tested later with a small, capped spend.
 
 **v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a dashboard.
 
@@ -151,7 +155,7 @@ npm run prompts:lock       # release new prompt versions (freezes them by hash; 
 npm run gateway -- --config config/failoverlm.secure.example.json   # S6: budgets, tenant keys, an egress allow list
 npm run keys -- create --tenant demo --routes test --rate 60          # a tenant key, shown once (list, revoke <prefix>)
 
-npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini first, local mistral behind it (needs GEMINI_API_KEY)
+npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini first (60 s for its first token), local mistral behind it (needs GEMINI_API_KEY)
 
 docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway    # traces and metrics on; Grafana at http://127.0.0.1:3300
