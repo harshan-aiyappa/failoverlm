@@ -17,7 +17,7 @@ An ADR is accepted when what it decides is built, tested and measured, and Harsh
 | [0004](docs/decisions/0004-money.md) | Ledger in Postgres, budgets in Valkey, worst-case holds | Ready (exercise 4 merged, PR #20) | Approval |
 | [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files; output checked before it's returned, one repair | Ready | Approval |
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys; personal data redacted; logs without content | Ready | Approval |
-| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand; the SLI computed in the gateway | Ready (exercise 7 built, awaiting merge) | The merge, then approval |
+| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand; the SLI computed in the gateway | Ready (exercise 7 merged, PR #21) | Approval |
 | [0008](docs/decisions/0008-provider-dialects.md) | Dialects behind one seam; Gemini as the second | Ready, pending a real stream | One recorded Gemini stream |
 
 ## Gates (8 Dec 2026)
@@ -82,7 +82,7 @@ An ADR is accepted when what it decides is built, tested and measured, and Harsh
 | 4 | Crash-safe holds in Lua | Given, 14 Dec (contract and spec: PR #18); Harshan reviews | 11 and 14 Dec |
 | 5 | Output-check pipeline | Given, PR #17 | 11 Dec |
 | 6 | First 10 adversarial cases | Given, PR #19 | 14 Dec |
-| 7 | The SLO document, with the burn-rate alerts | Given, 14 Dec (awaiting merge) | 14 Dec |
+| 7 | The SLO document, with the burn-rate alerts | Given, PR #21 | 14 Dec |
 
 Calls inside the exercises:
 

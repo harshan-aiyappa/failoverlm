@@ -1,11 +1,11 @@
 # FailoverLM v1: completion checklist
 
-**Official state on 14 Dec 2026: 35 of 49 requirements complete (71%),** counting merged and verified
-work only: exercise 4 and the completion documents merged in PR #20 (3f1975e) and were verified again
-on `main` (CI green; 17 of 17 hold tests and 6 of 6 rebuild tests; budget stuck after crashes 0%).
-5 more (F24, F25, M4, D3, D4: exercise 7, the alerts, the latency rerun, the README and the
-architecture) are verified on the exercise 7 branch and **awaiting merge** (then 40 of 49). 5 are in
-progress and 4 are pending. v1 is COMPLETE only when every line below is Complete and the release
+**Official state on 14 Dec 2026: 40 of 49 requirements complete (82%),** counting merged and verified
+work only. Exercise 7, the alerts, the latency rerun, the README and the architecture (F24, F25, M4,
+D3, D4) merged in PR #21 (dea85dd) and were verified again on `main`: CI green, and locally with the
+stores and Docker required 588 tests, 587 pass, 0 fail, 0 skipped, 1 to-do (the Gemini recording).
+Before that, exercise 4 and the completion documents (PR #20, 3f1975e). 5 are in progress and 4 are
+pending. v1 is COMPLETE only when every line below is Complete and the release
 gate at the bottom has passed.
 
 How a line is marked:
@@ -36,11 +36,11 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | Area | Complete | Awaiting merge | In progress | Pending | Official |
 |---|---|---|---|---|---|
-| Features | 22 of 25 | 2 | 1 | 0 | 88% |
-| Measured against targets | 6 of 9 | 1 | 2 | 0 | 67% |
-| Documentation | 5 of 8 | 2 | 1 | 0 | 63% |
+| Features | 24 of 25 | 0 | 1 | 0 | 96% |
+| Measured against targets | 7 of 9 | 0 | 2 | 0 | 78% |
+| Documentation | 7 of 8 | 0 | 1 | 0 | 88% |
 | Release | 2 of 7 | 0 | 1 | 4 | 29% |
-| **All** | **35 of 49** | **5** | **5** | **4** | **71%** |
+| **All** | **40 of 49** | **0** | **5** | **4** | **82%** |
 
 ## Features
 
@@ -69,8 +69,8 @@ row-level security isn't built; names and street addresses pass the redaction.
 | F21 | Logs and traces without content | Complete | Last test in `security-gateway`: 0 log lines with content | — |
 | F22 | OpenTelemetry traces and metrics, the SLI in the gateway | Complete | `telemetry.test.ts`; 150 of 150 cost rows to their trace; 152 of 152 counted | — |
 | F23 | Local Grafana dashboard | Complete | `observability/dashboards/failoverlm.json`; confirmed on Prometheus 3.16 (Stop 15) | — |
-| F24 | SLO document (exercise 7) | Awaiting merge (verified on the branch, 14 Dec) | [`docs/slo.md`](docs/slo.md): the SLI, SLO 99.5% / 30 days and why, the error budget, the alerts, six panels; `slo-doc.test.ts` 2 of 2 (were to-do). Stop 15's gap closed: a caller that leaves before any answer is `abandoned`, bad; the new `telemetry` test fails on the old line | Harshan's review, the merge |
-| F25 | Burn-rate alerts (v1, decided 14 Dec) | Awaiting merge (verified on the branch, 14 Dec) | `observability/alerts/failoverlm-slo.rules.yml`: 5 recording rules, 3 alerts (14.4× and 6× page, 1× ticket); `test/alerts.test.ts` runs promtool 3.16: rules valid (8), 6 scenarios of synthetic traffic pass (outage, Stop 15 abandoned vs `client_closed`, slow leak, budget overspent, healthy); a 20× threshold fails it | Harshan's review, the merge |
+| F24 | SLO document (exercise 7) | Complete | [`docs/slo.md`](docs/slo.md) on `main` (PR #21): the SLI, SLO 99.5% / 30 days and why, the error budget, the alerts, six panels; `slo-doc.test.ts` 2 of 2. Stop 15's gap closed: a caller that leaves before any answer is `abandoned`, bad; the `telemetry` test fails on the old line | ADR 0007 approval (D5) |
+| F25 | Burn-rate alerts (v1, decided 14 Dec) | Complete | `observability/alerts/failoverlm-slo.rules.yml` on `main` (PR #21): 5 recording rules, 3 alerts (14.4× and 6× page, 1× ticket); `test/alerts.test.ts` runs promtool 3.16 in the suite and in CI: 8 rules valid, 6 scenarios of synthetic traffic pass (outage, Stop 15 abandoned vs `client_closed`, slow leak, budget overspent, healthy); a 20× threshold fails it | — |
 
 ## Measured against targets
 
@@ -79,11 +79,11 @@ row-level security isn't built; names and street addresses pass the redaction.
 | M1 | Reliability targets (7 rows) | Complete | All met; dated records from 10 Dec | — |
 | M2 | Cost and budget targets (5 rows) | Complete | 5 of 5 met on exercise 4's code in three runs on the branch, and again on `main` after the merge (run 0a6d0b2c): 0% stuck (3 of 66 crashed), $0 over the cap, 0 of 50 after it, 0 of 300 charged twice, 499 of 499 attributed; [record](docs/measurements/2026-12-14-money-exercise-4.md) | — |
 | M3 | Security targets (5 rows) | Complete | All met, 14 Dec record | — |
-| M4 | Latency the gateway adds, alone and under load | Awaiting merge (measured on `main`'s code, 14 Dec) | Both rows rerun on the final code and recorded: first token +7.4 / +9.0 ms with a fallback, +2.1 / +3.7 ms with one target; under load within target up to 100 in flight (about 445 a second; worst p95 +18.3 ms first token, +20.9 ms whole answer). 200 in flight not judged (harness noise 80 ms). The harness gained `--fallback`; [record](docs/measurements/2026-12-14-latency.md). Budgets, keys and telemetry off | Harshan's review, the merge |
+| M4 | Latency the gateway adds, alone and under load | Complete | Both NUMBERS rows rerun on the final code, 14 Dec, on `main` (PR #21): first token +7.4 / +9.0 ms with a fallback, +2.1 / +3.7 ms with one target; under load within target up to 100 in flight (about 445 a second; worst p95 +18.3 ms first token, +20.9 ms whole answer). 200 in flight not judged (harness noise 80 ms). [record](docs/measurements/2026-12-14-latency.md), raw reports beside it. Budgets, keys and telemetry off | — |
 | M5 | Quality and evaluation targets (5 rows) | Complete | All met: 3 task types, 0 of 360 invalid, 3 of 3 compared, 150 recorded, the chart | — |
 | M6 | Observability targets (2 rows) | Complete | 150 of 150, 152 of 152 | — |
-| M7 | Test suite green in CI | Complete | CI green on `main` (PR #20 merge, 14 Dec): 585 tests, 582 pass, 0 fail, 0 skipped, 3 to-do | Keep green |
-| M8 | Every exercise spec passing | In progress | 1 to-do left, the Gemini recording (exercise 4's 10 pass on `main`; exercise 7's 2 pass on its branch) | F4 |
+| M7 | Test suite green in CI | Complete | CI green on `main` (PR #21 merge, dea85dd, 14 Dec): 588 tests, 587 pass, 0 fail, 0 skipped, 1 to-do | Keep green |
+| M8 | Every exercise spec passing | In progress | 1 to-do left, the Gemini recording; every exercise spec from 1 to 7 passes on `main` | F4 |
 | M9 | Checked against real providers | In progress | Ollama (joins, evals, telemetry) and OpenRouter (one recording); Gemini **Not Verified**. Outages are measured against the fake only | Gemini recording |
 
 ## Documentation
@@ -92,9 +92,9 @@ row-level security isn't built; names and street addresses pass the redaction.
 |---|---|---|---|---|
 | D1 | `NUMBERS.md`, every row dated | Complete | 26 targets, 25 met | Keep current |
 | D2 | Study handbook (`npm run handbook`) | Complete | 50 pages, rebuilt 14 Dec with exercise 4 (progress counts this checklist) | Rebuild after each change |
-| D3 | `README.md` accurate, with the final numbers | Awaiting merge (14 Dec) | Corrected 14 Dec (PR #20): build status per slice, what the router and fallback do, links to this file, DECISIONS and FAILURES. On the exercise 7 branch: the latency rerun's numbers, the SLO and alerts, S4 and S7 done. A real Gemini call would add a line | Harshan's review, the merge |
-| D4 | `docs/architecture.md` current | Awaiting merge (14 Dec) | Refreshed 14 Dec (PR #20) for the checkpoints and exercise 4; on the exercise 7 branch: abandoned requests, the SLO and its alerts, the 14 Dec scaling numbers | Harshan's review, the merge |
-| D5 | Decision records accepted | In progress | 2 of 8 accepted. From 14 Dec an ADR is accepted on evidence plus Harshan's approval: 0003 to 0006 are ready now (0004's evidence merged in PR #20); 0007 once exercise 7 is merged; 0008 after F4 | Harshan approves each |
+| D3 | `README.md` accurate, with the final numbers | Complete | On `main` (PR #21): build status per slice with its PRs, what the router and fallback do, the 14 Dec latency numbers, the SLO and alerts, links to this file, DECISIONS and FAILURES | Keep current: the Gemini line, and the release status at R7 |
+| D4 | `docs/architecture.md` current | Complete | On `main` (PR #21): the router as built, both checkpoints, exercise 4's holds, abandoned requests, the SLO and its alerts, the 14 Dec scaling numbers; the one part not checked against the real API (Gemini) is named | Keep current |
+| D5 | Decision records accepted | In progress | 2 of 8 accepted. From 14 Dec an ADR is accepted on evidence plus Harshan's approval: 0003 to 0007 are ready now (their evidence is merged and verified on `main`); 0008 after F4 | Harshan approves each |
 | D6 | `COMPLETION_CHECKLIST.md` (this file) | Complete | Merged in PR #20, 14 Dec | Keep it current |
 | D7 | `DECISIONS.md`: every decision in one place | Complete | Merged in PR #20, 14 Dec | Keep it current |
 | D8 | `FAILURES.md`: what failed, how it was found, what fixed it | Complete | Merged in PR #20, 14 Dec | Keep it current |
@@ -115,9 +115,8 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | What | Unblocks |
 |---|---|
-| Review exercise 7 (the SLO, the abandoned outcome, the alerts and their tests, the latency rerun) and approve its merge | F24, F25, M4, D3, D4 official; ADR 0007 |
 | A free Gemini API key (AI Studio, synthetic text only) | F4, M8, M9, ADR 0008, R4 |
-| Approve ADRs 0003 to 0006 now (0004's proposed status line is ready); 0007 after exercise 7's merge; 0008 when F4 closes | D5 |
+| Approve ADRs 0003 to 0007 now (proposed status lines are ready); 0008 when F4 closes | D5 |
 | Approve each pull request, and say "push" | Every merge |
 | Make the repo public and post the ship post on release day | R5, R6 |
 
@@ -137,6 +136,12 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **14 Dec 2026 (after PR #21):** exercise 7 merged (dea85dd) and verified on `main`: CI green, 588
+  tests, 587 pass, 0 fail, 0 skipped, 1 to-do; the SLO spec, both alert tests (promtool: 8 rules, every
+  scenario) and the abandoned and client_closed tests pass; the latency record and NUMBERS rows are
+  on `main`. F24, F25, M4, D3 and D4 complete: official 40 of 49 (82%). M7's evidence moved to this
+  merge; ADR 0007 ready for approval.
 
 - **14 Dec 2026 (exercise 7):** after PR #20's merge and the rerun on `main`, F14, F15, M2, D6, D7 and
   D8 counted complete: official 35 of 49 (71%). F24, F25 (exercise 7 and the alerts), M4 (latency
