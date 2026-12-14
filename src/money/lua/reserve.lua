@@ -10,15 +10,22 @@
 -- ARGV[3]    now, ms since the epoch (passed in, never read from the server,
 --            so tests can move time)
 -- ARGV[4]    when the hold expires if it's never settled, ms since the epoch
--- ARGV[4+i]  the cap of scope i, micro-dollars
+-- ARGV[5]    when every key this script writes may go (the day's counters and
+--            the keys derived from them), ms since the epoch: PEXPIREAT
+-- ARGV[5+i]  the cap of scope i, micro-dollars
 --
 -- Returns 0 when the hold is reserved, or i when scope i can't take it (and
 -- then nothing is reserved anywhere).
 --
 -- Besides KEYS you may use keys derived from them (KEYS[i] .. ':holds') on
 -- this single-node store. (A cluster would need every key passed in KEYS; not a
--- v1 concern.) The store gives KEYS an expiry two days after their day ends
--- (src/money/budget-store.ts); a key you derive needs one too (PEXPIREAT).
+-- v1 concern.) Every key the script writes gets ARGV[5] as its expiry; until
+-- then src/money/budget-store.ts sets it on KEYS with a second round trip.
+--
+-- Decided 11 Dec 2026 (docs/learn/05, "Holds must expire"): per scope,
+-- KEYS[i]..':exp' (sorted set, hold id -> expiry) and KEYS[i]..':amt' (hash,
+-- hold id -> amount, or a settled marker); sweep every hold whose expiry has
+-- passed (expiry < now) before the check; the day's expiry on every key.
 --
 -- Called through EVALSHA by src/money/budget-store.ts. Integers only: Lua
 -- numbers are doubles, exact up to 2^53 micro-dollars ($9 billion).
@@ -31,7 +38,7 @@ local amount = tonumber(ARGV[2])
 for i, key in ipairs(KEYS) do
   local spent = tonumber(redis.call('HGET', key, 'spent') or '0')
   local held = tonumber(redis.call('HGET', key, 'held') or '0')
-  if spent + held + amount > tonumber(ARGV[4 + i]) then
+  if spent + held + amount > tonumber(ARGV[5 + i]) then
     return i
   end
 end
