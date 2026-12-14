@@ -18,8 +18,8 @@
   <h2>Where things stand</h2>
   <div class="progress">
     <div class="row total"><span class="label">v1 requirements complete</span><span class="pct">82%</span><div class="bar" aria-hidden="true"><i style="width: 82%"></i></div><span class="note">40 of 49, merged and verified, from <a class="file" data-path="COMPLETION_CHECKLIST.md">COMPLETION_CHECKLIST.md</a> (14 Dec; exercise 7 merged in PR #21 and verified on main). Ships 31 January 2027.</span></div>
-    <div class="row"><span class="label">Features</span><span class="pct">96%</span><div class="bar" aria-hidden="true"><i style="width: 96%"></i></div><span class="note">24 of 25. Open: a real Gemini call.</span></div>
-    <div class="row"><span class="label">Measured against targets</span><span class="pct">78%</span><div class="bar" aria-hidden="true"><i style="width: 78%"></i></div><span class="note">7 of 9. Open: the Gemini spec and a real Gemini call.</span></div>
+    <div class="row"><span class="label">Features</span><span class="pct">96%</span><div class="bar" aria-hidden="true"><i style="width: 96%"></i></div><span class="note">24 of 25; awaiting merge: the Gemini adapter checked against Google.</span></div>
+    <div class="row"><span class="label">Measured against targets</span><span class="pct">78%</span><div class="bar" aria-hidden="true"><i style="width: 78%"></i></div><span class="note">7 of 9; awaiting merge: the Gemini spec and the real-provider check.</span></div>
     <div class="row"><span class="label">Documentation</span><span class="pct">88%</span><div class="bar" aria-hidden="true"><i style="width: 88%"></i></div><span class="note">7 of 8. Open: decision approvals (0003 to 0007 ready).</span></div>
     <div class="row"><span class="label">Release</span><span class="pct">29%</span><div class="bar" aria-hidden="true"><i style="width: 29%"></i></div><span class="note">2 of 7: licence and secret checks per pull request. History scan passed 14 Dec (rerun at release). Open: fresh-clone check, tag and notes, public, the post.</span></div>
   </div>
@@ -27,14 +27,14 @@
   <div class="stats">
     <div class="stat good"><b>26 of 26</b><span>NUMBERS.md targets met (budget stuck after crashes: 0%; latency rerun on the final code, 14 Dec)</span></div>
     <div class="stat line"><b>2 of 8</b><span>decisions accepted (0001, 0002); 0003 to 0007 ready for your approval</span></div>
-    <div class="stat good"><b>587 of 588</b><span>tests pass, 0 fail, 0 skipped (14 Dec, on main, in CI and locally); 1 to-do: the Gemini recording</span></div>
+    <div class="stat good"><b>589 of 589</b><span>tests pass, 0 fail, 0 skipped, 0 to-do (14 Dec, Gemini branch, stores and Docker on); main: 587 of 588, 1 to-do</span></div>
     <div class="stat line"><b>7 of 7</b><span>exercises in: 1 and 2 yours; 3 to 7 given</span></div>
   </div>
 
   <h2>What's left, in order</h2>
   <div class="flow tight">
     <div class="step"><b>Approve decisions 0003 to 0007</b><div>Their evidence is merged and verified on main.</div></div>
-    <div class="step"><b>First real Gemini call</b><div>Your free key, synthetic text only.</div></div>
+    <div class="step"><b>Merge the Gemini check, and decide its first-token limit</b><div>A real stream read unchanged; first bytes after 31 to 42 s on the free tier.</div></div>
     <div class="step"><b>Release checks, then ship by 31 January 2027</b><div>History scan, fresh clone, tag and notes; your approval; public and one post the same day.</div></div>
     <div class="step"><b>After v1: the study phase</b><div>Explain-backs of exercises 3 to 7, Lesson and Stop questions, interview answers.</div></div>
   </div>

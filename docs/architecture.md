@@ -2,7 +2,7 @@
 
 > **v1 as built, with both checkpoints' decisions (updated 14 Dec 2026).** Every part below exists
 > and is tested, and has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says
-> otherwise (a real Gemini call, ADR 0008). The decisions behind
+> otherwise. The decisions behind
 > it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
 > v1 still needs is in [`COMPLETION_CHECKLIST.md`](../COMPLETION_CHECKLIST.md). The reasoning for
 > each part is in [`docs/learn/`](learn/), written before its code.
@@ -120,7 +120,10 @@ messages and a stream of `choices[0].delta` chunks ending in `[DONE]`. The Gemin
 in `systemInstruction`, turns as `user` and `model`, the model in the URL and the key in a header; its
 stream has no end marker, so a clean end is a mapped finish reason. Both produce the same events (text,
 finish, usage, error, and thinking), HTTP statuses mean the same thing for both, and an unknown
-finish reason is an error in both. See ADR 0008.
+finish reason is an error in both. Checked against Google on 14 Dec: the parser reads a real stream
+unchanged; usage comes on every event; `maxOutputTokens` bounds the thinking. On the free tier that day the
+first bytes came after 31 to 42 s, with no thinking streamed before them, so the 10 s first-token default
+fails `gemini-free` over to local mistral (the limit for Gemini is an open call). See ADR 0008.
 
 ## Failure modes at a glance
 

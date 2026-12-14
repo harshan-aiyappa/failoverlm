@@ -4,8 +4,9 @@
 work only. Exercise 7, the alerts, the latency rerun, the README and the architecture (F24, F25, M4,
 D3, D4) merged in PR #21 (dea85dd) and were verified again on `main`: CI green, and locally with the
 stores and Docker required 588 tests, 587 pass, 0 fail, 0 skipped, 1 to-do (the Gemini recording).
-Before that, exercise 4 and the completion documents (PR #20, 3f1975e). 5 are in progress and 4 are
-pending. v1 is COMPLETE only when every line below is Complete and the release
+Before that, exercise 4 and the completion documents (PR #20, 3f1975e). 3 more (F4, M8, M9: the
+Gemini check against Google) are verified on their branch and **awaiting merge** (then 43 of 49).
+2 are in progress and 4 are pending. v1 is COMPLETE only when every line below is Complete and the release
 gate at the bottom has passed.
 
 How a line is marked:
@@ -36,11 +37,11 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | Area | Complete | Awaiting merge | In progress | Pending | Official |
 |---|---|---|---|---|---|
-| Features | 24 of 25 | 0 | 1 | 0 | 96% |
-| Measured against targets | 7 of 9 | 0 | 2 | 0 | 78% |
+| Features | 24 of 25 | 1 | 0 | 0 | 96% |
+| Measured against targets | 7 of 9 | 2 | 0 | 0 | 78% |
 | Documentation | 7 of 8 | 0 | 1 | 0 | 88% |
 | Release | 2 of 7 | 0 | 1 | 4 | 29% |
-| **All** | **40 of 49** | **0** | **5** | **4** | **82%** |
+| **All** | **40 of 49** | **3** | **2** | **4** | **82%** |
 
 ## Features
 
@@ -49,7 +50,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | F1 | OpenAI-compatible streaming endpoint | Complete | `openai-compatible`, `server`, `sse-*` tests; overhead in NUMBERS | — |
 | F2 | Ollama adapter | Complete | Real local models in the join and eval runs; a recorded Ollama stream in `stream-contract` | — |
 | F3 | OpenRouter adapter | Complete | One real OpenRouter stream recorded (checkpoint 1) in `stream-contract` | — |
-| F4 | Gemini adapter (the second hosted dialect) | In progress | `gemini.test.ts` against the fake's reading of Google's reference; cross-dialect failover 0 of 2,400. A real call is **Not Verified**: no key | Gemini key (Harshan), then one recorded stream |
+| F4 | Gemini adapter (the second hosted dialect) | Awaiting merge (verified on the branch, 14 Dec) | Checked against Google with a free AI Studio key, synthetic text: a real stream recorded (`test/fixtures/gemini-flash-stream.sse`) and read unchanged by the parser (the test fails if thinking isn't billed); ADR 0008's questions answered (usage on every event, `maxOutputTokens` bounds thinking, temperature 0–2, errors arrive as statuses); one request answered by Gemini through the gateway: Google's usage on its ledger row (14 in, 226 out, 209 thinking), two-span trace in Tempo. [record](docs/measurements/2026-12-14-gemini.md). Cross-dialect failover 0 of 2,400 against the fake | Harshan's review, the merge |
 | F5 | Fake provider that fails on command, both dialects | Complete | `fake-provider.test.ts`; every reliability number runs through it | — |
 | F6 | Routes from config, fallback chain | Complete | `chain`, `routing` tests; 0 of 2,700 failed | — |
 | F7 | First-token, token-gap and total timers; retries; error classes | Complete | `failover`, `chain` tests; stall detected at the limit + 2 ms | — |
@@ -83,8 +84,8 @@ row-level security isn't built; names and street addresses pass the redaction.
 | M5 | Quality and evaluation targets (5 rows) | Complete | All met: 3 task types, 0 of 360 invalid, 3 of 3 compared, 150 recorded, the chart | — |
 | M6 | Observability targets (2 rows) | Complete | 150 of 150, 152 of 152 | — |
 | M7 | Test suite green in CI | Complete | CI green on `main` (PR #21 merge, dea85dd, 14 Dec): 588 tests, 587 pass, 0 fail, 0 skipped, 1 to-do | Keep green |
-| M8 | Every exercise spec passing | In progress | 1 to-do left, the Gemini recording; every exercise spec from 1 to 7 passes on `main` | F4 |
-| M9 | Checked against real providers | In progress | Ollama (joins, evals, telemetry) and OpenRouter (one recording); Gemini **Not Verified**. Outages are measured against the fake only | Gemini recording |
+| M8 | Every exercise spec passing | Awaiting merge (verified on the branch, 14 Dec) | 0 to-do left: the Gemini recording test passes on its branch; every exercise spec from 1 to 7 passes on `main` | Harshan's review, the merge |
+| M9 | Checked against real providers | Awaiting merge (verified on the branch, 14 Dec) | Ollama (joins, evals, telemetry), OpenRouter (one recording) and Gemini (one recording, eight more calls, one request answered through the gateway). One real failover too: Gemini missed the 10 s first-token limit and local mistral answered, with both attempts on the ledger and the trace. Outage rates are still measured against the fake (real providers can't fail on command) | Harshan's review, the merge |
 
 ## Documentation
 
@@ -115,8 +116,9 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | What | Unblocks |
 |---|---|
-| A free Gemini API key (AI Studio, synthetic text only) | F4, M8, M9, ADR 0008, R4 |
-| Approve ADRs 0003 to 0007 now (proposed status lines are ready); 0008 when F4 closes | D5 |
+| Review the Gemini check (the recording, the answered questions, the gateway run) and approve its merge | F4, M8, M9 official; ADR 0008 |
+| Decide the Gemini provider's first-token limit in the example config: its first bytes came after 31 to 42 s on the free tier (14 Dec), past the 10 s default, so `gemini-free` fails over to mistral | The example route, ADR 0008 |
+| Approve ADRs 0003 to 0007 now (proposed status lines are ready); 0008 after the Gemini merge | D5 |
 | Approve each pull request, and say "push" | Every merge |
 | Make the repo public and post the ship post on release day | R5, R6 |
 
@@ -136,6 +138,12 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **14 Dec 2026 (Gemini):** with Harshan's free AI Studio key, the Gemini dialect checked against
+  Google: a real stream recorded and read by the parser (the suite's last to-do now passes: 0 to-do),
+  ADR 0008's questions answered, one request answered by Gemini through the gateway with Google's usage
+  on the ledger row and its trace, and a real first-token timeout failing over to mistral. F4, M8 and M9
+  verified on their branch and marked awaiting merge. Official stays 40 of 49 until the merge.
 
 - **14 Dec 2026 (after PR #21):** exercise 7 merged (dea85dd) and verified on `main`: CI green, 588
   tests, 587 pass, 0 fail, 0 skipped, 1 to-do; the SLO spec, both alert tests (promtool: 8 rules, every

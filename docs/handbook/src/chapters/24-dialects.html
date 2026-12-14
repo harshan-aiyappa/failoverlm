@@ -44,7 +44,7 @@
       <li><strong>Any 400 the first target gives for its own reasons does the same:</strong> a parameter one model refuses, for example. Google says newer models will refuse <code>temperature</code>. "Every target would refuse it" holds within one dialect, not across two.</li>
       <li><strong>Finish reasons:</strong> Gemini fails over on <code>OTHER</code>, <code>MALFORMED_FUNCTION_CALL</code> and any reason it doesn't know; the OpenAI dialect passes <code>end_turn</code> and <code>tool_calls</code> as clean finishes (Stop 13).</li>
       <li><strong>As decided:</strong> a system line from mid-conversation moves into <code>systemInstruction</code>, two user messages in a row become one turn, thinking is billed as output (2 + 500 = 502) and never shown, and the key goes in a header.</li>
-      <li><strong>Still unknown without a key:</strong> how often usage comes, how errors arrive mid-stream, whether thinking counts inside <code>maxOutputTokens</code> (forum reports say yes, Stop 10), and the temperature range. The fake's Gemini is built from the same reading as the adapter.</li>
+      <li><strong>Unknown without a key</strong> (answered 14 Dec, below): how often usage comes, how errors arrive mid-stream, whether thinking counts inside <code>maxOutputTokens</code>, and the temperature range. The fake's Gemini is built from the same reading as the adapter.</li>
     </ul>
   </div>
 
@@ -59,9 +59,14 @@
     <p>One request in both dialects, how each parser reads the end of a stream, and the <code>gemini-free</code> route with a bad key (6 of 6 answered by the next target, breaker unchanged) and with a plain 400 (moves on to the other dialect).</p>
   </div>
 
-  <div class="callout call">
-    <div class="label">Open · the first real Gemini call</div>
-    <p>Tested only against the fake, apart from the bad-key status above. It needs a free <code>GEMINI_API_KEY</code> and synthetic text; ADR 0008 lists five checks, and one (the bad-key status) is now answered.</p>
+  <div class="callout measured">
+    <div class="label">First real Gemini calls · 14 Dec 2026 · <a class="file" data-path="docs/measurements/2026-12-14-gemini.md">record</a></div>
+    <ul>
+      <li><strong>The parser reads a real stream unchanged</strong> (<a class="file" data-path="test/fixtures/gemini-flash-stream.sse">gemini-flash-stream.sse</a>): the whole answer in one event, the finish in a second, usage 22 in and 249 out (18 + 231 thinking). Thinking was billed but not streamed.</li>
+      <li><strong>Answered:</strong> usage comes on every event (8 of 8); <code>maxOutputTokens</code> bounds thinking (34 + 2 at 40, <code>MAX_TOKENS</code>); temperature is 0 to 2; errors (two 503s at "high demand", one 400) came as statuses before any event.</li>
+      <li><strong>Through the gateway:</strong> Gemini answered with Google's usage on the ledger row (14 in, 226 out, 209 thinking) and a two-span trace.</li>
+      <li><strong>Your call:</strong> first bytes came after 31 to 42 s on the free tier, past the 10 s first-token default, so <code>gemini-free</code> failed over to mistral (correctly). Give Gemini a longer first-token limit in the example config, or keep 10 s?</li>
+    </ul>
 <pre><code>npm run gateway -- --config config/failoverlm.gemini.example.json</code></pre>
   </div>
 </section>

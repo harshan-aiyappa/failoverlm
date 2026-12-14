@@ -1,9 +1,10 @@
 # ADR 0008: Provider dialects behind one seam, and Gemini as the second
 
-- **Status:** Ready to accept, pending the first real Gemini stream (11 Dec 2026). Proposed
-  2026-12-09, built in S8 and tested against the fake provider's Gemini mode; amended at
-  checkpoint 2 (below). Accepted when one real stream (a free AI Studio key, synthetic text) is
-  recorded as a fixture and the parser reads it, and Harshan approves.
+- **Status:** Ready to accept (14 Dec 2026). Proposed 2026-12-09, built in S8 and tested against the
+  fake provider's Gemini mode; amended at checkpoint 2 (below). Checked against Google on 14 Dec
+  (below): one real stream recorded as a fixture and read by the parser, the open questions answered,
+  and one request answered by Gemini through the gateway, with Google's usage on its ledger row and
+  trace. Accepted once that is merged and Harshan approves.
 - **Decides:** where one provider's API stops and the gateway starts, and how the Gemini API is spoken.
   The plan asked for "one more free hosted API with its own dialect" in v1 (`docs/learn/09-build-plan.md`, G2).
 
@@ -33,15 +34,15 @@ human reviewers. The paid tier says the opposite.
 | 7 | **Output tokens are the answer's plus the thinking (`candidatesTokenCount + thoughtsTokenCount`); input adds tool-use prompt tokens. The count is taken from the finish only.** A stream that breaks gets the gateway's labelled estimate, as in the OpenAI dialect. The count is believed only if `promptTokenCount` is there and every count sent is a whole number, 0 or more; otherwise the estimate is used (amended 9 Dec 2026: a missing prompt count was read as 0, which under-bills). Thought parts are never sent to the caller. | Thinking is billed as output: leaving it out would understate cost (the README's "reasoning models spend hidden tokens you still pay for"). A running count from part way through would be presented as exact when it isn't. | A broken Gemini stream's thinking isn't in its estimate. Whether `maxOutputTokens` bounds thinking isn't stated in the reference, so a hold (which reserves `max_tokens` of output) may be short for a thinking model; checked with the first real calls. |
 | 8 | **Prefill on a gemini target is refused at startup; it continues by instruction.** | Google's reference doesn't say a closing model turn is continued, and ADR 0003 sets prefill only where it's been checked. | Gemini joins need the join cleaner (exercise 3). |
 | 9 | **Free tier, synthetic data only.** Gemini routes keep `personalData: "redact"` (the default), and nothing employer-derived or personal is sent to the free tier. | Google's free-tier terms (above). | Real-traffic numbers on Gemini wait for a paid key, which isn't in the budget (0). |
-| 10 | **The fake provider speaks the Gemini dialect on `/v1beta`, with every failure scenario,** and a scenario field for thinking tokens. | Every reliability number is measured through the fake; a second dialect without it would be untested where it matters. | The fake's Gemini is built from the same reading of the reference as the adapter: it proves the gateway is consistent with that reading, not that the reading is right. A recorded real stream (a todo in `test/stream-contract.test.ts`) closes that gap. |
+| 10 | **The fake provider speaks the Gemini dialect on `/v1beta`, with every failure scenario,** and a scenario field for thinking tokens. | Every reliability number is measured through the fake; a second dialect without it would be untested where it matters. | The fake's Gemini is built from the same reading of the reference as the adapter: it proves the gateway is consistent with that reading, not that the reading is right. A recorded real stream closes that gap: `test/fixtures/gemini-flash-stream.sse`, 14 Dec. |
 
 ## Consequences
 
 - `config/failoverlm.gemini.example.json`: a `gemini-free` route, Gemini first and local mistral behind it.
   Needs `GEMINI_API_KEY` (AI Studio, free); the model name is checked against AI Studio's free tier at the time.
-- Unknowns to check with the first real calls: the status a bad key gets (decision 2), whether `usageMetadata`
-  comes on every event or only the last (either is handled), how errors arrive inside a stream, whether
-  `maxOutputTokens` bounds thinking (decision 7), and the temperature range (Google's pages disagree: 0–2 or 0–1).
+- Unknowns to check with the first real calls, all answered by 14 Dec (below): the status a bad key gets
+  (decision 2), whether `usageMetadata` comes on every event or only the last, how errors arrive inside a
+  stream, whether `maxOutputTokens` bounds thinking (decision 7), and the temperature range.
 - Newer Gemini models ignore `temperature` and `top_p`, and Google says they will refuse them later. The gateway
   forwards only what the caller sent; if they start returning 400, that becomes a per-model rule in config.
 
@@ -67,3 +68,32 @@ Decided after the walkthrough of S8 (Stop 17), and built:
 5. **The real stream:** Harshan makes a free AI Studio key (in `.env` only, never committed), and one
    stream with synthetic text is recorded as a fixture for the contract test's to-do. Until then
    every Gemini number is against the fake.
+
+## First real calls (14 Dec 2026)
+
+Nine calls with a free AI Studio key and synthetic text, every request built by `buildGeminiCall` or sent
+by the gateway ([record](../measurements/2026-12-14-gemini.md)). `gemini-flash-latest` was served as
+`gemini-3.8-flash`.
+
+1. **The recording** (`test/fixtures/gemini-flash-stream.sse`): two events, the whole answer in the
+   first, the finish in the second with an empty text part and a `thoughtSignature`. The parser reads it
+   unchanged: one delta, `stop`, usage 22 in and 249 out (18 answer + 231 thinking), ended cleanly.
+2. **`usageMetadata` comes on every event** (8 of 8): the answer count grows, the prompt and thinking
+   counts are there from the start. The parser keeps the last and reports it with the finish.
+3. **No error arrived inside a stream.** Two 503s ("high demand") and a 400 came as HTTP statuses with
+   JSON bodies before any event, and the chain reads them by status. Error events inside a stream
+   stay handled from the reference (fake-provider tests).
+4. **`maxOutputTokens` bounds thinking:** at 40, 34 thinking + 2 answer tokens and `MAX_TOKENS`.
+   Decision 7 and checkpoint 2's hold of `max_tokens` hold for Gemini: no overrun.
+5. **Temperature is 0.0 to 2.0** (the 400 says so); the gateway already allows only that.
+6. **Through the gateway:** a Gemini-only route answered with Google's usage on the ledger row (14 in,
+   226 out, 209 thinking, inside the 512-token hold) and a two-span trace.
+
+**Found, and open for Harshan:** on the free tier that day the first bytes came after 31 to 42 s, even
+for two tokens. The headers come only when the answer is ready, and thought parts aren't streamed
+unless `includeThoughts` is asked for, so checkpoint 2's "thinking is a sign of life" sees nothing
+before then. With the default 10 s first-token limit, `gemini-free` in the example config failed over
+to local mistral (a correct failover, but the route's first target rarely answers at that latency).
+The choice: give the Gemini provider a longer first-token limit in the example config (callers wait
+longer before a failover when Gemini is slow), or keep 10 s and let the local model answer. Nothing is
+changed until it's decided.
