@@ -2,7 +2,7 @@
 
 - **Status:** Ready to accept, pending exercise 4 (11 Dec 2026). Proposed 2026-12-09 and built this
   way in S4; amended at checkpoint 2 (below). The hold scripts are a placeholder until exercise 4
-  makes them crash-safe and idempotent; this is accepted when they are in and measured.
+  makes them crash-safe and idempotent; this is accepted when they are in and measured, and Harshan approves.
 - **Decides:** where cost and budget state live, how a budget stops spend, and what happens when
   either store is down. The measurements behind it are in
   [`docs/learn/05-budgets-and-the-ledger.md`](../learn/05-budgets-and-the-ledger.md).

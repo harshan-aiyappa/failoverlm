@@ -5,10 +5,12 @@
 One API in front of several model providers and a local model. It decides which model answers,
 what happens when one fails, what each request costs, and who is allowed to spend what.
 
-> **Status: v1 built (9 December 2026), shipping by 31 January 2027.** Every "done" line below is
-> measured. Before it ships: five parts I'm writing by hand (the build status lists them), the decision
-> records accepted or changed at two checkpoints, and a first real call to Gemini. The problem, the targets
-> and the decisions were written down first ([`docs/learn/`](docs/learn/)), then built in measured slices.
+> **Status: v1 built and both checkpoints decided; shipping by 31 January 2027.** Every "done" line below
+> is measured. Before it ships: crash-safe budget holds (exercise 4), the SLO and its burn-rate alerts
+> (exercise 7), a first real call to Gemini, the decision records accepted, and the release checks.
+> What's left, line by line with its evidence: [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md). The
+> problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
+> built in measured slices.
 
 ---
 
@@ -40,8 +42,8 @@ reviews want one audited path to every model; and more workloads mix cloud and l
 | Piece | What it's for |
 |---|---|
 | **One API** | Apps call one endpoint; FailoverLM speaks each provider's dialect |
-| **Router** | Config-driven rules: task type → model, by cost, speed and quality |
-| **Fallback chain** | Primary → secondary → local model → a degraded but honest answer |
+| **Routes** | Named chains of models in config; the caller names the route (`model` in a chat), the gateway picks the models. Choosing by difficulty is v1.1 |
+| **Fallback chain** | Primary → secondary → local model; if every one fails, an honest error that lists each attempt and when to retry, never a made-up answer |
 | **Mid-stream failover** | A stream that dies halfway continues on another provider, without charging twice |
 | **Timeouts and circuit breaker** | Separate limits for first token, gaps between tokens and the whole call; stop calling a provider that keeps failing |
 | **Budgets** | Per customer and per feature, checked *before* spending, so a cap actually stops spend |
@@ -64,7 +66,7 @@ real call waits for a free key ([ADR 0008](docs/decisions/0008-provider-dialects
 v1 is done when every line here is measured. All eight are; the details and methods are in
 [`NUMBERS.md`](NUMBERS.md), against the fake provider unless it says otherwise.
 
-| Done when | Measured (9 Dec 2026) |
+| Done when | Measured (9–10 Dec 2026) |
 |---|---|
 | A provider killed **before** the first token: zero failed requests | **0 of 2,700** failed, across 9 ways of failing |
 | A provider killed **mid-stream**: the answer completes on another provider, and nobody is charged twice | **0 of 2,400** failed, across 4 ways of breaking; **0 of 2,400** when the break and the continuation are in different dialects; **0 of 300** charged twice |
@@ -107,16 +109,17 @@ a gateway any app can use.
 |---|---|---|
 | S0 | Skeleton, CI, the fake provider | Done (PR #1, 8 Dec 2026) |
 | S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | Done (PR #2, 8 Dec 2026) |
-| S2 | Before the first token: routes, timers, error classes, circuit breaker | Built (PR #3–#5, 9 Dec 2026); closes at checkpoint 1 |
-| S3 | Mid-stream failover | Built except exercise 3 (the join cleaner); closes at checkpoint 1 |
-| S4 | Cost ledger and budgets | Built except exercise 4 (crash-safe holds in Lua); closes at checkpoint 2 |
-| S5 | Prompt registry and output checks | Built except exercise 5 (the output-check pipeline); closes at checkpoint 2 |
-| S6 | Security: keys, redaction, adversarial tests | Built except exercise 6 (the first 10 adversarial cases); closes at checkpoint 2 |
-| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Built except exercise 7 (`docs/slo.md`); closes at checkpoint 2 |
-| S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (9 Dec 2026); the ship post and the decisions close at checkpoint 2 |
+| S2 | Before the first token: routes, timers, error classes, circuit breaker | Done (PR #3–#5, 8 Dec 2026; Retry-After fix PR #13) |
+| S3 | Mid-stream failover | Done (PR #6, 9 Dec 2026); checkpoint 1's eight calls (PR #14) and exercise 3, the join cleaner (PR #15), 10 Dec |
+| S4 | Cost ledger and budgets | Built (PR #7, 9 Dec 2026; usage fix PR #12); exercise 4, crash-safe holds in Lua, in progress (contract and spec: PR #18) |
+| S5 | Prompt registry and output checks | Done (PR #8, 9 Dec 2026); exercise 5, the output-check pipeline (PR #17, 11 Dec) |
+| S6 | Security: keys, redaction, adversarial tests | Done (PR #9, 9 Dec 2026); exercise 6, ten more adversarial cases and redaction of disguised forms (PR #19, 14 Dec) |
+| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Built (PR #10, 9 Dec 2026); exercise 7, the SLO and its burn-rate alerts, to do |
+| S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); a real Gemini call waits for a key; release checks to do |
 
-The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices are
-built first and closed at two learning checkpoints, after S3 and after S8.
+The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices were
+built first and closed at two checkpoints, after S3 and after S8; every call made at them is in
+[`DECISIONS.md`](DECISIONS.md), and what broke along the way in [`FAILURES.md`](FAILURES.md).
 
 ## Development
 
@@ -167,7 +170,9 @@ header says who pays (default: `default` / `unspecified`). A spent budget is HTT
 
 On every route that doesn't say `"personalData": "send"`, emails, phone numbers, and card, Aadhaar
 and PAN numbers are replaced with placeholders (`<EMAIL_1>`) before any provider sees the request,
-and put back in the reply. Names and street addresses are not caught.
+and put back in the reply. Disguised forms are caught too (full-width digits, zero-width spaces,
+digits split by dots or line breaks, internationalised and spelled-out addresses), in time linear in
+the text. Names and street addresses are not caught.
 
 Registered prompts (in `prompts/`, one file per version) run through `POST /v1/prompts/run`, for
 summarising, extracting to JSON and classifying alike:
@@ -198,19 +203,22 @@ decides.
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records, and [where each one stands](docs/decisions/README.md) |
 | [`docs/measurements/`](docs/measurements/) | Dated records behind the numbers: each run, its method and what it shows |
 | [`NUMBERS.md`](NUMBERS.md) | Targets and measured results, dated |
+| [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md) | Every v1 requirement, its status and the evidence for it |
+| [`DECISIONS.md`](DECISIONS.md) | Every decision in one place: the records, the gates and each checkpoint call |
+| [`FAILURES.md`](FAILURES.md) | What failed, how it was found and what fixed it |
 
 ## Decisions
 
 | # | Decision | Status |
 |---|---|---|
 | [0001](docs/decisions/0001-language-and-runtime.md) | Language and runtime: TypeScript, a library plus a thin service | Accepted |
-| [0002](docs/decisions/0002-breaker-state-in-process.md) | Breaker state in each process; budgets in Redis | Proposed |
-| [0003](docs/decisions/0003-mid-stream-continuation.md) | Continuing a broken answer on another model | Proposed |
-| [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Proposed |
-| [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Proposed |
-| [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Proposed |
-| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Proposed |
-| [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Proposed |
+| [0002](docs/decisions/0002-breaker-state-in-process.md) | Breaker state in each process; budgets in Valkey | Accepted |
+| [0003](docs/decisions/0003-mid-stream-continuation.md) | Continuing a broken answer on another model | Ready to accept |
+| [0004](docs/decisions/0004-money.md) | The cost ledger in Postgres, budgets in Valkey | Ready after exercise 4 |
+| [0005](docs/decisions/0005-prompts-and-checks.md) | Prompts as locked files, output checked before the caller sees it | Ready to accept |
+| [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Ready to accept |
+| [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Ready after exercise 7 |
+| [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Ready after a real Gemini call |
 
 ## Licence
 

@@ -3,7 +3,7 @@
 - **Status:** Ready to accept, pending the first real Gemini stream (11 Dec 2026). Proposed
   2026-12-09, built in S8 and tested against the fake provider's Gemini mode; amended at
   checkpoint 2 (below). Accepted when one real stream (a free AI Studio key, synthetic text) is
-  recorded as a fixture and the parser reads it.
+  recorded as a fixture and the parser reads it, and Harshan approves.
 - **Decides:** where one provider's API stops and the gateway starts, and how the Gemini API is spoken.
   The plan asked for "one more free hosted API with its own dialect" in v1 (`docs/learn/09-build-plan.md`, G2).
 

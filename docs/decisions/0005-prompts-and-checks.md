@@ -1,9 +1,9 @@
 # ADR 0005: Prompts as locked files, output checked before the caller sees it
 
-- **Status:** Ready to accept, pending the explain-back of exercise 5 (11 Dec 2026). Proposed
-  2026-12-09 and built this way in S5; amended at checkpoint 2 (below). Exercise 5, the check
-  pipeline, is in (given 11 Dec) and the eval has been rerun with it: invalid outputs returned 6 → 0
-  of 360.
+- **Status:** Ready to accept on Harshan's approval (14 Dec 2026). Proposed 2026-12-09 and built this
+  way in S5; amended at checkpoint 2 (below). Exercise 5, the check pipeline, is in (given 11 Dec) and
+  the eval has been rerun with it: invalid outputs returned 6 → 0 of 360. The explain-back moved to
+  the study phase after v1 (decided 14 Dec).
 - **Decides:** where prompts live and how they change, how a caller runs one, and what happens to
   a model's output before anyone acts on it. The measurements behind it are in
   [`docs/learn/06-prompts-and-output-checks.md`](../learn/06-prompts-and-output-checks.md).

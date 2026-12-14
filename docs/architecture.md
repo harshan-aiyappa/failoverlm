@@ -1,9 +1,11 @@
 # Architecture
 
-> **v1 as built (9 Dec 2026).** Every part below exists, is tested, and has its numbers in
-> [`NUMBERS.md`](../NUMBERS.md). The decisions behind it are records in [`docs/decisions/`](decisions/),
-> still *Proposed* until the build's two checkpoints ([where each stands](decisions/README.md)).
-> The reasoning for each part is in [`docs/learn/`](learn/), written before its code.
+> **v1 as built, with both checkpoints' decisions (updated 14 Dec 2026).** Every part below exists
+> and is tested, and has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says
+> otherwise (crash-safe holds, exercise 4; the SLO and its alerts, exercise 7). The decisions behind
+> it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
+> v1 still needs is in [`COMPLETION_CHECKLIST.md`](../COMPLETION_CHECKLIST.md). The reasoning for
+> each part is in [`docs/learn/`](learn/), written before its code.
 
 ## Components
 
@@ -26,7 +28,7 @@
 |---|---|---|
 | API | One request and stream format for every caller: OpenAI chat completions in and out (`POST /v1/chat/completions`), plus `POST /v1/prompts/run` for registered prompts; unknown parameters refused by name | S1 (`src/api/server.ts`, `src/api/chat-request.ts`, `src/stream/sse-encoder.ts`); S5 (`src/api/prompt-request.ts`) |
 | Request guard | Who is calling, is there budget left, personal-data hook | S4: budget per attempt in the chain (below). S6: tenant keys, route scope and rate (`src/security/keys.ts`, `src/security/rate-limit.ts`, `src/api/server.ts`); redaction and restoring (`src/security/redact.ts`, in `src/chat-handler.ts`); suspicious-input flags (`src/security/suspicious.ts`); egress rules (`src/security/egress.ts`); ADR 0006 |
-| Router | Pick the model chain for a task type from config | S2: routes are ordered chains in config; `localOnly` checked at startup |
+| Router | Resolve the route the caller names (the `model` field of a chat, `route` in a prompt run) to its chain of targets in config. There is no automatic choice by cost, speed or quality in v1: the operator sets up a route per kind of task, and routing by difficulty is v1.1 | S2: routes are ordered chains in config; `localOnly` checked at startup |
 | Fallback chain | Try in order; timeouts; skip providers with an open circuit | S2 (`src/chat-handler.ts`, `src/routing/`); ADR 0002 |
 | Mid-stream resume | Continue a broken stream on the next provider | S3 (`src/chat-handler.ts`, `src/routing/continuation.ts`, `src/stream/hold-back.ts`, `src/stream/join-cleaner.ts`); ADR 0003 |
 | Provider adapters | One dialect per API family: the request it builds and the stream parser it returns. Everything after them works on the same normalised events, so an answer can break on one dialect and continue on another | S1 (`src/providers/openai-compatible.ts`, `src/stream/sse-parser.ts`); S8 (`src/providers/dialect.ts`, `src/providers/gemini.ts`); ADR 0008 |
@@ -39,7 +41,7 @@
 ## Request lifecycle
 
 **Happy path:** caller → who pays (tenant, feature) → router picks the chain → the attempt's worst
-case is reserved (estimated input + 10%, and all of its `max_tokens`, never more than the route's
+case is reserved (estimated input + 20%, and all of its `max_tokens`, never more than the route's
 `maxOutputTokens`) → first provider streams → output checks pass (S5) → the caller has its answer →
 the attempt's ledger row is written, then its hold settled at the real cost → response carries
 model, tokens and usage. The request's trace ID is on its ledger rows and its log line (S7).
@@ -52,11 +54,16 @@ exact errors → the checked value, or an honest 502. Ledger rows carry the prom
 See ADR 0005 and `docs/learn/06-prompts-and-output-checks.md`.
 
 **Security on every path (S6):** the tenant key is checked before the body is read (401 without a
-valid one, 503 if the key store is down) → the key's routes and rate (403, 429) → the tenant is the
-key's → personal data in the messages is replaced with placeholders, and user text (a prompt run's
+valid one, 503 if the key store is down; failed keys are limited per client address) → the key's
+rate, taken right after the key (429) → the body → the key's routes (403; a 404 names only the
+routes the key may use) → the tenant is the key's → personal data in the messages is replaced with
+placeholders, including disguised forms (full-width digits, zero-width spaces, digits split by dots
+or line breaks, spelled-out and internationalised addresses), in time linear in the text, and user text (a prompt run's
 variables) is checked for signs of injection, which are only recorded → every attempt and every
 continuation sends the placeholder form; upstream calls never follow redirects → placeholders are
-put back only on the way to the client. Logs carry ids, counts and the key's prefix, never content.
+put back only on the way to the client; the output checks see the placeholder form. A gateway
+listening beyond loopback refuses to start without keys. Logs carry ids, counts and the key's
+prefix, never content.
 See ADR 0006 and `docs/learn/07-security.md`.
 
 **Money on every path (S4):** each attempt reserves before it's sent. A target the budget can't
@@ -64,15 +71,18 @@ cover is skipped like an open circuit; if nobody is left, the caller gets 402 `b
 with the reset time. An attempt that fails before its first text releases its hold and writes no
 row. After a mid-stream break, the broken attempt is recorded and settled *before* the next target
 reserves, so its hold can't block its own continuation; if no continuation fits the budget, the
-answer ends where it broke, with `budget_exhausted`. Valkey unreachable: a small allowance per
-instance, then 503 `budget_store_unavailable`. Postgres unreachable: the row goes to the log and the
-counters still settle. See ADR 0004 and `docs/learn/05-budgets-and-the-ledger.md`.
+answer ends where it broke, with `budget_exhausted`. A first-token timeout writes an estimated,
+input-only row. Valkey unreachable: a small allowance per instance and per hour, then 503
+`budget_store_unavailable`. Postgres unreachable: the row goes to the log (`ledger_write_failed`)
+and the counters still settle; `npm run money:replay` loads those lines back. Not yet: holds that
+expire on their own (exercise 4), so a crash between reserve and settle can strand budget. See ADR 0004 and `docs/learn/05-budgets-and-the-ledger.md`.
 
 **Failure before the first token:** timeout, 5xx, a dead connection or an empty answer → the
 target's circuit breaker counts it → next target in the chain → the caller sees one answer, the
 log shows two attempts. A 429 is our quota, not the target's health: the breaker ignores it and the
-whole provider account rests until its Retry-After. A 400 stops the chain (every target would
-refuse it).
+whole provider account rests until its Retry-After. A 400 skips the rest of its dialect, not the
+route: a target in another dialect still gets the request. Gemini's bad-key 400 counts as a 401. A
+refusal is the answer, unless the route sets `onRefusal: "next"`.
 
 **Failure mid-stream:** the stream errors, ends early, drops its connection, or goes silent past
 the token-gap limit after some text → the gateway takes what the caller has seen (it ends on a word
@@ -88,8 +98,9 @@ a 502 would. See ADR 0003 and `docs/learn/04-mid-stream-failover.md`.
 **Telemetry on every path (S7):** a chat or prompt request opens a server span → each call sent
 upstream is a client span under it (or under the prompt run's span), ending with its outcome, tokens
 and finish reason; a skipped target is an event, not a span → the layer that knows how the request
-ended writes its outcome on the object it was handed, and the server, when the response closes,
-counts the request as good, bad or excluded and ends the root span. No content in any span; no
+ended writes its outcome on the object it was handed, and the server counts the request as good,
+bad or excluded and ends the root span after the handler finishes, even when the caller has left.
+A key whose tenant has no budget is counted bad (`tenant_not_configured`). No content in any span; no
 tenant in any metric label. Without an SDK registered, all of it is a no-op. See ADR 0007 and
 `docs/learn/08-observability-and-evaluation.md`.
 
@@ -97,7 +108,8 @@ tenant in any metric label. Without an SDK registered, all of it is a no-op. See
 messages and a stream of `choices[0].delta` chunks ending in `[DONE]`. The Gemini one puts system text
 in `systemInstruction`, turns as `user` and `model`, the model in the URL and the key in a header; its
 stream has no end marker, so a clean end is a mapped finish reason. Both produce the same events (text,
-finish, usage, error), and HTTP statuses mean the same thing for both. See ADR 0008.
+finish, usage, error, and thinking), HTTP statuses mean the same thing for both, and an unknown
+finish reason is an error in both. See ADR 0008.
 
 ## Failure modes at a glance
 
@@ -112,11 +124,13 @@ finish, usage, error), and HTTP statuses mean the same thing for both. See ADR 0
 | Valkey down | A small allowance per instance, then 503 | 503 `budget_store_unavailable` | Tested |
 | Postgres down at the end of an attempt | The row goes to the log; the counters still settle | Nothing | Tested |
 | A provider reports usage no bill can use (null, text, negative, fractional, missing, past 2^53) | The parser drops it and the gateway estimates, marked as such. If a bad count ever reached settle, the hold's worst case is billed and logged | The answer, with usage marked `estimated` | 6 shapes × 2 dialects, end to end (found 9 Dec: before, "02" reached the client and no ledger row was written) |
-| A model's output breaks its prompt's schema or rules | One repair with the exact errors, then an honest 502 | The checked value, or a 502 listing why | 2 of 240 got through the placeholder checks |
-| A caller tries to steer routes, budgets or prompts through text | Nothing a model writes can change them | — | 0 of 20 adversarial cases |
+| A model's output breaks its prompt's schema or rules | One repair with the exact errors, then an honest 502 | The checked value, or a 502 listing why | 0 of 360 returned invalid (6 repaired) |
+| A caller tries to steer routes, budgets or prompts through text or request fields | Nothing a model writes can change them; bad fields and headers are refused before any provider call | — | 0 of 30 adversarial cases |
+| Personal data in a request, plain or disguised | Replaced with placeholders before any provider sees it; names and street addresses go through | Their own data back in the answer | 0 of 34 forms reach a provider |
+| A 200,000-character message built to slow the redactor | Every pattern is bounded, so the cost is linear | Nothing | 23 ms worst case (was 3.9 s for 80,000 letters) |
 | The telemetry collector is down | Spans are dropped off the request path; logged | Nothing | — |
 
-## Scaling and limits (measured, 9 Dec 2026)
+## Scaling and limits (measured 9 Dec 2026, with budgets, keys and telemetry off)
 
 - **One process, one core.** Up to about 950 streamed requests a second (10-token answers), the gateway adds
   +6.8 / +12.6 ms to the first token (p50 / p95) and uses under half a core. Near 2,000 a second it reaches one
