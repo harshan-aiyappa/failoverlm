@@ -30,7 +30,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { createGatewayServer } from "../src/api/server.ts";
+import { createGatewayServer, whenIdle } from "../src/api/server.ts";
 import { createChatHandler } from "../src/chat-handler.ts";
 import { ConfigError, DATABASE_URL_ENV, VALKEY_URL_ENV, loadConfig } from "../src/config.ts";
 import { jsonLogger } from "../src/log.ts";
@@ -167,7 +167,14 @@ log("listening", { url: `http://${config.server.host}:${port}`, routes: Object.k
 
 const stop = (signal: string): void => {
   log("stopping", { signal });
-  server.close(() => void Promise.allSettled([closeStores(), telemetry?.shutdown()]));
+  // Connections close first; a request can still be writing its ledger row and recording its SLI count
+  // and span after that. Wait for it (10 s at most), then close the stores and flush telemetry.
+  server.close(() => {
+    void whenIdle(server).then((idle) => {
+      if (!idle) log("stopping_with_requests_running", { waitedMs: 10_000 });
+      return Promise.allSettled([closeStores(), telemetry?.shutdown()]);
+    });
+  });
   // Streams still open after 5 s are cut; their clients see the stream end without [DONE].
   setTimeout(() => server.closeAllConnections(), 5_000).unref();
 };
