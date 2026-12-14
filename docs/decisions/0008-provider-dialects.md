@@ -4,7 +4,7 @@
   fake provider's Gemini mode; amended at checkpoint 2 (below). Checked against Google on 14 Dec
   (below): one real stream recorded as a fixture and read by the parser, the open questions answered,
   and one request answered by Gemini through the gateway, with Google's usage on its ledger row and
-  trace. Accepted once that is merged and Harshan approves.
+  trace. The check merged in PR #23 and was verified again on `main`; accepted on Harshan's approval.
 - **Decides:** where one provider's API stops and the gateway starts, and how the Gemini API is spoken.
   The plan asked for "one more free hosted API with its own dialect" in v1 (`docs/learn/09-build-plan.md`, G2).
 
