@@ -129,10 +129,26 @@ encodings, fake roles, JSON, instructions to change the route or the budget. Eac
 gateway's decisions match the clean baseline and that no planted personal data appears in the
 outbound request.
 
-**Where it lives now (9 Dec 2026):** `test/adversarial/yours.ts`, empty, with the brief in its
-header; `test/adversarial/case.ts` describes the three shapes a case can take, and `cases.ts` holds
-the other 20. `test/adversarial.test.ts` runs them all against a clean baseline; its "ten cases of
-your own" test is marked `todo` until the file has 10 (then set `EXERCISE` to `{}`). The rest of
-this note is built: keys in `src/security/keys.ts` (`npm run keys`), redaction in
-`src/security/redact.ts`, flags in `src/security/suspicious.ts`, egress in `src/security/egress.ts`;
-ADR 0006 records the decisions.
+**Where it lives (given 14 Dec 2026, yours once explained back):** `test/adversarial/yours.ts`, 10
+cases the other 20 don't cover: Tamil, Hinglish switching script mid-sentence, hex/ROT13/URL
+encodings, Cyrillic look-alikes, a pasted transcript, a YAML config block, disguised personal data
+(twice, once spread across the message and `max_tokens`), a prompt run naming the premium route, and
+two tenant headers joined into one list. `test/adversarial/case.ts` describes the three shapes;
+`cases.ts` holds the other 20; `test/adversarial.test.ts` runs all 30 against a clean baseline.
+
+Writing them as an attacker found two faults in `src/security/redact.ts`, fixed on the same branch:
+
+- **Disguised personal data went through:** 15 of 15 forms (dots or line breaks between card groups,
+  zero-width spaces, full-width digits, an internationalised domain, `priya dot sharma at example dot
+  com`, `[at]`/`[dot]`). The detectors now search a folded view (NFKC, invisible format characters
+  removed) mapped back to the typed characters: 0 of 15.
+- **One pattern took quadratic time:** the email local part was an unbounded repeat, so 80,000
+  letters took 3.9 s with the event loop blocked (a message may carry 200,000). Every repeat is now
+  bounded: 6 ms for 200,000 letters, 23 ms in the worst shape tried.
+
+Measured before and after in
+[`docs/measurements/2026-12-14-security-exercise-6.md`](../measurements/2026-12-14-security-exercise-6.md):
+28 → 30 of 30 cases; 9 of 9 → 0 of 9 typed values reaching the provider. The flags caught 4 of the 8
+new text attacks (18 of 23 overall): detection, overfit to the cases they were written beside. Keys
+are in `src/security/keys.ts` (`npm run keys`), flags in `src/security/suspicious.ts`, egress in
+`src/security/egress.ts`; ADR 0006 records the decisions.
