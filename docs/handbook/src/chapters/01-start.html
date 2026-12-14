@@ -17,23 +17,23 @@
 
   <h2>Where things stand</h2>
   <div class="progress">
-    <div class="row total"><span class="label">v1 requirements complete</span><span class="pct">86%</span><div class="bar" aria-hidden="true"><i style="width: 86%"></i></div><span class="note">42 of 49, merged and verified, from <a class="file" data-path="COMPLETION_CHECKLIST.md">COMPLETION_CHECKLIST.md</a> (14 Dec; the shutdown fix is merged and measured on main, and the release audit sent two lines back to in progress, each with its fix merged the same day and still to be verified on main). Ships 31 January 2027.</span></div>
-    <div class="row"><span class="label">Features</span><span class="pct">96%</span><div class="bar" aria-hidden="true"><i style="width: 96%"></i></div><span class="note">24 of 25; F1 (the endpoint) in progress: one unauthenticated <code>GET //</code> stopped the gateway (fix merged in PR #28, to be verified on main). F22 complete: the shutdown fix is merged.</span></div>
+    <div class="row total"><span class="label">v1 requirements complete</span><span class="pct">88%</span><div class="bar" aria-hidden="true"><i style="width: 88%"></i></div><span class="note">43 of 49, merged and verified, from <a class="file" data-path="COMPLETION_CHECKLIST.md">COMPLETION_CHECKLIST.md</a> (14 Dec; both fixes from the release audit checked on main at 75ed6b7: the <code>GET //</code> fix holds, the README is still out of date). Ships 31 January 2027.</span></div>
+    <div class="row"><span class="label">Features</span><span class="pct">100%</span><div class="bar" aria-hidden="true"><i style="width: 100%"></i></div><span class="note">25 of 25; F1 complete: on main, each of the 10 unreadable targets gets a 400 and the gateway keeps serving (PR #28). F22 complete: the shutdown fix is merged.</span></div>
     <div class="row"><span class="label">Measured against targets</span><span class="pct">100%</span><div class="bar" aria-hidden="true"><i style="width: 100%"></i></div><span class="note">9 of 9; every row rerun on the release candidate, then both observability rows on main after the shutdown fix: 26 of 26 met (counted by the metrics: 212 of 212).</span></div>
-    <div class="row"><span class="label">Documentation</span><span class="pct">88%</span><div class="bar" aria-hidden="true"><i style="width: 88%"></i></div><span class="note">7 of 8; every decision record accepted. D3 (the README) in progress: fix merged in PR #26, to be verified on main.</span></div>
+    <div class="row"><span class="label">Documentation</span><span class="pct">88%</span><div class="bar" aria-hidden="true"><i style="width: 88%"></i></div><span class="note">7 of 8; every decision record accepted. D3 (the README) in progress: on main it still has numbers that aren't the final ones, a quick start that needs an OpenRouter key it doesn't mention, and one untrue sentence.</span></div>
     <div class="row"><span class="label">Release</span><span class="pct">29%</span><div class="bar" aria-hidden="true"><i style="width: 29%"></i></div><span class="note">2 of 7: licence and secret checks per pull request. History scan passed again 14 Dec (rerun on the final history). Fresh clone: Ollama, OpenRouter and the fallback met; Gemini not (Google's free tier answered none of 22 calls; its daily quota ran out). Open: tag and notes, public, the post.</span></div>
   </div>
 
   <div class="stats">
     <div class="stat good"><b>26 of 26</b><span>NUMBERS.md targets met (14 Dec: every row rerun on the release candidate; the two observability rows again on main after the shutdown fix, 212 of 212 counted)</span></div>
     <div class="stat good"><b>8 of 8</b><span>decisions accepted (0003 to 0008 on 14 Dec, on their evidence)</span></div>
-    <div class="stat good"><b>592 of 592</b><span>tests pass, 0 fail, 0 skipped, 0 to-do (14 Dec, on main after PR #27, stores and Docker on; CI the same)</span></div>
+    <div class="stat good"><b>596 of 596</b><span>tests pass, 0 fail, 0 skipped, 0 to-do (14 Dec, on main at 75ed6b7, stores and Docker on; CI the same)</span></div>
     <div class="stat line"><b>7 of 7</b><span>exercises in: 1 and 2 yours; 3 to 7 given</span></div>
   </div>
 
   <h2>What's left, in order</h2>
   <div class="flow tight">
-    <div class="step"><b>Release checks, then ship by 31 January 2027</b><div>The <code>GET //</code> fix (PR #28) and the README fix (PR #26) verified on main; Gemini on a fresh clone; the history scan on the final history; tag and notes; your approval; public and one post the same day.</div></div>
+    <div class="step"><b>Release checks, then ship by 31 January 2027</b><div>The README corrected and checked on main; Gemini on a fresh clone; the history scan on the final history; tag and notes; your approval; public and one post the same day.</div></div>
     <div class="step"><b>After v1: the study phase</b><div>Explain-backs of exercises 3 to 7, Lesson and Stop questions, interview answers.</div></div>
   </div>
 

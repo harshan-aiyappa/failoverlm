@@ -1,0 +1,59 @@
+{
+  "run": "s7-mxn9kz8o",
+  "prompt": "ticket-triage@3",
+  "shadowPrice": {
+    "id": "shadow-0.15-0.60",
+    "inputMicrosPerMTok": 150000,
+    "outputMicrosPerMTok": 600000
+  },
+  "points": [
+    {
+      "name": "mistral",
+      "runs": 60,
+      "right": 45,
+      "interval": [
+        0.627676890545152,
+        0.8422361442158816
+      ],
+      "costPer1k": 0.06228333333333333,
+      "tokensPerRun": 274,
+      "p50Ms": 2411,
+      "p95Ms": 2947,
+      "ok": 60,
+      "repaired": 0,
+      "failed": 0
+    },
+    {
+      "name": "llama3",
+      "runs": 60,
+      "right": 46,
+      "interval": [
+        0.6456348865960799,
+        0.8556056838156892
+      ],
+      "costPer1k": 0.05333333333333334,
+      "tokensPerRun": 250,
+      "p50Ms": 1864,
+      "p95Ms": 2257,
+      "ok": 60,
+      "repaired": 0,
+      "failed": 0
+    },
+    {
+      "name": "deepseek-coder:6.7b",
+      "runs": 60,
+      "right": 26,
+      "interval": [
+        0.3157220039440064,
+        0.5589678534530513
+      ],
+      "costPer1k": 0.07133333333333333,
+      "tokensPerRun": 309,
+      "p50Ms": 2298,
+      "p95Ms": 5320,
+      "ok": 57,
+      "repaired": 1,
+      "failed": 2
+    }
+  ]
+}

@@ -58,6 +58,18 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 ## Changes to targets
 
+- **2026-12-14 (checked on 75ed6b7):** no target changed and no row's value moved. After PRs #28 and #26
+  were merged, 12 of the 26 rows were measured again on `main` at 75ed6b7 as a regression check, and each
+  met its target as before: failover before the first token 0 of 2,700 and 0 calls to an open circuit
+  ([record](docs/measurements/2026-12-14-failover-main-75ed6b7.md)); the five budget rows and charges after
+  a mid-stream failover ($0 over the cap at 1× and 10×, 0 of 50 after it, 0% stuck, 500 of 500
+  attributed, 0 of 300 charged twice); recorded requests (210, 221 of 221 rows), the chart (45/60, 46/60,
+  26/60) and both observability rows (210 of 210, 212 of 212)
+  ([record](docs/measurements/2026-12-14-telemetry-main-75ed6b7.md),
+  [summary](docs/measurements/2026-12-14-main-75ed6b7.md)). Not measured again on 75ed6b7: mid-stream
+  failover, stall detection, clean joins, the five security rows, both latency rows, and the task-type,
+  schema and prompt-comparison rows. The release gate's rerun of every row on the code being released
+  is still to come.
 - **2026-12-14 (after PR #27):** no target changed. The shutdown fix merged (`main` at 7bf023e) and
   `npm run measure:telemetry` ran again on `main`
   ([record](docs/measurements/2026-12-14-telemetry-main-7bf023e.md)): 212 of 212 requests counted and
