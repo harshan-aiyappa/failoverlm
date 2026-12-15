@@ -17,7 +17,7 @@ import type { MoneyConfig, ResolvedTarget } from "../src/config.ts";
 import { memoryLogger } from "../src/log.ts";
 import type { LogFields } from "../src/log.ts";
 import { createMoney } from "../src/money/money.ts";
-import { buildGeminiCall, createGeminiParser } from "../src/providers/gemini.ts";
+import { buildGeminiCall, createGeminiParser, readGeminiRateLimit } from "../src/providers/gemini.ts";
 import { CONTINUE_INSTRUCTION } from "../src/routing/continuation.ts";
 import { createHealth } from "../src/routing/health.ts";
 import type { StreamEvent } from "../src/stream/sse-parser.ts";
@@ -525,4 +525,42 @@ describe("gemini dialect: through the gateway, against the fake", () => {
       assert.equal(broken?.usageSource, "estimated");
     });
   }
+});
+
+describe("the wait in Google's 429", () => {
+  const RETRY_INFO = "type.googleapis.com/google.rpc.RetryInfo";
+  const read = (details: unknown) => readGeminiRateLimit(new Headers(), JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED", details } }));
+  const waitOf = (retryDelay: unknown) => read([{ "@type": RETRY_INFO, retryDelay }]).retryAfterMs;
+
+  it("is read from the RetryInfo detail, among the others Google sends (as on 14 Dec 2026)", () => {
+    const details = [
+      { "@type": "type.googleapis.com/google.rpc.Help", links: [] },
+      { "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaValue: "20" }] },
+      { "@type": RETRY_INFO, retryDelay: "77186s" },
+    ];
+    assert.deepEqual(read(details), { scope: "account", retryAfterMs: 77_186_000 });
+  });
+
+  it("takes a protobuf Duration: whole seconds or up to 9 decimals, rounded up to a millisecond", () => {
+    const cases: [string, number][] = [["0s", 0], ["7s", 7_000], ["1.5s", 1_500], ["1.000340012s", 1_001], ["0.000000001s", 1], ["3.100s", 3_100], ["315576000000s", 315_576_000_000_000]];
+    for (const [text, ms] of cases) assert.equal(waitOf(text), ms, text);
+  });
+
+  it("ignores anything that isn't one", () => {
+    const bad = ["", "s", "7", " 7s", "7s ", "7S", "7 s", "-7s", "+7s", "7.s", ".5s", "1.0000000001s", "1e3s", "0x10s", "NaNs", "Infinitys", "315576000001s", "9999999999999s", "7s7s", "७s", 7, null, undefined, {}, ["7s"]];
+    for (const value of bad) assert.equal(waitOf(value), undefined, JSON.stringify(value));
+  });
+
+  it("takes the longest of several, skipping the unusable, and nothing from another type", () => {
+    const info = (retryDelay: unknown) => ({ "@type": RETRY_INFO, retryDelay });
+    assert.equal(read([info("5s"), info("later"), info("9s"), info("2s")]).retryAfterMs, 9_000);
+    assert.equal(read([{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", retryDelay: "9s" }, { retryDelay: "9s" }]).retryAfterMs, undefined);
+  });
+
+  it("is nothing when the body isn't Google's error shape, and the account still rests", () => {
+    for (const details of [undefined, null, {}, "77186s", [], [null], ["x"], [7]]) assert.deepEqual(read(details), { scope: "account" }, JSON.stringify(details));
+    for (const body of ["", "quota", "null", "[]", '{"error":null}', '{"error":"quota"}', `{"error":{"details":[{"@type":"${RETRY_INFO}","retryDelay":"7`]) {
+      assert.deepEqual(readGeminiRateLimit(new Headers(), body), { scope: "account" }, body);
+    }
+  });
 });

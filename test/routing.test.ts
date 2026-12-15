@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { classify, DEFAULT_RATE_LIMIT_COOL_DOWN_MS } from "../src/routing/failures.ts";
 import type { AttemptFailure } from "../src/routing/failures.ts";
 import { createHealth } from "../src/routing/health.ts";
-import { createRetryBudget, fullJitterMs, parseRetryAfterMs } from "../src/routing/retry.ts";
+import { createRetryBudget, fullJitterMs, longerWaitMs, parseRetryAfterMs } from "../src/routing/retry.ts";
 
 describe("retry rules", () => {
   it("full jitter: anywhere from 0 up to min(cap, base × 2^attempt)", () => {
@@ -26,6 +26,15 @@ describe("retry rules", () => {
     assert.equal(parseRetryAfterMs(null, now), undefined);
     assert.equal(parseRetryAfterMs("soon", now), undefined);
     assert.equal(parseRetryAfterMs("-5", now), undefined);
+  });
+
+  it("a wait in the header and in the body: the longer, so both are kept; one alone is taken as it is", () => {
+    assert.equal(longerWaitMs(7_000, 42_000), 42_000);
+    assert.equal(longerWaitMs(42_000, 7_000), 42_000);
+    assert.equal(longerWaitMs(0, 7_000), 7_000);
+    assert.equal(longerWaitMs(7_000, undefined), 7_000);
+    assert.equal(longerWaitMs(undefined, 0), 0);
+    assert.equal(longerWaitMs(undefined, undefined), undefined);
   });
 
   it("the budget allows a burst, then about one retry per ten requests", () => {

@@ -28,6 +28,15 @@ export function parseRetryAfterMs(value: string | null, now: number = Date.now()
   return Math.max(0, at - now);
 }
 
+/**
+ * The wait to obey when a 429 names one in its header, in its body, or in both: the longer. Each says
+ * "wait at least this long", so only the longer keeps both. Undefined if neither is usable.
+ */
+export function longerWaitMs(header: number | undefined, body: number | undefined): number | undefined {
+  if (header === undefined || body === undefined) return header ?? body;
+  return Math.max(header, body);
+}
+
 export interface RetryBudget {
   /** Call once per incoming request: it earns a fraction of a retry. */
   onRequest(): void;

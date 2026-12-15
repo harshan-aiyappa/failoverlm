@@ -13,7 +13,7 @@
       <tr><th>What happened</th><th>Breaker</th><th>Then</th><th>Rest</th></tr>
       <tr><td>Unreachable; broke before text; empty answer</td><td><span class="pill bad">failure</span></td><td>next</td><td></td></tr>
       <tr><td>First-token timeout</td><td><span class="pill bad">failure</span> or <span class="pill plain">neutral</span> if <code>cutByDeadline</code></td><td>next</td><td></td></tr>
-      <tr><td><strong>429</strong></td><td><span class="pill plain">neutral</span></td><td>next</td><td>whole account, or one model if OpenRouter says the limit is upstream: Retry-After, clamped 1 s to 10 min (30 s if absent)</td></tr>
+      <tr><td><strong>429</strong></td><td><span class="pill plain">neutral</span></td><td>next</td><td>whole account, or one model if OpenRouter says the limit is upstream: Retry-After (or Gemini's body, whichever is longer), clamped 1 s to 10 min (30 s if absent)</td></tr>
       <tr><td><strong>400, 422</strong></td><td><span class="pill plain">neutral</span></td><td><strong>stop</strong> (first walk)</td><td></td></tr>
       <tr><td><strong>500, 502, 503, 504</strong></td><td><span class="pill bad">failure</span></td><td><strong>retry once</strong></td><td></td></tr>
       <tr><td>408, other 5xx</td><td><span class="pill bad">failure</span></td><td>next</td><td></td></tr>

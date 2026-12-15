@@ -418,6 +418,10 @@ describe("fake provider, Gemini mode", () => {
     assert.equal(limited.status, 429);
     assert.deepEqual(await limited.json(), { error: { code: 429, message: "scripted error 429", status: "RESOURCE_EXHAUSTED" } });
 
+    const withWait = await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ status: 429, retryDelay: "77186s" }) });
+    assert.equal(withWait.headers.get("retry-after"), null, "Google sends the wait in the body only");
+    assert.deepEqual(((await withWait.json()) as { error: { details: unknown } }).error.details, [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "77186s" }]);
+
     const broken = await eventsOf(await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ failAfterTokens: 2 }) }));
     assert.deepEqual(broken.at(-1)?.error, { code: 500, message: "Provider disconnected unexpectedly", status: "INTERNAL" });
   });

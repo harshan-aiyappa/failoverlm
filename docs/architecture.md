@@ -84,7 +84,8 @@ from the ledger and marks what it counted, so a late settle can't count it again
 target's circuit breaker counts it → next target in the chain → the caller sees one answer, the
 log shows two attempts. A 429 is our quota, not the target's health: the breaker ignores it and the
 whole provider account rests until its Retry-After, or only that model when OpenRouter says the limit
-is the model's provider's, so the next model on the same account is still tried. A 400 skips the rest of its dialect, not the
+is the model's provider's, so the next model on the same account is still tried. Google puts the wait
+in the body instead of the header, and the gateway reads both and keeps the longer. A 400 skips the rest of its dialect, not the
 route: a target in another dialect still gets the request. Gemini's bad-key 400 counts as a 401. A
 refusal is the answer, unless the route sets `onRefusal: "next"`.
 
@@ -133,7 +134,7 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
 | What fails | What the gateway does | What the caller sees | Measured |
 |---|---|---|---|
 | A provider before its first token (5xx, reset, timeout, empty answer, unreachable) | One retry of a transient 5xx, then the next target; the breaker counts it | One answer | 0 of 2,700 failed |
-| A provider rate-limits us (429) | The whole provider account rests until its Retry-After (30 s if it sends none, at most 10 min), or only the model when OpenRouter passes on the limit of the model's own provider; the breaker ignores it | One answer from a target that isn't resting, or a 429 if all rest, with Retry-After set to when the first rest ends. A 502 after mixed failures carries it too when a rest is known | — |
+| A provider rate-limits us (429) | The whole provider account rests until its Retry-After (for Gemini, the longer of that and the wait in the body; 30 s if it sends none, at most 10 min), or only the model when OpenRouter passes on the limit of the model's own provider; the breaker ignores it | One answer from a target that isn't resting, or a 429 if all rest, with Retry-After set to when the first rest ends. A 502 after mixed failures carries it too when a rest is known | — |
 | A provider mid-stream (error event, early end, reset, stall) | Continue on another target from the last whole word, prefill first | One unbroken answer, plus a `failover` chunk | 0 of 2,400; 0 of 2,400 across dialects |
 | A provider keeps failing | Its breaker opens; probes after a cool-down | Nothing: it's skipped. If every circuit is open, a 503 with Retry-After set to when the first one lets a probe through | 0 calls while open |
 | A tenant's budget runs out | No attempt starts that the budget can't cover | 402 `budget_exhausted` with the reset time | 0 of 50 started; $0 over |

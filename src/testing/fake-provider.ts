@@ -88,6 +88,11 @@ export interface Scenario {
    */
   errorReason?: string;
   /**
+   * With an error status in the Gemini dialect: the wait in the body, as Google sends it (a RetryInfo
+   * detail), e.g. "77186s". Sent as written, so a malformed one can be staged too.
+   */
+  retryDelay?: string;
+  /**
    * Behave like a model that can continue a partial answer: if the request's
    * assistant message (the last message, or the one before a closing user
    * message) is the start of `text`, send only the rest of `text`.
@@ -171,6 +176,7 @@ const SCENARIO_FIELDS = new Map<string, "string" | "number" | "boolean">([
   ["thoughtsBeyondMaxTokens", "boolean"],
   ["thinkingEveryMs", "number"],
   ["errorReason", "string"],
+  ["retryDelay", "string"],
   ["continues", "boolean"],
 ]);
 
@@ -316,7 +322,7 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
         sendOpenRouterLimit(res, body.model, scenario.rateLimit, scenario.retryAfterSeconds);
         return;
       }
-      sendError(res, scenario.status, `scripted error ${scenario.status}`, scenario.retryAfterSeconds, dialect, scenario.errorReason);
+      sendError(res, scenario.status, `scripted error ${scenario.status}`, scenario.retryAfterSeconds, dialect, scenario.errorReason, scenario.retryDelay);
       return;
     }
 
@@ -688,13 +694,20 @@ function parseChatRequest(value: unknown): ChatRequest | string {
   return value as ChatRequest;
 }
 
-function sendError(res: ServerResponse, status: number, message: string, retryAfterSeconds?: number, dialect: FakeDialect = "openai", reason?: string): void {
+function sendError(res: ServerResponse, status: number, message: string, retryAfterSeconds?: number, dialect: FakeDialect = "openai", reason?: string, retryDelay?: string): void {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (retryAfterSeconds !== undefined) headers["retry-after"] = String(retryAfterSeconds);
   res.writeHead(status, headers);
-  // Google's shape: the reason in an ErrorInfo detail (a bad key: 400, INVALID_ARGUMENT, API_KEY_INVALID).
-  const details = reason === undefined ? {} : { details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "googleapis.com" }] };
-  const error = dialect === "gemini" ? { code: status, message, status: googleStatus(status), ...details } : { message, type: errorType(status), code: status };
+  // Google's shape: the reason in an ErrorInfo detail (a bad key: 400, INVALID_ARGUMENT, API_KEY_INVALID),
+  // and the wait of a 429 in a RetryInfo detail.
+  const details = [
+    ...(reason === undefined ? [] : [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "googleapis.com" }]),
+    ...(retryDelay === undefined ? [] : [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay }]),
+  ];
+  const error =
+    dialect === "gemini"
+      ? { code: status, message, status: googleStatus(status), ...(details.length > 0 ? { details } : {}) }
+      : { message, type: errorType(status), code: status };
   res.end(JSON.stringify({ error }));
 }
 

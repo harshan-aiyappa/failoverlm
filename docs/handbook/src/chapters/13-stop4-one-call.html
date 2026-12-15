@@ -12,7 +12,7 @@
     <table>
       <tr><th>What happened</th><th>Result</th></tr>
       <tr><td>No connection (refused, DNS, TLS)</td><td><span class="pill bad">unreachable</span></td></tr>
-      <tr><td>Non-2xx status</td><td><span class="pill bad">status</span>, with code and <code>Retry-After</code></td></tr>
+      <tr><td>Non-2xx status</td><td><span class="pill bad">status</span>, with code and the wait it asks for (<code>Retry-After</code>; in Gemini's 429, also the body)</td></tr>
       <tr><td>Error event before any text</td><td><span class="pill bad">upstream_error_event</span></td></tr>
       <tr><td>Connection dropped before any text</td><td><span class="pill bad">upstream_connection_lost</span></td></tr>
       <tr><td>Body ended with no text: uncleanly, or cleanly</td><td><span class="pill bad">upstream_ended_early</span> · <span class="pill bad">empty_answer</span></td></tr>

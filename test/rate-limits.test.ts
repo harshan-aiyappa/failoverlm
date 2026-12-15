@@ -1,7 +1,9 @@
 /**
- * Whose limit a 429 is, end to end: a client → the gateway → the fake provider, sending 429s in the
- * shapes OpenRouter uses. A limit on the key rests the account; a limit on one model rests that model,
- * and the other models on the same account are still tried. Plain 429s are covered in chain.test.ts.
+ * What a 429 says in its body, end to end: a client → the gateway → the fake provider, sending 429s in
+ * the shapes OpenRouter and Google use. Plain 429s are covered in chain.test.ts.
+ * - Whose limit it is (OpenRouter): a limit on the key rests the account; a limit on one model rests
+ *   that model, and the other models on the same account are still tried.
+ * - How long to wait (Google): the longer of the Retry-After header and the body's RetryInfo.
  */
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -19,7 +21,7 @@ import type { LogFields } from "../src/log.ts";
 import { DEFAULT_RATE_LIMIT_COOL_DOWN_MS } from "../src/routing/failures.ts";
 import { createHealth } from "../src/routing/health.ts";
 import { DEFAULT_TEXT, startFakeProvider } from "../src/testing/fake-provider.ts";
-import type { FakeProvider } from "../src/testing/fake-provider.ts";
+import type { FakeProvider, Scenario } from "../src/testing/fake-provider.ts";
 import { parseSse, textOf } from "./helpers/sse.ts";
 import { streamContractProblems } from "./helpers/stream-contract.ts";
 
@@ -51,12 +53,15 @@ describe("rate limits, end to end against the fake provider", () => {
         providers: {
           fake: { baseUrl: fake.baseUrl },
           other: { baseUrl: fake.baseUrl },
+          google: { baseUrl: fake.geminiBaseUrl, dialect: "gemini" },
           stalled: { baseUrl: `http://127.0.0.1:${(stalled.address() as AddressInfo).port}/v1` },
         },
         routes: {
           // Three models behind one key, as on OpenRouter's free tier.
           shared: { targets: [prefill("primary"), prefill("backup"), prefill("third")] },
           "shared-then-other": { targets: [prefill("primary"), prefill("backup"), { provider: "other", model: "elsewhere" }] },
+          gemini: { targets: [{ provider: "google", model: "g-first" }, { provider: "google", model: "g-second" }] },
+          "gemini-then-other": { targets: [{ provider: "google", model: "g-first" }, { provider: "other", model: "elsewhere" }] },
           "stalled-first": { targets: [{ provider: "stalled", model: "primary" }, { provider: "stalled", model: "backup" }, { provider: "other", model: "elsewhere" }] },
         },
       },
@@ -186,6 +191,57 @@ describe("rate limits, end to end against the fake provider", () => {
       assert.equal(callsTo("third"), 0);
       await (await ask("shared")).text();
       assert.equal(fake.requests.length, 2);
+    });
+  });
+
+  describe("how long Google's 429 asks us to wait", () => {
+    const waits: [string, Scenario, string][] = [
+      ["header only", { retryAfterSeconds: 7 }, "7"],
+      ["body only", { retryDelay: "42s" }, "42"],
+      ["both, the body longer: the body", { retryAfterSeconds: 7, retryDelay: "42s" }, "42"],
+      ["both, the header longer: the header", { retryAfterSeconds: 42, retryDelay: "7s" }, "42"],
+      ["both, the header a plain 0: the body", { retryAfterSeconds: 0, retryDelay: "42s" }, "42"],
+      ["neither: the 30 s default", {}, DEFAULT_REST_SECONDS],
+      ["a malformed body: the 30 s default", { retryDelay: "soon" }, DEFAULT_REST_SECONDS],
+      ["a malformed body and a header: the header", { retryAfterSeconds: 7, retryDelay: "-42s" }, "7"],
+      ["a fraction of a second: rounded up for the caller", { retryDelay: "41.2s" }, "42"],
+      ["zero in the body: the 1 s floor", { retryDelay: "0s" }, "1"],
+      ["the real free-tier daily quota (14 Dec 2026), 21 hours: the 10-minute cap", { retryDelay: "77186s" }, "600"],
+    ];
+    for (const [name, scenario, expected] of waits) {
+      it(name, async () => {
+        fake.script("g-first", { status: 429, ...scenario });
+        const res = await ask("gemini");
+        assert.equal(res.status, 429);
+        assert.equal(res.headers.get("retry-after"), expected);
+        assert.equal((await errorOf(res)).code, "upstream_rate_limited");
+        assert.deepEqual(fake.requests.map((request) => request.model), ["g-first"], "one call: no retry of a 429, and the account rests");
+      });
+    }
+
+    it("a long wait in the body holds nobody up: the next account answers at once, and Gemini isn't called again", async () => {
+      fake.script("g-first", { status: 429, retryDelay: "77186s" });
+      const started = performance.now();
+      assertAnsweredBy(await streamed("gemini-then-other"), "elsewhere");
+      assertAnsweredBy(await streamed("gemini-then-other"), "elsewhere");
+      assert.ok(performance.now() - started < 2_000, "the wait is for the provider, not for the caller");
+      assert.equal(callsTo("g-first"), 1);
+    });
+
+    it("Gemini is called again once the body's wait is over", async () => {
+      fake.script("g-first", { status: 429, retryDelay: "1.1s" });
+      await streamed("gemini-then-other");
+      await sleep(1_050);
+      await streamed("gemini-then-other");
+      assert.equal(callsTo("g-first"), 1, "1.05 s: still resting, so the fraction counts");
+      await sleep(100);
+      assertAnsweredBy(await streamed("gemini-then-other"), "g-first");
+    });
+
+    it("only a 429's body is read for a wait: a 503 that carries one still gets its one quick retry", async () => {
+      fake.script("g-first", { status: 503, retryDelay: "60s" }, {});
+      assertAnsweredBy(await streamed("gemini-then-other"), "g-first");
+      assert.equal(callsTo("g-first"), 2);
     });
   });
 

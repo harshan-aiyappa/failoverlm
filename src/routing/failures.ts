@@ -51,7 +51,7 @@ export interface FailureClass {
   code: string;
 }
 
-/** Used when a 429 carries no Retry-After. */
+/** Used when a 429 says no usable wait, in its Retry-After header or (Gemini) its body. */
 export const DEFAULT_RATE_LIMIT_COOL_DOWN_MS = 30_000;
 const MIN_RATE_LIMIT_COOL_DOWN_MS = 1_000;
 const MAX_RATE_LIMIT_COOL_DOWN_MS = 600_000;

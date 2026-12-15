@@ -16,8 +16,8 @@
  *
  * An error status is read by the status, unless the dialect knows the body:
  * Gemini sends a bad key as 400, which would otherwise stop the chain. A 429's
- * body says whose limit was hit; it gets a short time of its own to arrive, so a
- * provider that stalls there can't hold up the next target.
+ * body can say whose limit was hit and how long to wait; it gets a short time of
+ * its own to arrive, so a provider that stalls there can't hold up the next target.
  *
  * The timer is also the only reliable end to a dead connection. In testing
  * (Node 24.14.1), fetch resolved a 200 and then never reported a TCP reset
@@ -29,7 +29,7 @@ import type { Env, ResolvedTarget } from "../config.ts";
 import { dialectOf } from "../providers/dialect.ts";
 import type { StreamEvent, StreamParser } from "../stream/sse-parser.ts";
 import type { AttemptFailure } from "./failures.ts";
-import { parseRetryAfterMs } from "./retry.ts";
+import { longerWaitMs, parseRetryAfterMs } from "./retry.ts";
 
 /** Why an upstream call was cut off by the gateway. */
 export type CutReason = "first_token_timeout" | "token_gap_timeout" | "deadline" | "finished";
@@ -120,7 +120,7 @@ export async function startAttempt(options: AttemptOptions): Promise<AttemptStar
   }
 
   if (!response.ok) {
-    const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+    const headerWaitMs = parseRetryAfterMs(response.headers.get("retry-after"));
     const rateLimited = response.status === 429 && dialect.readRateLimit !== undefined;
     const body =
       rateLimited || dialect.readError !== undefined
@@ -133,7 +133,7 @@ export async function startAttempt(options: AttemptOptions): Promise<AttemptStar
     return failed({
       kind: "status",
       status: response.status,
-      retryAfterMs,
+      retryAfterMs: longerWaitMs(headerWaitMs, limit?.retryAfterMs),
       ...(known !== undefined ? { known } : {}),
       ...(limit !== undefined ? { limitScope: limit.scope } : {}),
     });

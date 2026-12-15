@@ -9,13 +9,13 @@
  * routing/failures.ts); a dialect decides the request and the stream, and may
  * read its own error bodies for the few cases where the status alone misleads
  * (checkpoint 2: Gemini answers a bad key with 400, not 401). It may also read a
- * 429, because whose limit was hit is in the body, not the status.
+ * 429, because whose limit was hit, or how long to wait, can be in the body only.
  */
 import type { ChatRequest } from "../api/chat-request.ts";
 import type { DialectName, Env, ProviderConfig, ResolvedTarget } from "../config.ts";
 import { createStreamParser } from "../stream/sse-parser.ts";
 import type { StreamParser } from "../stream/sse-parser.ts";
-import { buildGeminiCall, createGeminiParser, readGeminiError } from "./gemini.ts";
+import { buildGeminiCall, createGeminiParser, readGeminiError, readGeminiRateLimit } from "./gemini.ts";
 import { buildUpstreamCall, readOpenRouterRateLimit } from "./openai-compatible.ts";
 import type { UpstreamCall } from "./openai-compatible.ts";
 
@@ -33,6 +33,8 @@ export type LimitScope = "account" | "model";
 /** What a 429 says about itself. */
 export interface RateLimit {
   scope: LimitScope;
+  /** The wait the body asks for, if it has a usable one. The Retry-After header is read for every dialect. */
+  retryAfterMs?: number;
 }
 
 export interface Dialect {
@@ -50,7 +52,7 @@ const BY_NAME: Record<DialectName, Dialect> = {
   /** OpenAI chat completions: OpenRouter, Ollama's /v1, the fake provider. */
   openai: { buildCall: buildUpstreamCall, createParser: createStreamParser, readRateLimit: readOpenRouterRateLimit },
   /** Google's Gemini API (generateContent), as served by AI Studio. */
-  gemini: { buildCall: buildGeminiCall, createParser: createGeminiParser, readError: readGeminiError },
+  gemini: { buildCall: buildGeminiCall, createParser: createGeminiParser, readError: readGeminiError, readRateLimit: readGeminiRateLimit },
 };
 
 export function dialectOf(provider: ProviderConfig): Dialect {
