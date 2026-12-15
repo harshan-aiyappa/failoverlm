@@ -32,79 +32,93 @@ provider outage takes its AI features down for an afternoon. A prompt change qui
 bill. A model it depends on is announced for retirement. It needs one place where model calls are
 routed, failed over, priced and capped.
 
-**Why it grows:** agents make 10–30 model calls per task, so small per-call failure rates compound;
-models and prices change monthly; AI spend is now tracked per customer and per feature; security
+**Why it grows:** agents make many model calls per task, so small per-call failure rates compound;
+models and prices change often; AI spend is now tracked per customer and per feature; security
 reviews want one audited path to every model; and more workloads mix cloud and local models.
 
 ## What it does (v1 scope)
 
 | Piece | What it's for |
 |---|---|
-| **One API** | Apps call one endpoint; FailoverLM speaks each provider's dialect |
+| **One API** | Apps call one chat endpoint; FailoverLM speaks the provider's dialect: OpenAI-style or Gemini |
 | **Routes** | Named chains of models in config; the caller names the route (`model` in a chat), the gateway picks the models. Choosing by difficulty is v1.1 |
-| **Fallback chain** | Primary → secondary → local model; if every one fails, an honest error that lists each attempt and when to retry, never a made-up answer |
+| **Fallback chain** | Primary → secondary → local model; if every one fails, an honest error that lists each attempt and, where it can, when to retry; never a made-up answer |
 | **Mid-stream failover** | A stream that dies halfway continues on another provider, without charging twice |
 | **Timeouts and circuit breaker** | Separate limits for first token, gaps between tokens and the whole call; stop calling a provider that keeps failing |
 | **Budgets** | Per customer and per feature, checked *before* spending, so a cap actually stops spend |
-| **Cost record** | Every request priced and attributed: day, customer, feature, model, prompt version |
-| **Prompt registry** | Prompts are versioned files, not strings in code; every request records which version ran |
-| **Output checks** | Empty, cut-off or schema-invalid answers count as failures; one repair attempt, then fail loudly |
-| **Keys and redaction** | A tenant key decides who pays, which routes and how fast; personal data is replaced before any provider sees it; logs never hold content |
-| **Tracing and metrics** | One trace per request, a span per provider call, every request counted good, bad or excluded; the trace ID on every cost row (OpenTelemetry, a local Grafana) |
+| **Cost record** | With budgets on, every answered request priced and attributed: day, customer, feature, model, prompt version |
+| **Prompt registry** | Prompts are versioned files, not strings in code; every prompt run records which version ran |
+| **Output checks** | An empty answer counts as a failure, so the next model is tried. On prompt runs, an answer that breaks its schema or rules gets one repair attempt, then fails loudly; a cut-off one fails at once |
+| **Keys and redaction** | A tenant key decides who pays, which routes and how fast; emails, card, Aadhaar and PAN numbers and Indian or `+`-prefixed phone numbers are replaced in messages before any provider sees them, unless the route opts out (the limits are below); logs never hold content |
+| **Tracing and metrics** | With telemetry on: one trace per chat or prompt request, a span per provider call, each request counted good, bad or excluded, and the trace ID on each cost row whose trace is sampled (all of them by default). OpenTelemetry, with a local Grafana |
 
 Providers for v1, at ₹0: free models on OpenRouter, local models through Ollama, and Google's Gemini API
 (free tier), which speaks its own dialect. A fake provider that fails on command, in either dialect, drives
-every reliability test. The Gemini dialect is tested against the fake's reading of Google's reference, and
+the reliability tests. The Gemini dialect is tested against the fake's reading of Google's reference, and
 that reading was checked against Google on the free tier: a real stream reads through the parser unchanged
 ([ADR 0008](docs/decisions/0008-provider-dialects.md), [record](docs/measurements/2026-12-14-gemini.md)).
-**The Gemini free tier is slow to start, and often busy:** on 14 Dec its first bytes came after 31 to 52 s,
-twice took longer than 60 s, and some calls were refused with 503 ("high demand"). So the Gemini example
-waits 60 s for the first token and gives its route 120 s, which leaves room for local mistral to answer
-when Gemini doesn't; the defaults stay 10 s and 60 s. The free tier also allows only 20 requests a day per
-model: on 14 Dec it was used up by 10:33 UTC (Google's 429 says `RESOURCE_EXHAUSTED` and names the quota),
-and the example route then answered from mistral, as it does whenever Gemini is rate-limited or down. Paid
-providers (Claude, OpenAI) plug into the same interface; they get tested later with a small, capped spend.
 
-**v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a dashboard.
+**Gemini's free tier suits a demo at most, not production.** On 14 Dec its first bytes took 31 to 52 s when
+it answered, and two more attempts had none after 60 s. Later that day (09:38 to 10:33 UTC) it answered none
+of 22 calls: 16 got a 503 ("high demand"), 3 had no first token in time and 3 got a 429
+([record](docs/measurements/2026-12-14-fresh-clone.md)). Google put the 429s down to the free tier's quota,
+20 requests a day per project and model at the time; it can change, so check yours. The gateway retries a
+503 once at most, then moves on; it moves on from a 429 at once. So the Gemini example waits 60 s for the first token
+and gives its route 120 s, which leaves room for local mistral to answer when Gemini doesn't; the defaults
+stay 10 s and 60 s. The paid tier wasn't measured.
+
+**Claude isn't supported yet.** Its own API speaks a third dialect, so it needs an adapter that isn't built
+([ADR 0008](docs/decisions/0008-provider-dialects.md) has the seam it would fit). No paid provider has been
+called so far, OpenAI's own API included; that comes later, with a small, capped spend.
+
+**v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a hosted product
+dashboard. v1 is an API with no frontend; its Grafana dashboard is for whoever runs the gateway.
 
 ## What "done" means, and what was measured
 
 v1 is done when every line here is measured. All eight are; the details and methods are in
-[`NUMBERS.md`](NUMBERS.md), against the fake provider unless it says otherwise.
+[`NUMBERS.md`](NUMBERS.md), against the fake provider unless it says otherwise. The numbers are from
+`main` at 75ed6b7 ([record](docs/measurements/2026-12-14-main-75ed6b7.md)), except those marked †: they are
+from the release candidate, the same code before two server fixes (PRs #27 and #28).
 
-| Done when | Measured (9–14 Dec 2026) |
+| Done when | Measured (14 Dec 2026) |
 |---|---|
 | A provider killed **before** the first token: zero failed requests | **0 of 2,700** failed, across 9 ways of failing |
-| A provider killed **mid-stream**: the answer completes on another provider, and nobody is charged twice | **0 of 2,400** failed, across 4 ways of breaking; **0 of 2,400** when the break and the continuation are in different dialects; **0 of 300** charged twice |
-| A budget cap stops spend: no request starts once a customer's budget is used up | **0 of 50** started after the cap; **$0** over the cap in four bursts of up to 1,500 requests; **0%** of a cap left stuck when 10% of requests crash (24% before crash-safe holds) |
-| Cost per request is queryable by day, customer and feature | **504 of 504** answered requests have ledger rows with customer, feature and cost; each row also carries its trace ID |
-| At least three task types through one interface | **3** (summarise, extract to JSON, classify), 240 runs on local mistral |
-| A prompt with two versions compared side by side | **3 of 3** prompt changes compared ticket by ticket, with exact McNemar tests |
-| 100+ recorded requests with full metadata | **150** requests through the real gateway on three local models; **161 of 161** rows complete |
-| A cost-versus-quality chart across the models it routes to | Below: three local models, on 40 labelled tickets |
+| A provider killed **mid-stream**: the answer completes on another provider, and nobody is charged twice | **0 of 2,400** † failed, across 4 ways of breaking; **0 of 2,400** † when the break and the continuation are in different dialects; **0 of 300** charged twice |
+| A budget cap stops spend: no request starts once a customer's budget is used up | **0 of 50** started after the cap; **$0** over the cap in four bursts of up to 1,500 requests; **0%** of a cap left stuck when 10% of requests crash, in simulated time (24% before crash-safe holds) |
+| Cost per request is queryable by day, customer and feature | **500 of 500** answered requests have ledger rows with customer, feature and cost |
+| At least three task types through one interface | **3** † (summarise, extract to JSON, classify), 360 runs on 60 tickets, on local mistral |
+| A prompt with two versions compared side by side | **3 of 3** † prompt changes compared ticket by ticket on local mistral, with exact McNemar tests |
+| 100+ recorded requests with full metadata | **210** requests through the real gateway: 180 prompt runs on three local models, and 30 chats on a route whose first target breaks mid-stream (10 failed over part way, 20 went to the second target from the start); **221 of 221** ledger rows complete, trace ID included |
+| A cost-versus-quality chart across the models it routes to | Below: three local models, on 60 labelled tickets |
 
-And what the gateway costs in latency (target: p95 ≤ 40 ms), on the final code: **+7.4 / +9.0 ms** at the
-first token (p50 / p95) one request at a time on a route with a fallback (+2.1 / +3.7 ms with one target, which
-skips the word hold-back), and **+7.2 / +18.3 ms** at 100 requests in flight, about 445 streamed requests a
-second through one process ([record](docs/measurements/2026-12-14-latency.md)). Telemetry adds about 0.3 ms.
+And what the gateway costs in latency (target: p95 ≤ 40 ms), on the release candidate: **+7.3 / +9.1 ms** at
+the first token (p50 / p95) one request at a time on a route with a fallback (+2.4 / +3.9 ms with one
+target, which skips the word hold-back). Under load, with 100 requests in flight, about half of them through
+the gateway, and about 445 streamed requests a second passing through its one process: **+6.2 / +17.8 ms**
+(+2.6 / +19.2 ms with one target). That was with budgets, keys and telemetry off
+([record](docs/measurements/2026-12-14-rc-latency.md)), and it hasn't been measured again since PRs #27 and
+#28 changed the server. Telemetry added about 0.3 ms on 9 Dec, within the harness's own noise.
 
 And when to wake someone: an SLO of 99.5% good requests over 30 days, with three burn-rate alerts that
 promtool tests show firing on synthetic outages and staying quiet on a healthy service
 ([`docs/slo.md`](docs/slo.md)).
 
-![Cost against quality for ticket triage: mistral 32 of 40 right, llama3 31 of 40, deepseek-coder 6.7B 17 of 40, at $0.05–$0.07 per 1,000 runs](docs/measurements/2026-12-09-cost-quality.svg)
+![Cost against quality for ticket triage: llama3 46 of 60 right, mistral 45 of 60, deepseek-coder 6.7B 26 of 60, at $0.05–$0.07 per 1,000 runs](docs/measurements/2026-12-14-cost-quality-main-75ed6b7.svg)
 
-All three fields right on 40 synthetic tickets, with 95% intervals; cost at one reference price, so cost
-differences are token differences. mistral is in-sample (the prompt was written on it). Numbers on these
-three local models only; [the record](docs/measurements/2026-12-09-telemetry.md) has the rest.
+All three fields right on 60 synthetic tickets, with 95% intervals; cost at one reference price, so cost
+differences are token differences. mistral has a head start: the prompt was written on it, against 40 of the
+60 tickets. Numbers on these three local models only;
+[the record](docs/measurements/2026-12-14-telemetry-main-75ed6b7.md) has the rest, and `NUMBERS.md` keeps the
+9 Dec figures on 40 tickets.
 
 ## Why build this when LiteLLM, Portkey and OpenRouter exist
 
-In production I'd start on one of them. They already give one API across providers, retries,
-fallback lists and budgets. FailoverLM is the part I'd add on top, and the part that's hardest to
-see in their docs: **what happens when a stream dies halfway**, with exactly-once cost accounting
-and measurements to prove it. Before the first code, [`docs/decisions/`](docs/decisions/) records
-what each existing tool actually does, checked against its own documentation.
+In production I'd start on one of them: they already put many providers behind one API, with fallbacks.
+FailoverLM isn't a replacement. It's where I build one hard part by hand and measure it: **what happens when
+a stream dies halfway**, so the answer finishes and nobody is charged twice.
+[ADR 0001](docs/decisions/0001-language-and-runtime.md) says why it isn't built on LiteLLM. There is no
+feature-by-feature comparison with these tools here.
 
 ## Prior work this grows from
 
@@ -112,7 +126,7 @@ The Ask AI assistant on my portfolio ([harshan-aiyappa.vercel.app](https://harsh
 already runs a small version of this for one site: a model chain, a shared daily budget, a cut-off
 for streams that go quiet, output guards, a public eval page, and telemetry that caught a silent
 failure (every answer came back empty while the HTTP status said 200). FailoverLM turns that into
-a gateway any app can use.
+a gateway other apps can use.
 
 ## Build status
 
@@ -120,7 +134,7 @@ a gateway any app can use.
 |---|---|---|
 | S0 | Skeleton, CI, the fake provider | Done (PR #1, 8 Dec 2026) |
 | S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | Done (PR #2, 8 Dec 2026) |
-| S2 | Before the first token: routes, timers, error classes, circuit breaker | Done (PR #3–#5, 8 Dec 2026; Retry-After fix PR #13) |
+| S2 | Before the first token: routes, timers, error classes, circuit breaker | Done (PR #3 and #4, 8 Dec 2026; PR #5, 9 Dec; Retry-After fix PR #13, 10 Dec) |
 | S3 | Mid-stream failover | Done (PR #6, 9 Dec 2026); checkpoint 1's eight calls (PR #14) and exercise 3, the join cleaner (PR #15), 10 Dec |
 | S4 | Cost ledger and budgets | Done (PR #7, 9 Dec 2026; usage fix PR #12); exercise 4, crash-safe holds in Lua: contract and spec (PR #18), scripts and the rebuild fix (PR #20, 14 Dec) |
 | S5 | Prompt registry and output checks | Done (PR #8, 9 Dec 2026); exercise 5, the output-check pipeline (PR #17, 11 Dec) |
@@ -136,11 +150,28 @@ built first and closed at two checkpoints, after S3 and after S8; every call mad
 
 Needs Node 24 (it runs TypeScript directly, no build step).
 
+**Before the first run,** copy `.env.example` to `.env` (git ignores it; never commit a key). The gateway
+checks the key of every route in its config when it starts, and won't start if one is blank. The example,
+budgets and secure configs all have a `hosted-free` route on OpenRouter, so as shipped they need
+`OPENROUTER_API_KEY`, even if you only call the local routes:
+
+- **With OpenRouter:** make a key at [openrouter.ai/keys](https://openrouter.ai/keys) and put it in `.env`.
+  The route's free model was rate-limited every time it was tried (8 to 14 Dec), and the route then falls back
+  to local mistral, so have Ollama running too.
+- **Local only, no key:** copy the config, delete its `hosted-free` route, and start with your copy:
+  `npm run gateway -- --config config/local.json`. Every route left runs on this machine.
+
+The `default` route needs [Ollama](https://ollama.com) running, with `mistral` and `llama3` pulled; the
+`test` route needs `npm run fake` in another terminal. `measure:joins` and `measure:telemetry` also use
+`deepseek-coder:6.7b`. The budgets and secure configs, and `money:rebuild`, also need
+`docker compose up -d`; `.env.example` has their local addresses (its `OLLAMA_BASE_URL` isn't read: Ollama's
+address is in the config). `money:rebuild` reads the budgets config, so pass it your copy too if you made one.
+
 ```bash
 npm install
 npm run check              # type check, lint, tests
 npm run fake               # the fake provider on http://127.0.0.1:8787/v1, for trying things by hand
-npm run gateway            # the gateway on http://127.0.0.1:8080, routes from config/failoverlm.example.json
+npm run gateway            # the gateway on http://127.0.0.1:8080, routes from config/failoverlm.example.json (needs OPENROUTER_API_KEY, or a local-only copy: see above)
 npm run measure:overhead   # the latency the gateway adds (--self-check: the harness's own noise floor; --concurrency 100: under load; --fallback: a route with a fallback)
 npm run measure:failover   # S2's numbers: failed requests when the primary dies before the first token, calls to an open circuit
 npm run measure:midstream  # S3's numbers: failed requests when the primary dies mid-stream, time to detect a stall (--cross-dialect: across dialects)
@@ -157,20 +188,30 @@ npm run prompts:lock       # release new prompt versions (freezes them by hash; 
 npm run gateway -- --config config/failoverlm.secure.example.json   # S6: budgets, tenant keys, an egress allow list
 npm run keys -- create --tenant demo --routes test --rate 60          # a tenant key, shown once (list, revoke <prefix>)
 
-npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini first (60 s for its first token), local mistral behind it (needs GEMINI_API_KEY)
+npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini first (60 s for its first token), local mistral behind it (needs GEMINI_API_KEY; its only route is gemini-free)
 
 docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway    # traces and metrics on; Grafana at http://127.0.0.1:3300
-npm run measure:telemetry  # S7's numbers: 120 prompt runs on three local models + failing chats, checked in the ledger, Tempo, Prometheus and the logs
+npm run measure:telemetry  # S7's numbers: 180 prompt runs (60 tickets on three local models) + failing chats, checked in the ledger, Tempo, Prometheus and the logs
 node --test test/alerts.test.ts   # exercise 7: the burn-rate alerts against synthetic traffic, with promtool from Docker (docs/slo.md)
 ```
 
 Without Docker, the tests that need Valkey or Postgres are skipped with a reason; CI runs them
 against service containers and fails if a store is missing.
 
-Copy `.env.example` to `.env` for provider keys. Any OpenAI client works against the gateway by
-changing its base URL to `http://127.0.0.1:8080/v1` and using a route name (`default`, `hosted-free`,
-`test`) as the model. If another model takes over an answer part way through, the stream carries one
+Telemetry is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. With it on, each cost row carries its trace
+ID, unless `OTEL_TRACES_SAMPLER_ARG` (default 1: keep every trace) dropped that trace.
+
+**Which clients work.** `POST /v1/chat/completions` takes a subset of OpenAI's chat-completions request:
+base URL `http://127.0.0.1:8080/v1`, and a route name (`default`, `hosted-free`, `test`) as the `model`. It
+accepts `messages` (`system`, `user` and `assistant` roles, text only), `stream`,
+`stream_options.include_usage`, `temperature`, `top_p`, `max_tokens`, `stop` and `seed`. Anything else gets a
+400 that names it: `tools`, `response_format`, `n`, `max_completion_tokens`, image parts and so on. There is
+no `/v1/models` and no `/v1/responses`. So a client can only work if it sends just those fields. OpenAI's
+Node SDK (7.74.1) worked for plain and streamed chats when tried by hand on 15 Dec
+([record](docs/measurements/2026-12-15-readme-check.md)); no SDK runs in the tests, and no other was tried.
+
+If another model takes over an answer part way through, the stream carries one
 extra chunk with an empty delta and a `failover` field (who took over, from whom, how, and after how
 many characters); a single JSON reply lists `failovers`. Clients that don't know the field skip it.
 
@@ -180,11 +221,27 @@ repeat the key's tenant, and `x-failoverlm-feature` labels the spend. With keys 
 header says who pays (default: `default` / `unspecified`). A spent budget is HTTP 402 with code
 `budget_exhausted` and the reset time; a key over its rate is a 429 with `Retry-After`.
 
-On every route that doesn't say `"personalData": "send"`, emails, phone numbers, and card, Aadhaar
-and PAN numbers are replaced with placeholders (`<EMAIL_1>`) before any provider sees the request,
-and put back in the reply. Disguised forms are caught too (full-width digits, zero-width spaces,
-digits split by dots or line breaks, internationalised and spelled-out addresses), in time linear in
-the text. Names and street addresses are not caught.
+If Valkey is unreachable, each gateway process may still spend a small allowance ($0.001 an hour by default),
+then answers 503.
+
+`Retry-After` is sent when the gateway knows the time:
+
+- **402:** the budget is used up.
+- **429:** a key is over its rate, one address sent too many refused keys, or every target is rate-limited.
+- **502 or 503, when no target started an answer:** only if a provider's rest or an open circuit's cool-down is
+  known.
+
+It isn't sent on a passed deadline (504), an unreachable budget store (503), a request refused as invalid
+(400), or an answer that broke part way and couldn't be continued (502). Once an answer is streaming it's too
+late for headers: the error arrives as an event in the stream.
+
+On every route that doesn't say `"personalData": "send"`, some personal data in the messages is replaced with
+placeholders (`<EMAIL_1>`) before any provider sees it, and put back in the reply: emails, card, Aadhaar and PAN
+numbers, and phone numbers that start with a `+` country code or have an Indian format. Some disguises are caught too
+(full-width digits, zero-width spaces, dots between groups of digits, internationalised and spelled-out
+addresses), in time linear in the text. Anything else gets through, for example names, street addresses, bank or
+passport numbers, most other phone formats, a number wrapped onto a second line or split by both dots and
+spaces, and the `stop` strings. It's a safety net, not a guarantee.
 
 Registered prompts (in `prompts/`, one file per version) run through `POST /v1/prompts/run`, for
 summarising, extracting to JSON and classifying alike:
@@ -198,7 +255,7 @@ curl -s http://127.0.0.1:8080/v1/prompts/run -H 'content-type: application/json'
 The reply's `output` is the checked value (parsed JSON, or text); `checks` says whether a cheap fix
 or the one repair was needed. Output that still fails its checks is a 502 that lists why, never a
 200. `"prompt": "ticket-triage@2"` runs exactly version 2; without a version, the config's pin
-decides.
+decides (or its canary, for the share it sets), and with no pin, the latest released version.
 
 ## Repo map
 
@@ -210,7 +267,7 @@ decides.
 | [`evals/`](evals/) | Labelled test sets that prompt versions and models are compared on |
 | [`observability/`](observability/) | The Grafana dashboard, provisioned into the local stack |
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
-| [`docs/handbook/`](docs/handbook/) | A study handbook that walks the code one stop at a time: `npm run handbook` builds it as a PDF and an HTML page (needs Chrome). Demos for each stop are in [`scripts/walkthrough/`](scripts/walkthrough/) |
+| [`docs/handbook/`](docs/handbook/) | A study handbook that walks the code one stop at a time: `npm run handbook` builds it as a PDF and an HTML page (needs Chrome). Demos for most stops are in [`scripts/walkthrough/`](scripts/walkthrough/) |
 | [`docs/architecture.md`](docs/architecture.md) | Components, request lifecycle, failure modes, measured limits |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records, and [where each one stands](docs/decisions/README.md) |
 | [`docs/measurements/`](docs/measurements/) | Dated records behind the numbers: each run, its method and what it shows |
