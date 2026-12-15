@@ -1,21 +1,19 @@
 # FailoverLM v1: completion checklist
 
-**Official state on 15 Dec 2026: 44 of 49 requirements complete (90%),** counting merged and verified
-work, plus one line that isn't merged yet: D3, the README, corrected and checked on a local branch and
-counted on Harshan's instruction. On `main` alone it is 43 of 49 (88%) until that branch is merged. Every
-NUMBERS row was measured again on the release candidate (d134c8d): 25 of 26 met. The 26th, requests
-counted by the metrics, came to 211 of 212 there, which found a shutdown race. Its fix (PR #27) is merged
-and measured on `main`: 212 of 212 counted, every span in 210 of 210 traces, on 7bf023e and again on
-75ed6b7, so F22 and M6 are complete and 26 of 26 rows are met. The release audit sent two lines back to in
-progress; both fixes were merged on 14 Dec and checked on `main` at 75ed6b7. F1 (one unauthenticated `GET
-//` stopped the gateway; PR #28) is complete: all 10 such targets get a 400 and the gateway keeps serving.
-D3 (the README) wasn't: it still had numbers that weren't the final ones, a quick start that fails without
-an OpenRouter key, and one untrue sentence ([record](docs/measurements/2026-12-14-main-75ed6b7.md)). All
-of it is corrected on the branch, and checked claim by claim
-([record](docs/measurements/2026-12-15-readme-check.md)). The fresh-clone check (R4) met three of its four
-criteria; Google's free tier didn't answer the Gemini calls, and its daily quota ran out. Left: 2 in
-progress (R3, R4) and 3 pending (R5 to R7). v1 is COMPLETE only when every line below is Complete and the
-release gate at the bottom has passed.
+**Official state on 15 Dec 2026: 44 of 49 requirements complete (90%),** counting only work that is merged
+and verified on `main`. Every NUMBERS row was measured again on the release candidate (d134c8d): 25 of 26
+met. The 26th, requests counted by the metrics, came to 211 of 212 there, which found a shutdown race. Its
+fix (PR #27) is merged and measured on `main`: 212 of 212 counted, every span in 210 of 210 traces, on
+7bf023e and again on 75ed6b7, so F22 and M6 are complete and 26 of 26 rows are met. The release audit sent
+two lines back to in progress, and both are complete again. F1 (one unauthenticated `GET //` stopped the
+gateway; PR #28) was checked on `main` at 75ed6b7: all 10 such targets get a 400 and the gateway keeps
+serving. D3 (the README) failed the same check: it still had numbers that weren't the final ones, a quick
+start that fails without an OpenRouter key, and one untrue sentence
+([record](docs/measurements/2026-12-14-main-75ed6b7.md)). PR #30 corrected it claim by claim, and the
+result was checked on `main` at 61d37ba ([record](docs/measurements/2026-12-15-readme-check.md)). The
+fresh-clone check (R4) met three of its four criteria; Google's free tier didn't answer the Gemini calls,
+and its daily quota ran out. Left: 2 in progress (R3, R4) and 3 pending (R5 to R7). v1 is COMPLETE only
+when every line below is Complete and the release gate at the bottom has passed.
 
 How a line is marked:
 
@@ -101,7 +99,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 |---|---|---|---|---|
 | D1 | `NUMBERS.md`, every row dated | Complete | 26 targets, every row dated; all 26 measured again on the release candidate, 14 Dec: 25 met, row 26 not (211 of 212, the shutdown race); both observability rows measured again on `main` after the fix (7bf023e): 26 of 26 met. The earlier value is kept beside each new one | Keep current |
 | D2 | Study handbook (`npm run handbook`) | Complete | 52 pages, rebuilt 14 Dec with the release-candidate numbers, and again after PR #27's verification on `main` and the merges of PRs #26 and #28 (progress counts this checklist) | Rebuild after each change |
-| D3 | `README.md` accurate, with the final numbers | Complete | On `main` (PR #21): build status per slice with its PRs, what the router and fallback do, the 14 Dec latency numbers, the SLO and alerts, links to this file, DECISIONS and FAILURES; the Gemini lines since PR #23. PR #26 (merged 32ad4ca) fixed the status line and gave the Gemini free tier's limits. **Checked on `main` at 75ed6b7, 14 Dec: not accurate yet.** (1) Numbers that aren't the final ones: 504 of 504 attributed "with trace IDs", 240 runs, 150 requests and 161 rows, the 9 Dec chart on 40 tickets, the morning's latency called "the final code", and "120 prompt runs" (lines 80–99, 164; NUMBERS.md has the newer values). (2) The quick start fails as written: with `.env.example`'s blank `OPENROUTER_API_KEY` the gateway refuses all three configs the README starts it with, and the README doesn't say a key is needed. (3) Lines 106–107 say `docs/decisions/` records what LiteLLM, Portkey and OpenRouter do, checked against their documentation; no record does ([record](docs/measurements/2026-12-14-main-75ed6b7.md)) **Corrected 15 Dec on the branch `docs/d3-readme-corrections` (af331d1), not merged yet:** every claim checked against the code and the records, the numbers labelled with the code they were measured on, and the setup steps run from a clean clone; an independent review of the new text; `npm run check` 596 of 596 ([record](docs/measurements/2026-12-15-readme-check.md)). Counted complete on Harshan's instruction (15 Dec), ahead of the merge | Merge, then read it once more on `main` |
+| D3 | `README.md` accurate, with the final numbers | Complete | On `main` (PR #21): build status per slice with its PRs, what the router and fallback do, the 14 Dec latency numbers, the SLO and alerts, links to this file, DECISIONS and FAILURES; the Gemini lines since PR #23. PR #26 (merged 32ad4ca) fixed the status line and gave the Gemini free tier's limits. **Checked on `main` at 75ed6b7, 14 Dec: not accurate yet.** (1) Numbers that aren't the final ones: 504 of 504 attributed "with trace IDs", 240 runs, 150 requests and 161 rows, the 9 Dec chart on 40 tickets, the morning's latency called "the final code", and "120 prompt runs" (lines 80–99, 164; NUMBERS.md has the newer values). (2) The quick start fails as written: with `.env.example`'s blank `OPENROUTER_API_KEY` the gateway refuses all three configs the README starts it with, and the README doesn't say a key is needed. (3) Lines 106–107 say `docs/decisions/` records what LiteLLM, Portkey and OpenRouter do, checked against their documentation; no record does ([record](docs/measurements/2026-12-14-main-75ed6b7.md)) **Corrected 15 Dec (af331d1), merged in PR #30 (61d37ba):** every claim checked against the code and the records, the numbers labelled with the code they were measured on, and the setup steps run from a clean clone; an independent review of the new text; `npm run check` 596 of 596 ([record](docs/measurements/2026-12-15-readme-check.md)). **Checked on `main` at 61d37ba, 15 Dec:** read in full again, its numbers against their records, the local-only setup run with no key, every link; `npm run check` 596 of 596, and in CI (run 49479446760) | — |
 | D4 | `docs/architecture.md` current | Complete | On `main` (PR #21): the router as built, both checkpoints, exercise 4's holds, abandoned requests, the SLO and its alerts, the 14 Dec scaling numbers; the Gemini dialect as checked against Google (PR #23) | Keep current |
 | D5 | Decision records accepted | Complete | 8 of 8 accepted. 0003 to 0008 accepted by Harshan on 14 Dec, on built, tested and measured evidence merged and verified on `main`; each status line says what decided it | — |
 | D6 | `COMPLETION_CHECKLIST.md` (this file) | Complete | Merged in PR #20, 14 Dec | Keep it current |
@@ -124,7 +122,6 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | What | Unblocks |
 |---|---|
-| Review the corrected README (branch `docs/d3-readme-corrections`) and say whether it goes to a pull request | D3 on `main` |
 | Decide whether the other documents that repeat the README's old claims are corrected before v1 (the open item in `FAILURES.md`) | Release gate 6 |
 | Decide on two rate-limit refinements: OpenRouter's per-model 429s (rest the model, not the whole account) and Google's wait in the body (`RetryInfo`); v1.1, or keep them as documented ([R4 record](docs/measurements/2026-12-14-fresh-clone.md)) | Two open items in `FAILURES.md` |
 | Decide whether personal numbers wrapped across two lines must be redacted before v1 (found 15 Dec, the code not changed) | An open item in `FAILURES.md` |
@@ -148,6 +145,13 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **15 Dec 2026 (PR #30 merged, the README checked on `main`):** on 61d37ba, from a fresh worktree with
+  `npm ci`: `npm run check` 596 of 596 with the stores required, and in CI (run 49479446760). The README
+  read in full again, its numbers checked against their records, and its local-only setup run with no key
+  ([record](docs/measurements/2026-12-15-readme-check.md)). D3 is now complete by the rule above, not only
+  on instruction. Official 44 of 49 (90%), all of it on `main`. R3 and R4 stay in progress; R5 to R7
+  pending.
 
 - **15 Dec 2026 (the README corrected, on a branch):** every claim in the README checked against the code,
   the records and a running gateway; the wrong and over-broad ones corrected (af331d1), and the setup

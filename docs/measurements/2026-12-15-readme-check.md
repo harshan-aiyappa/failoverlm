@@ -6,6 +6,7 @@ Code: `main` at 75ed6b7. The branch `docs/d3-readme-corrections` starts from e7b
 No code, test, script or config was changed.
 
 **Result: the README on the branch passes the check.** It isn't merged. What wasn't run is listed at the end.
+(Merged later the same day: see [On `main`, after the merge](#on-main-after-the-merge).)
 A second, independent read of the first corrected draft found three more wrong statements (phone numbers and line
 breaks in the redaction, "100 requests in flight", the 30 chats) and several loose ones; its recheck found one
 more (an empty answer isn't repaired, it moves to the next model). Each was confirmed against the code or a
@@ -137,3 +138,21 @@ a stream that broke part way, so the README no longer suggests their docs are si
   OpenRouter's not at all.
 - **"Prior work" (the portfolio assistant):** Harshan's own account of another project, not checked from this repo.
 - **OpenAI's own API:** never called. The README says so.
+
+## On `main`, after the merge
+
+PR #30 was merged on 15 Dec at 06:27 UTC (61d37ba). The files on `main` are identical to the reviewed
+commit, e7f675a. Checked from a fresh worktree of `main`:
+
+| Check | Result |
+|---|---|
+| `npm ci`, then `npm run check` with the stores required | 596 of 596, 0 skipped; CI on `main` the same (run 49479446760) |
+| The README, read in full again | No new correction needed. This includes the empty-answer line, which was fixed after the second reader's last pass |
+| Its measured numbers against the records it links | All match |
+| Local only, no key: the example config without `hosted-free` | Starts; `/health` 200; `default` answered by mistral; a streamed `test` chat ends with `[DONE]`; the `prompts/run` example 200 |
+| The example, budgets, secure and Gemini configs with a blank key | Each refuses to start and names the key |
+| Relative links in every Markdown file | 232, none broken |
+
+The gateway used port 8099 and the fake provider 8797, because 8080 and 8787 were in use. The
+stores-backed setup, tenant keys and the OpenAI SDK weren't run again: the code and the README are the
+same as above. What wasn't run before the merge still hasn't been.
