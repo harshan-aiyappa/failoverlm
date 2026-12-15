@@ -90,4 +90,4 @@ Amended 15 Dec 2026 (approved by Harshan for v1), measured in
     that meet at a wrapped line can still be taken for one; restore gives the caller their text back.
     The worst shape tried now takes 29 ms.
 
-Still open before this is accepted: the explain-back of exercise 6.
+(Until 14 Dec 2026 this record waited on the explain-back of exercise 6. That moved to the study phase, and the record was accepted.)

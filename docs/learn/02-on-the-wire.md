@@ -125,15 +125,21 @@ Limits come per minute (requests and tokens) and per day. Response headers say w
 `retry-after`, `x-ratelimit-remaining-*` (OpenAI-style), `anthropic-ratelimit-*`.
 
 **OpenRouter free tier** (their docs, Dec 2026): 20 requests a minute and 50 a day (1,000 a day
-after buying at least $10 of credits). Failed attempts count toward the daily cap, and the
-per-minute limit is shared by *all* free models on the account. Two consequences:
+after buying at least $10 of credits). That limit is shared by *all* free models on the account. Two
+consequences:
 
-- Failing over from one free model to another doesn't escape a 429: they share one limiter. The
-  chain needs a different provider after them (Ollama).
+- Failing over from one free model to another doesn't escape *that* 429. But OpenRouter sends the same
+  status when the company serving one model is out of capacity, and then the next model can still
+  answer: the body tells them apart
+  ([measured, 15 Dec](../measurements/2026-12-15-rate-limits.md)). Either way the chain needs a
+  different provider at the end (Ollama).
 - 50 requests a day can't run fault tests. So the first thing to build is a **fake provider**: a
   local server that streams, stalls, errors, sends keep-alives, drops the terminal event or
   returns 429 on command. Tests run against it at no cost; OpenRouter and Ollama are for a small
   number of real checks.
+
+(Corrected 15 Dec 2026: this said every free-model 429 is the shared limit, and that failed attempts count
+toward the daily cap. OpenRouter's documentation, read that day, doesn't say whether they do.)
 
 ## Latency: slow or dead?
 

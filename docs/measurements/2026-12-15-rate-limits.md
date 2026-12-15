@@ -80,6 +80,8 @@ only check new things (the `restScope` log field, and the wait for a stalled bod
   don't say whether a refused call counts toward the daily free limit.
 - If OpenRouter drops `limit_source`, `provider_name` and `provider_code`, the gateway goes back to resting the
   account.
+- `X-RateLimit-Reset` says when OpenRouter's own limit ends, and the gateway doesn't read it: without a
+  `Retry-After`, that 429 still rests the account 30 s at a time.
 - Scope is read for OpenRouter only. Gemini's 429 also names a per-model quota, but still rests the account.
 
 ## Part 2: how long to wait (Google)

@@ -164,8 +164,8 @@ budgets and secure configs all have a `hosted-free` route on OpenRouter, so as s
 The `default` route needs [Ollama](https://ollama.com) running, with `mistral` and `llama3` pulled; the
 `test` route needs `npm run fake` in another terminal. `measure:joins` and `measure:telemetry` also use
 `deepseek-coder:6.7b`. The budgets and secure configs, and `money:rebuild`, also need
-`docker compose up -d`; `.env.example` has their local addresses (its `OLLAMA_BASE_URL` isn't read: Ollama's
-address is in the config). `money:rebuild` reads the budgets config, so pass it your copy too if you made one.
+`docker compose up -d`; `.env.example` has their local addresses (Ollama's address is in the config).
+`money:rebuild` reads the budgets config, so pass it your copy too if you made one.
 
 ```bash
 npm install

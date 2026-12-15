@@ -56,8 +56,9 @@ as well: empty, cut off (`finish_reason: length`), invalid against the expected 
 In production I'd start on one of these. What FailoverLM adds, and proves with numbers, is the
 part that's hardest to see in their docs: failing over **in the middle of a stream** without
 charging twice, plus budgets that stop spend before it happens and a cost record a buyer can read.
-Exactly what each tool does is checked against its own documentation in `docs/decisions/` before
-any claim is made about it.
+(Corrected 15 Dec 2026: this note said `docs/decisions/` would check each tool against its own
+documentation. That comparison wasn't written, so the table above is a starting point, not a checked
+claim about any of them.)
 
 ## From one site to a gateway
 

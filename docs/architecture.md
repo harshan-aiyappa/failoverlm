@@ -1,6 +1,6 @@
 # Architecture
 
-> **v1 as built, with both checkpoints' decisions (updated 14 Dec 2026).** Every part below exists
+> **v1 as built, with both checkpoints' decisions (updated 15 Dec 2026).** Every part below exists
 > and is tested, and has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says
 > otherwise. The decisions behind
 > it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
@@ -145,17 +145,17 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
 | A provider reports usage no bill can use (null, text, negative, fractional, missing, past 2^53) | The parser drops it and the gateway estimates, marked as such. If a bad count ever reached settle, the hold's worst case is billed and logged | The answer, with usage marked `estimated` | 6 shapes × 2 dialects, end to end (found 9 Dec: before, "02" reached the client and no ledger row was written) |
 | A model's output breaks its prompt's schema or rules | One repair with the exact errors, then an honest 502 | The checked value, or a 502 listing why | 0 of 360 returned invalid (6 repaired) |
 | A caller tries to steer routes, budgets or prompts through text or request fields | Nothing a model writes can change them; bad fields and headers are refused before any provider call | — | 0 of 30 adversarial cases |
-| Personal data in a request, plain or disguised | Replaced with placeholders before any provider sees it; names and street addresses go through | Their own data back in the answer | 0 of 34 forms reach a provider |
-| A 200,000-character message built to slow the redactor | Every pattern is bounded, so the cost is linear | Nothing | 23 ms worst case (was 3.9 s for 80,000 letters) |
+| Personal data in a request, plain or disguised | Replaced with placeholders before any provider sees it; names and street addresses go through | Their own data back in the answer | 0 of 63 forms reach a provider (15 Dec; 0 of 34 on the release candidate) |
+| A 200,000-character message built to slow the redactor | Every pattern is bounded, so the cost is linear | Nothing | 29 ms worst case (15 Dec; 23 ms on the release candidate; was 3.9 s for 80,000 letters) |
 | The telemetry collector is down | Spans are dropped off the request path; logged | Nothing | — |
 
 ## Scaling and limits (budgets, keys and telemetry off)
 
-- **One process, one core.** On the final code (14 Dec), up to 100 requests in flight, about 445 streamed
-  requests a second (10-token answers), the gateway adds +7.2 / +18.3 ms to the first token (p50 / p95) on a
-  route with a fallback, where the unfinished word is held back, and +1.9 / +11.4 ms on a route with one
-  target. 200 in flight couldn't be judged that day (the harness's own noise was 80 ms).
-  [Record](measurements/2026-12-14-latency.md). On 9 Dec, before checkpoint 1, it was within target at about
+- **One process, one core.** On the release candidate (14 Dec), up to 100 requests in flight, about 445 streamed
+  requests a second (10-token answers), the gateway adds +6.2 / +17.8 ms to the first token (p50 / p95) on a
+  route with a fallback, where the unfinished word is held back, and +2.6 / +19.2 ms on a route with one
+  target. 200 in flight couldn't be judged (the harness's own noise was 39 to 44 ms, about the target).
+  [Record](measurements/2026-12-14-rc-latency.md). Not measured again since. On 9 Dec, before checkpoint 1, it was within target at about
   950 a second, under half a core, reaching one full core near 2,000 a second.
   [Record](measurements/2026-12-09-load.md).
 - **Scaling out is more processes behind a load balancer.** What they share is already outside the process:
