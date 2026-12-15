@@ -122,9 +122,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | What | Unblocks |
 |---|---|
-| Decide whether the other documents that repeat the README's old claims are corrected before v1 (the open item in `FAILURES.md`) | Release gate 6 |
-| Decide on two rate-limit refinements: OpenRouter's per-model 429s (rest the model, not the whole account) and Google's wait in the body (`RetryInfo`); v1.1, or keep them as documented ([R4 record](docs/measurements/2026-12-14-fresh-clone.md)) | Two open items in `FAILURES.md` |
-| Decide whether personal numbers wrapped across two lines must be redacted before v1 (found 15 Dec, the code not changed) | An open item in `FAILURES.md` |
+| Review the branch `feature/v1-three-decisions` and say "push": the three fixes approved on 15 Dec (split numbers in redaction, older claims in other documents, the two rate-limit refinements), tested on the branch, not merged | Release gates 3 and 6; four items in `FAILURES.md` marked "not merged yet" |
 | The repository description on GitHub still says "Design phase" (a setting, not a file) | What goes public with R5 |
 | Approve each pull request, and say "push" | Every merge |
 | Make the repo public and post the ship post on release day | R5, R6 |
@@ -145,6 +143,17 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **15 Dec 2026 (three approved fixes, on a branch):** Harshan approved three fixes for v1, built on
+  `feature/v1-three-decisions` from 427bcdd: split personal numbers are redacted
+  ([record](docs/measurements/2026-12-15-redaction-split-numbers.md)), older claims outside the README are
+  corrected, and a 429 rests only the model it limits (OpenRouter) and keeps to the wait in its body (Gemini;
+  [record](docs/measurements/2026-12-15-rate-limits.md)). On the branch: `npm run check` 649 of 649 with the
+  stores required; failover measured again, 0 of 2,700 failed before the first token and 0 calls
+  to an open circuit ([record](docs/measurements/2026-12-15-failover.md)), 0 of 2,400 mid-stream
+  ([record](docs/measurements/2026-12-15-midstream.md)). None of them is a line of this checklist, and none is merged, so
+  **no count changes: 44 of 49 (90%)**. After a merge they need the check on `main`, and the release gate's
+  rerun of every NUMBERS row covers the changed code. R3 and R4 stay in progress; R5 to R7 pending.
 
 - **15 Dec 2026 (PR #30 merged, the README checked on `main`):** on 61d37ba, from a fresh worktree with
   `npm ci`: `npm run check` 596 of 596 with the stores required, and in CI (run 49479446760). The README

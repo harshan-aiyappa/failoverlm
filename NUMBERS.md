@@ -58,6 +58,13 @@ Targets marked *proposed* are confirmed when the measurement method is written d
 
 ## Changes to targets
 
+- **2026-12-15 (three fixes on the branch `feature/v1-three-decisions`, not merged):** no target changed.
+  Two security rows have new values from the branch: 63 planted forms instead of 34 (29 split ones added), and
+  redaction time over 20 shapes instead of six (29 ms, from 23). The routing code
+  changed, so four reliability rows were checked again and still hold: 0 of 2,700 before the first token and 0
+  calls to an open circuit ([record](docs/measurements/2026-12-15-failover.md)), 0 of 2,400 mid-stream and a
+  stall found within 3 ms of the limit ([record](docs/measurements/2026-12-15-midstream.md)). No other row was
+  measured on the branch, latency included.
 - **2026-12-14 (checked on 75ed6b7):** no target changed and no row's value moved. After PRs #28 and #26
   were merged, 12 of the 26 rows were measured again on `main` at 75ed6b7 as a regression check, and each
   met its target as before: failover before the first token 0 of 2,700 and 0 calls to an open circuit
