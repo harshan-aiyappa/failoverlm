@@ -39,7 +39,7 @@
       <tr><th>What fails</th><th>What happens</th></tr>
       <tr><td>Before the first token</td><td>One 5xx retry, then the next target</td></tr>
       <tr><td>Mid-stream</td><td>Continued on another target</td></tr>
-      <tr><td>A 429</td><td>The account rests until Retry-After</td></tr>
+      <tr><td>A 429</td><td>The account (or the one limited model) rests until Retry-After</td></tr>
       <tr><td>Budget used up</td><td>402 <code>budget_exhausted</code></td></tr>
       <tr><td>Valkey · Postgres</td><td>503 after a small allowance · row to the log</td></tr>
     </table>

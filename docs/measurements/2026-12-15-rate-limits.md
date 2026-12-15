@@ -1,0 +1,80 @@
+# Whose limit a 429 is, 2026-12-15
+
+The fresh-clone check ([R4](2026-12-14-fresh-clone.md)) found that one OpenRouter free model's 429 rested the
+whole OpenRouter account, so the route's other models were skipped without being tried. Harshan approved the
+fix for v1. Measured on `main` at 427bcdd plus the branch `feature/v1-three-decisions`, Apple M4, Node
+24.14.1. Every prompt sent to a real provider was the same synthetic line: "Reply with the single word OK."
+
+## What OpenRouter sends
+
+Two direct calls on the free tier at 06:55 UTC, one to `google/gemma-4-26b-a4b-it:free` and one to
+`google/gemma-4-31b-it:free`, got the same answer: HTTP 429, no `Retry-After`, no `X-RateLimit-*` header, and
+this body (one of the two; the account id removed, `raw` and `remedy_hint` cut):
+
+```json
+{"error":{"message":"Provider returned error","code":429,"metadata":{
+  "raw":"google/gemma-4-26b-a4b-it:free is temporarily rate-limited upstream. …",
+  "provider_name":"Google AI Studio","is_byok":false,"provider_error_code":"429",
+  "limit_source":"upstream_provider_shared_pool","remedy_hint":"…"}}}
+```
+
+OpenRouter's documentation ([limits](https://openrouter.ai/docs/api/reference/limits),
+[errors](https://openrouter.ai/docs/api/reference/errors-and-debugging), read the same day) describes two kinds:
+
+- **Its own limit on the key** (free models: 20 requests a minute, 50 or 1,000 a day): the 429 carries
+  `X-RateLimit-Limit`, `-Remaining` and `-Reset`.
+- **The upstream provider's limit,** passed on: `error.metadata.provider_code` holds the provider's own code
+  "when available". `Retry-After` is optional.
+
+`limit_source` and `provider_name` are in the real 429s but not documented for a 429.
+
+## The rule
+
+| The 429 | Rests |
+|---|---|
+| No `X-RateLimit-*` header, and `limit_source` starts with `upstream_provider` | That model |
+| No `X-RateLimit-*` header, no `limit_source`, and a `provider_name` or `provider_code` | That model |
+| Anything else: OpenRouter's own limit, another `limit_source`, no metadata, not JSON, cut short, another server | The account, as before |
+
+Unchanged: the rest's length (Retry-After, 1 s to 10 min, 30 s without one), no retry of a 429, the breaker
+ignoring it, the shared deadline, and the budget hold taken for each call and released when it fails.
+
+**No storm.** The walk goes over the route's targets once, so one request makes at most one call per target
+that isn't resting. Three models all limited: 3 calls for the first request, and none for the next ten.
+
+## Live, through the gateway
+
+A gateway on port 8099 with three free OpenRouter models on one key, two requests (07:15:57 and 07:15:59 UTC):
+
+| Request | gemma-4-26b | gemma-4-31b | nemotron-3.5-lightning | The caller got |
+|---|---|---|---|---|
+| 1 | real 429 in 553 ms, rests (`restScope: model`) | real 429 in 201 ms, rests (`model`) | answered, first text at 1.07 s | 200 in 1.9 s |
+| 2 | skipped | skipped | answered, first text at 3.3 s | 200 in 3.3 s |
+
+Before the change, the first 429 would have rested all three and request 1 would have been a 429 (read from the
+code and the fake-provider tests below; the old code wasn't run against OpenRouter again).
+
+## Tests
+
+`npm test`; the new ones are in `rate-limits`, `money-gateway`, `openai-compatible`, `routing` and
+`fake-provider`. With the old source, 11 of the new tests in the first two and `routing` fail. Two of those
+only check new things (the `restScope` log field, and the wait for a stalled body); the other nine cover the fix.
+
+- The next model on the same account answers in the same request; the request after that skips only the limited one.
+- The limited model is called again when its rest ends.
+- The same in the middle of an answer: the continuation moves on to the next model of the account.
+- OpenRouter's own limit still rests every model on the key. So does a plain 429 (the old tests, unchanged).
+- A 429 whose body never ends is given up on after 1 s, not the 10 s first-token limit, and rests the account.
+- Money: the limited model's hold is released, the next model is charged once, and a next model the budget
+  can't cover still isn't called.
+- Nothing from the provider's error body reaches the logs or the caller.
+
+## Limits
+
+- One account, one day, one upstream provider behind both 429s. OpenRouter's own limit (the `X-RateLimit-*`
+  kind) was not met live: only its documented form is tested.
+- A request may now spend one call on each limited model before it finds one that answers. OpenRouter's pages
+  don't say whether a refused call counts toward the daily free limit.
+- If OpenRouter drops `limit_source`, `provider_name` and `provider_code`, the gateway goes back to resting the
+  account.
+- Scope is read for OpenRouter only. Gemini's 429 also names a per-model quota, but still rests the account.

@@ -16,7 +16,7 @@
     <dt>Deadline</dt><dd>The caller's whole wait, across every attempt.</dd>
     <dt>Circuit breaker</dt><dd>Closed, open or half-open, per target; opens at ≥ 50% failures over ≥ 10 calls in 30 s.</dd>
     <dt>Probe</dt><dd>The one call a half-open breaker allows.</dd>
-    <dt>Rest</dt><dd>After a 429, the provider account is skipped until Retry-After.</dd>
+    <dt>Rest</dt><dd>After a 429, the provider account (or the one model whose upstream provider is limited) is skipped until Retry-After.</dd>
     <dt>Retry budget</dt><dd>Retries capped at about 10% of requests.</dd>
     <dt>Prefill</dt><dd>The partial answer becomes the start of the next model's reply.</dd>
     <dt>Instruction continuation</dt><dd>Sending the partial answer and asking for the rest.</dd>

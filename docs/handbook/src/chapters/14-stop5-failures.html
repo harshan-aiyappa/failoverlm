@@ -13,7 +13,7 @@
       <tr><th>What happened</th><th>Breaker</th><th>Then</th><th>Rest</th></tr>
       <tr><td>Unreachable; broke before text; empty answer</td><td><span class="pill bad">failure</span></td><td>next</td><td></td></tr>
       <tr><td>First-token timeout</td><td><span class="pill bad">failure</span> or <span class="pill plain">neutral</span> if <code>cutByDeadline</code></td><td>next</td><td></td></tr>
-      <tr><td><strong>429</strong></td><td><span class="pill plain">neutral</span></td><td>next</td><td>whole account: Retry-After, clamped 1 s to 10 min (30 s if absent)</td></tr>
+      <tr><td><strong>429</strong></td><td><span class="pill plain">neutral</span></td><td>next</td><td>whole account, or one model if OpenRouter says the limit is upstream: Retry-After, clamped 1 s to 10 min (30 s if absent)</td></tr>
       <tr><td><strong>400, 422</strong></td><td><span class="pill plain">neutral</span></td><td><strong>stop</strong> (first walk)</td><td></td></tr>
       <tr><td><strong>500, 502, 503, 504</strong></td><td><span class="pill bad">failure</span></td><td><strong>retry once</strong></td><td></td></tr>
       <tr><td>408, other 5xx</td><td><span class="pill bad">failure</span></td><td>next</td><td></td></tr>
@@ -46,7 +46,7 @@ for i in $(seq 1 11); do echo "down $i: $(ask down)"; done; sleep 37; echo "down
   <div class="callout check">
     <div class="label">Check yourself</div>
     <ol>
-      <li>Why does a 429 rest a whole provider, but a 503 count against one model's breaker?</li>
+      <li>Why does a 429 usually rest a whole provider, but a 503 count against one model's breaker? Which 429 rests only a model?</li>
       <li>Why does a 400 stop the first walk but not a continuation?</li>
       <li>Primary down, 100 requests a second: how many calls reach it in a minute, with and without your breaker? What do retries add, with and without the budget?</li>
       <li>A mistyped provider key: what happens on each request, and what would catch it in minutes?</li>

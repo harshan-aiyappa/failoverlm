@@ -10,7 +10,7 @@
   <figure class="info">
     <figcaption><span class="info-tag">Decision</span> Five checks per target, then the call</figcaption>
     <ol class="decide">
-      <li><b>Provider resting after a 429?</b><span class="out"><span class="o skip">Yes → skip (the rest covers the account)</span><span class="o go">No → next</span></span></li>
+      <li><b>Account or model resting after a 429?</b><span class="out"><span class="o skip">Yes → skip</span><span class="o go">No → next</span></span></li>
       <li><b>Under 500 ms left?</b><span class="out"><span class="o stop">Yes → stop the walk</span><span class="o go">No → next</span></span></li>
       <li><b>Breaker open? (<code>state()</code> only looks)</b><span class="out"><span class="o skip">Yes → skip</span><span class="o go">No → next</span></span></li>
       <li><b>Budgets on: worst case affordable?</b><span class="out"><span class="o skip">No, or store down → skip</span><span class="o go">Yes → hold it</span></span></li>

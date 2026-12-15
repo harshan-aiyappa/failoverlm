@@ -8,14 +8,15 @@
  * on another. HTTP statuses are read the same way for every dialect (see
  * routing/failures.ts); a dialect decides the request and the stream, and may
  * read its own error bodies for the few cases where the status alone misleads
- * (checkpoint 2: Gemini answers a bad key with 400, not 401).
+ * (checkpoint 2: Gemini answers a bad key with 400, not 401). It may also read a
+ * 429, because whose limit was hit is in the body, not the status.
  */
 import type { ChatRequest } from "../api/chat-request.ts";
 import type { DialectName, Env, ProviderConfig, ResolvedTarget } from "../config.ts";
 import { createStreamParser } from "../stream/sse-parser.ts";
 import type { StreamParser } from "../stream/sse-parser.ts";
 import { buildGeminiCall, createGeminiParser, readGeminiError } from "./gemini.ts";
-import { buildUpstreamCall } from "./openai-compatible.ts";
+import { buildUpstreamCall, readOpenRouterRateLimit } from "./openai-compatible.ts";
 import type { UpstreamCall } from "./openai-compatible.ts";
 
 /** An error status that means something else, read from the body: e.g. a bad key sent as 400. */
@@ -26,6 +27,14 @@ export interface KnownError {
   reason: string;
 }
 
+/** What a rate limit covers: every model on the provider account, or only the model that was asked for. */
+export type LimitScope = "account" | "model";
+
+/** What a 429 says about itself. */
+export interface RateLimit {
+  scope: LimitScope;
+}
+
 export interface Dialect {
   /** The streamed request for this target. Throws if the provider's key isn't set. */
   buildCall(target: ResolvedTarget, request: ChatRequest, env: Env): UpstreamCall;
@@ -33,11 +42,13 @@ export interface Dialect {
   createParser(): StreamParser;
   /** Reads an error body for the cases this dialect knows; undefined means "go by the status". */
   readError?(status: number, body: string): KnownError | undefined;
+  /** Reads a 429. Anything it can't recognise is the account's limit: resting too much never hammers a provider. */
+  readRateLimit?(headers: Headers, body: string): RateLimit;
 }
 
 const BY_NAME: Record<DialectName, Dialect> = {
   /** OpenAI chat completions: OpenRouter, Ollama's /v1, the fake provider. */
-  openai: { buildCall: buildUpstreamCall, createParser: createStreamParser },
+  openai: { buildCall: buildUpstreamCall, createParser: createStreamParser, readRateLimit: readOpenRouterRateLimit },
   /** Google's Gemini API (generateContent), as served by AI Studio. */
   gemini: { buildCall: buildGeminiCall, createParser: createGeminiParser, readError: readGeminiError },
 };

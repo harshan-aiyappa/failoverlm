@@ -73,6 +73,7 @@ import { sendError } from "./api/server.ts";
 import type { DialectName, Env, ResolvedTarget } from "./config.ts";
 import type { LogFields } from "./log.ts";
 import type { Hold, Money } from "./money/money.ts";
+import type { LimitScope } from "./providers/dialect.ts";
 import { createRedactor } from "./security/redact.ts";
 import { suspicionsIn } from "./security/suspicious.ts";
 import { startAttempt } from "./routing/attempt.ts";
@@ -153,12 +154,12 @@ const SSE_HEADERS = {
 
 /** One line of the "what was tried" list. */
 type Tried =
-  // restUntil: when a 429 rested the provider account, when that rest ends (performance.now() clock),
-  // read back from health so it's the rest the gateway enforces, not a second guess at it.
+  // restUntil: when a 429 rested the provider account or this model, when that rest ends (performance.now()
+  // clock), read back from health so it's the rest the gateway enforces, not a second guess at it.
   | { target: ResolvedTarget; failure: AttemptFailure; code: string; retried: boolean; restUntil?: number }
   // reopensAt: when the open circuit lets its probe through (performance.now() clock), if known.
   | { target: ResolvedTarget; skipped: "circuit_open"; reopensAt?: number }
-  | { target: ResolvedTarget; skipped: "rate_limited"; until: number }
+  | { target: ResolvedTarget; skipped: "rate_limited"; until: number; restScope: LimitScope }
   | { target: ResolvedTarget; skipped: "budget"; scope: string; resetsAt: number }
   | { target: ResolvedTarget; skipped: "budget_store_unavailable" }
   // A target of the same dialect already rejected the request with a 400.
@@ -300,10 +301,12 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           logAttempt("attempt", target, "skipped_rejected");
           continue;
         }
-        const restingUntil = health.restingUntil(target.providerName, performance.now());
+        const asOf = performance.now();
+        const restingUntil = health.restingUntil(target.providerName, asOf, target.model);
         if (restingUntil !== undefined) {
-          tried.push({ target, skipped: "rate_limited", until: restingUntil });
-          logAttempt("attempt", target, "skipped_rate_limited");
+          const restScope = health.restingUntil(target.providerName, asOf) !== undefined ? "account" : "model";
+          tried.push({ target, skipped: "rate_limited", until: restingUntil, restScope });
+          logAttempt("attempt", target, "skipped_rate_limited", { restScope });
           continue;
         }
         const breaker = health.breaker(target);
@@ -412,14 +415,16 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           report(target, breaker, probe, failureClass.health, failure.kind === "status" ? "success" : "failure");
           let restUntil: number | undefined;
           if (failureClass.coolDownMs !== undefined) {
-            health.coolDown(target.providerName, performance.now() + failureClass.coolDownMs);
-            restUntil = health.restingUntil(target.providerName, performance.now());
+            const restsModel = failureClass.coolDownScope === "model" ? target.model : undefined;
+            health.coolDown(target.providerName, performance.now() + failureClass.coolDownMs, restsModel);
+            restUntil = health.restingUntil(target.providerName, performance.now(), target.model);
           }
           logAttempt("attempt", target, failureClass.code, {
             ms: attemptMs,
             probe,
             upstreamStatus: failure.kind === "status" ? failure.status : undefined,
             upstreamReason: failure.kind === "status" ? failure.known?.reason : undefined,
+            restScope: failureClass.coolDownScope,
           });
           if (failure.kind === "status" && (failure.known !== undefined || failure.status === 401 || failure.status === 403)) {
             // Our key or our config, not their health: nothing fixes it but an operator, so say it loudly.
@@ -822,7 +827,10 @@ function describeTried(tried: readonly Tried[]): string {
   return tried
     .map((entry) => {
       const name = targetKey(entry.target);
-      if ("skipped" in entry) return `${name} skipped (${SKIP_REASONS[entry.skipped]})`;
+      if ("skipped" in entry) {
+        const oneModel = entry.skipped === "rate_limited" && entry.restScope === "model";
+        return `${name} skipped (${oneModel ? "model rate-limited" : SKIP_REASONS[entry.skipped]})`;
+      }
       return `${name} ${describeFailure(entry.failure)}${entry.retried ? " (retry)" : ""}`;
     })
     .join("; ");
@@ -907,7 +915,7 @@ function chainError(tried: Tried[], attempts: number, stoppedByDeadline: boolean
 
 /**
  * When the first rest or cool-down ends, in whole seconds (at least 1). Each rest is the one
- * the gateway enforces: a skipped account's rest, or the rest a 429 started (30 s when it sent
+ * the gateway enforces: a skipped target's rest, or the rest a 429 started (30 s when it sent
  * no Retry-After, and never past 10 min), so a caller who obeys it isn't refused again. A
  * cool-down is an open circuit's, until its probe is let through.
  */
