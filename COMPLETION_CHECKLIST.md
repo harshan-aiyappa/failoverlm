@@ -1,6 +1,6 @@
 # FailoverLM v1: completion checklist
 
-**Official state on 21 Dec 2026: 44 of 49 requirements complete (90%),** counting only work that is merged
+**Official state on 21 Dec 2026: 45 of 49 requirements complete (92%),** counting only work that is merged
 and verified on `main`. Every NUMBERS row was measured again on the release candidate (d134c8d): 25 of 26
 met. The 26th, requests counted by the metrics, came to 211 of 212 there, which found a shutdown race. Its
 fix (PR #27) is merged and measured on `main`: 212 of 212 counted, every span in 210 of 210 traces, on
@@ -12,8 +12,10 @@ start that fails without an OpenRouter key, and one untrue sentence
 ([record](docs/measurements/2026-12-14-main-75ed6b7.md)). PR #30 corrected it claim by claim, and the
 result was checked on `main` at 61d37ba ([record](docs/measurements/2026-12-15-readme-check.md)). The
 three fixes approved on 15 Dec are merged (PR #32, cbb9f63) and green in CI on `main`, 649 of 649 with
-the stores required; none is a line below, so the count doesn't move. The fresh-clone check (R4) met three of its four criteria; Google's free tier didn't answer the Gemini calls,
-and its daily quota ran out. Left: 2 in progress (R3, R4) and 3 pending (R5 to R7). v1 is COMPLETE only
+the stores required; none is a line below, so the count doesn't move. The fresh-clone check (R4) is complete:
+on a fresh clone of e061168 (21 Dec) Ollama, OpenRouter, the fallback and Gemini all answered through the gateway.
+Gemini answered on `gemini-flash-lite-latest`; the shipped example's model, `gemini-flash-latest`, answered none
+of 14 calls. Left: 1 in progress (R3) and 3 pending (R5 to R7). v1 is COMPLETE only
 when every line below is Complete and the release gate at the bottom has passed.
 
 How a line is marked:
@@ -47,8 +49,8 @@ row-level security isn't built; names and street addresses pass the redaction.
 | Features | 25 of 25 | 0 | 0 | 0 | 100% |
 | Measured against targets | 9 of 9 | 0 | 0 | 0 | 100% |
 | Documentation | 8 of 8 | 0 | 0 | 0 | 100% |
-| Release | 2 of 7 | 0 | 2 | 3 | 29% |
-| **All** | **44 of 49** | **0** | **2** | **3** | **90%** |
+| Release | 3 of 7 | 0 | 1 | 3 | 43% |
+| **All** | **45 of 49** | **0** | **1** | **3** | **92%** |
 
 ## Features
 
@@ -114,7 +116,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | R1 | Open-source licence | Complete | `LICENSE`, Apache-2.0 | — |
 | R2 | `.env.example`; no secret in any merged change | Complete | GitGuardian passes on every pull request | — |
 | R3 | Secret and attribution scan of the whole history | In progress | Passed again 14 Dec on the release candidate's history (48 refs, 111 commits, to d134c8d): gitleaks 8.28 found no leaks (86 commits with changes; the other 25 are GitHub merges); every author and committer is Harshan (gmail, or GitHub's noreply on merges); no AI trailer or footer, no coding-assistant file, no employer name or local path in any revision; 25 pull requests, 0 comments, issues or releases, all clean ([record](docs/measurements/2026-12-14-history-scan.md)) | Rerun on the final history (after the release pull requests) before going public |
-| R4 | End-to-end check from a fresh clone | In progress | Fresh clone of d134c8d, 14 Dec: `npm ci`, the check 589 of 589 with the stores required; real requests through the gateway: Ollama answered; OpenRouter answered (a free model, its usage on the ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter. **Gemini not met:** 22 calls, 0 answers (503 ×16, no first token in time ×3, 429 ×3); the free tier's daily quota (20 requests a day per model) was used up, Google said directly ([record](docs/measurements/2026-12-14-fresh-clone.md)) | One Gemini answer through the gateway on a fresh clone, after the quota resets (08:00 UTC, 15 Dec) |
+| R4 | End-to-end check from a fresh clone | Complete | Fresh clone of `main` at e061168, 21 Dec: `npm ci` (0 vulnerabilities), the check 653 of 653 with the stores required, 0 skipped; real requests through the gateway with budgets, the ledger and telemetry on: Ollama answered; OpenRouter answered (gemma-4-31b, free; usage exact on its ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter; **Gemini answered through the native adapter on `gemini-flash-lite-latest`** (usage exact on the ledger row and on the span, counted in Prometheus). The shipped example's model, `gemini-flash-latest`, answered none of 14 calls (503 ×13, no first token in 110 s ×1); the criterion names no model ([record](docs/measurements/2026-12-21-fresh-clone.md)). The first check, on d134c8d (14 Dec), met three of the four ([record](docs/measurements/2026-12-14-fresh-clone.md)) | — |
 | R5 | Repo public | Pending | Private | Harshan, on release day |
 | R6 | Ship post (decided 14 Dec: one post, kickoff and midpoint folded in, public the same day) | Pending | — | Harshan writes it |
 | R7 | v1 frozen: tag, release notes, final architecture, test results, limitations | Pending | — | After everything above |
@@ -143,6 +145,16 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **21 Dec 2026 (R4, the fresh-clone check, met on `main`):** a fresh clone of e061168 with its own Valkey, Postgres
+  and observability stack: `npm ci` with 0 vulnerabilities; `npm run check` 653 of 653 with the stores required, 0
+  skipped; then real requests through the gateway with budgets, the ledger and telemetry on. Ollama, OpenRouter, a
+  forced 401 failing over to mistral, and Gemini through the native adapter all met, each with its ledger row, trace
+  and count ([record](docs/measurements/2026-12-21-fresh-clone.md)). **The model, stated so the call can be
+  reversed:** Gemini answered on `gemini-flash-lite-latest`. The shipped example's `gemini-flash-latest` answered
+  none of 14 calls today (503 ×13, no first token in 110 s ×1), and the example is unchanged. The criterion names no
+  model, so R4 counts as met; if it must be met on the example's model, R4 goes back to in progress and the count to
+  44 of 49. **R4 Complete: 45 of 49 (92%).** R3 in progress; R5 to R7 pending.
 
 - **21 Dec 2026 (PR #34 merged, the `settle_failed` log name on `main`):** merged at 13:17 UTC (2eedff4); the
   files on `main` are identical to the reviewed commit, f2e5edf. CI on `main` (run 50809286930): 653 of 653 with
