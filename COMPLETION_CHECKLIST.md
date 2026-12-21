@@ -123,6 +123,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | What | Unblocks |
 |---|---|
+| Review the branch `fix/settle-failed-log-name` and say "push": the `settle_failed` log name fixed, tested on the branch, not merged | The last open item in `FAILURES.md` |
 | The repository description on GitHub still says "Design phase" (a setting, not a file) | What goes public with R5 |
 | Approve each pull request, and say "push" | Every merge |
 | Make the repo public and post the ship post on release day | R5, R6 |
@@ -143,6 +144,13 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **21 Dec 2026 (the `settle_failed` log name, on a branch):** a failed settle or release is logged as
+  `settle_failed` again, with `step` saying which; the logger keeps its own time and event name, and its type
+  refuses a field with either name. On `fix/settle-failed-log-name` from 23c09f7: 3 new tests fail on the old
+  code and the typecheck fails on it twice; with the fix, `npm run check` passes (the store suites skipped
+  locally: the stores weren't running). Not a line of this checklist, and not merged: **no count changes, 44
+  of 49 (90%).** R3 and R4 stay in progress; R5 to R7 pending.
 
 - **21 Dec 2026 (PR #32 merged, the three fixes on `main`):** merged at 12:22 UTC (cbb9f63); the files on
   `main` are identical to the reviewed commit, 6ce2f44. CI on `main` (run 50799679864): 649 of 649 with the

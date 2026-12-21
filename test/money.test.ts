@@ -7,7 +7,7 @@ import { beforeEach, describe, it } from "node:test";
 import type { ChatRequest } from "../src/api/chat-request.ts";
 import { parseConfig, resolveRoute } from "../src/config.ts";
 import type { MoneyConfig, ResolvedRoute } from "../src/config.ts";
-import { memoryLogger } from "../src/log.ts";
+import { jsonLogger, memoryLogger } from "../src/log.ts";
 import { createMoney } from "../src/money/money.ts";
 import { rowsFromLog } from "../src/money/replay.ts";
 import type { AttemptToReserve, Hold, Money } from "../src/money/money.ts";
@@ -261,6 +261,32 @@ describe("money", () => {
     await hold.settle({ usage: USAGE, outcome: "ok", detail: "stop" });
     assert.equal(ledger.rows.length, 1);
     assert.equal(events("settle_failed")[0]?.attemptId, hold.attemptId);
+    assert.equal(events("settle_failed")[0]?.step, "settle");
+  });
+
+  it("a failed settle or release is named settle_failed on its JSON line, with which of the two it was", async () => {
+    // The memory logger keeps the name apart from the fields, so only the real JSON line shows a field
+    // replacing the name: before the fix, both lines below said "settle" and "release" (FAILURES.md).
+    const lines: string[] = [];
+    const logged = createMoney({ config: setup().money, store, ledger, log: jsonLogger((line) => lines.push(line)), now: () => clock });
+    const holdFor = async (requestId: string) => {
+      const reservation = await logged.reserve(attempt({ requestId }));
+      assert.equal(reservation.status, "reserved", JSON.stringify(reservation));
+      return (reservation as { hold: Hold }).hold;
+    };
+    const settling = await holdFor("req-settle");
+    const releasing = await holdFor("req-release");
+    store.down = true;
+    await settling.settle({ usage: USAGE, outcome: "ok", detail: "stop" });
+    await releasing.release();
+    const failed = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((entry) => entry.event === "settle_failed");
+    assert.deepEqual(
+      failed.map((entry) => [entry.requestId, entry.step, entry.attemptId]),
+      [
+        ["req-settle", "settle", settling.attemptId],
+        ["req-release", "release", releasing.attemptId],
+      ],
+    );
   });
 
   it("an attempt with less max_tokens left (a continuation) holds less", async () => {
