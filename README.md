@@ -80,39 +80,39 @@ dashboard. v1 is an API with no frontend; its Grafana dashboard is for whoever r
 ## What "done" means, and what was measured
 
 v1 is done when every line here is measured. All eight are; the details and methods are in
-[`NUMBERS.md`](NUMBERS.md), against the fake provider unless it says otherwise. The numbers are from
-`main` at 75ed6b7 ([record](docs/measurements/2026-12-14-main-75ed6b7.md)), except those marked †: they are
-from the release candidate, the same code before two server fixes (PRs #27 and #28).
+[`NUMBERS.md`](NUMBERS.md), against the fake provider unless it says otherwise. Every number here is from
+the code being released, `main` at fc352b6 ([summary](docs/measurements/2026-12-21-release-numbers.md)).
 
-| Done when | Measured (14 Dec 2026) |
+| Done when | Measured (21 Dec 2026) |
 |---|---|
 | A provider killed **before** the first token: zero failed requests | **0 of 2,700** failed, across 9 ways of failing |
-| A provider killed **mid-stream**: the answer completes on another provider, and nobody is charged twice | **0 of 2,400** † failed, across 4 ways of breaking; **0 of 2,400** † when the break and the continuation are in different dialects; **0 of 300** charged twice |
+| A provider killed **mid-stream**: the answer completes on another provider, and nobody is charged twice | **0 of 2,400** failed, across 4 ways of breaking; **0 of 2,400** when the break and the continuation are in different dialects; **0 of 300** charged twice, in each of three runs |
 | A budget cap stops spend: no request starts once a customer's budget is used up | **0 of 50** started after the cap; **$0** over the cap in four bursts of up to 1,500 requests; **0%** of a cap left stuck when 10% of requests crash, in simulated time (24% before crash-safe holds) |
-| Cost per request is queryable by day, customer and feature | **500 of 500** answered requests have ledger rows with customer, feature and cost |
-| At least three task types through one interface | **3** † (summarise, extract to JSON, classify), 360 runs on 60 tickets, on local mistral |
-| A prompt with two versions compared side by side | **3 of 3** † prompt changes compared ticket by ticket on local mistral, with exact McNemar tests |
+| Cost per request is queryable by day, customer and feature | **Every** answered request (493, 516 and 518 in three runs) has ledger rows with customer, feature and cost |
+| At least three task types through one interface | **3** (summarise, extract to JSON, classify), 360 runs on 60 tickets, on local mistral |
+| A prompt with two versions compared side by side | **3 of 3** prompt changes compared ticket by ticket on local mistral, with exact McNemar tests |
 | 100+ recorded requests with full metadata | **210** requests through the real gateway: 180 prompt runs on three local models, and 30 chats on a route whose first target breaks mid-stream (10 failed over part way, 20 went to the second target from the start); **221 of 221** ledger rows complete, trace ID included |
 | A cost-versus-quality chart across the models it routes to | Below: three local models, on 60 labelled tickets |
 
-And what the gateway costs in latency (target: p95 ≤ 40 ms), on the release candidate: **+7.3 / +9.1 ms** at
-the first token (p50 / p95) one request at a time on a route with a fallback (+2.4 / +3.9 ms with one
-target, which skips the word hold-back). Under load, with 100 requests in flight, about half of them through
-the gateway, and about 445 streamed requests a second passing through its one process: **+6.2 / +17.8 ms**
-(+2.6 / +19.2 ms with one target). That was with budgets, keys and telemetry off
-([record](docs/measurements/2026-12-14-rc-latency.md)), and it hasn't been measured again since PRs #27 and
-#28 changed the server. Telemetry added about 0.3 ms on 9 Dec, within the harness's own noise.
+And what the gateway costs in latency (target: p95 ≤ 40 ms): **+7.7 / +9.9 ms** at the first token (p50 /
+p95) one request at a time on a route with a fallback (+2.3 / +4.1 ms with one target, which skips the word
+hold-back). Under load, with 100 requests in flight, about half of them through the gateway, and about 445
+streamed requests a second passing through its one process: **+6.1 / +17.5 ms** (+1.1 / +14.7 ms with one
+target). That was with budgets, keys and telemetry off
+([record](docs/measurements/2026-12-21-release-latency.md)). At 200 in flight the measuring harness's own
+noise was larger than the target, so that level isn't judged. Telemetry added about 0.3 ms on 9 Dec, within
+the harness's own noise.
 
 And when to wake someone: an SLO of 99.5% good requests over 30 days, with three burn-rate alerts that
 promtool tests show firing on synthetic outages and staying quiet on a healthy service
 ([`docs/slo.md`](docs/slo.md)).
 
-![Cost against quality for ticket triage: llama3 46 of 60 right, mistral 45 of 60, deepseek-coder 6.7B 26 of 60, at $0.05–$0.07 per 1,000 runs](docs/measurements/2026-12-14-cost-quality-main-75ed6b7.svg)
+![Cost against quality for ticket triage: llama3 46 of 60 right, mistral 44 of 60, deepseek-coder 6.7B 26 of 60, at $0.05–$0.07 per 1,000 runs](docs/measurements/2026-12-21-cost-quality.svg)
 
 All three fields right on 60 synthetic tickets, with 95% intervals; cost at one reference price, so cost
 differences are token differences. mistral has a head start: the prompt was written on it, against 40 of the
 60 tickets. Numbers on these three local models only;
-[the record](docs/measurements/2026-12-14-telemetry-main-75ed6b7.md) has the rest, and `NUMBERS.md` keeps the
+[the record](docs/measurements/2026-12-21-telemetry.md) has the rest, and `NUMBERS.md` keeps the
 9 Dec figures on 40 tickets.
 
 ## Why build this when LiteLLM, Portkey and OpenRouter exist
