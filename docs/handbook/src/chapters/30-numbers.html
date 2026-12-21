@@ -10,26 +10,26 @@
   <div class="tbl-wrap">
     <table>
       <tr><th>Metric</th><th>Target</th><th>Measured</th><th>Caveat</th></tr>
-      <tr><td>Failed requests: provider dies before the first token</td><td>0</td><td><span class="pill good">0 of 2,700</span></td><td>Fake provider, 9 ways; rerun with a dated record 10 Dec</td></tr>
-      <tr><td>Failed requests: provider dies mid-stream</td><td>0</td><td><span class="pill good">0 of 2,400</span></td><td>Fake; also 0 of 2,400 across dialects; records 10 Dec</td></tr>
-      <tr><td>Requests charged twice after a failover</td><td>0</td><td><span class="pill good">0 of 300</span></td><td>Fake; ledger matched against the gateway's log</td></tr>
-      <tr><td>Time to detect a stalled stream</td><td>Limit + ≤ 50 ms</td><td><span class="pill good">Limit + 2 to 4 ms</span></td><td>8,002–8,004 ms with the default 8 s limit (release candidate, 14 Dec); restated at checkpoint 1</td></tr>
+      <tr><td>Failed requests: provider dies before the first token</td><td>0</td><td><span class="pill good">0 of 2,700</span></td><td>Fake provider, 9 ways; again on the release code, 21 Dec</td></tr>
+      <tr><td>Failed requests: provider dies mid-stream</td><td>0</td><td><span class="pill good">0 of 2,400</span></td><td>Fake; also 0 of 2,400 across dialects; again on the release code, 21 Dec</td></tr>
+      <tr><td>Requests charged twice after a failover</td><td>0</td><td><span class="pill good">0 of 300</span></td><td>Fake; ledger matched against the gateway's log; three runs on the release code, 21 Dec</td></tr>
+      <tr><td>Time to detect a stalled stream</td><td>Limit + ≤ 50 ms</td><td><span class="pill good">Limit + 1 to 4 ms</span></td><td>8,001–8,004 ms with the default 8 s limit (release code, 21 Dec); restated at checkpoint 1</td></tr>
       <tr><td>Calls to a target while its circuit is open</td><td>0</td><td><span class="pill good">0</span></td><td>10 calls to trip, then 1 per probe</td></tr>
-      <tr><td>Clean joins, continuing by prefill</td><td>≥ 95% (proposed)</td><td><span class="pill good">52 / 54 (96%)</span></td><td>Real models, with the join cleaner; without it 51 / 54. By instruction: 15 → 43 of 54</td></tr>
-      <tr><td>Requests with cost, customer and feature</td><td>100%</td><td><span class="pill good">100%</span></td><td>Release candidate, three runs: 501 of 501, 507 of 507, 492 of 492 (9 Dec: 504 of 504). The schema refuses a row without them</td></tr>
+      <tr><td>Clean joins, continuing by prefill</td><td>≥ 95%</td><td><span class="pill good">52 / 54 (96%)</span></td><td>Real models, with the join cleaner, release code, 21 Dec; without it 51 / 54. By instruction: 15 → 45 of 54 (43 on 14 Dec). Temperature 0 didn't repeat word for word across days</td></tr>
+      <tr><td>Requests with cost, customer and feature</td><td>100%</td><td><span class="pill good">100%</span></td><td>Release code, 21 Dec, three runs: 493 of 493, 516 of 516, 518 of 518 (9 Dec: 504 of 504). The schema refuses a row without them</td></tr>
       <tr><td>Requests started after the budget is used up</td><td>0</td><td><span class="pill good">0 of 50</span></td><td></td></tr>
       <tr><td>Overspend past a cap</td><td>≤ 1 request's max</td><td><span class="pill good">$0</span></td><td>Four bursts; also at 10× volume</td></tr>
-      <tr><td>Budget stuck after crashes</td><td>0</td><td><span class="pill good">0% of the cap</span></td><td>Exercise 4, 14 Dec, three runs (before: 24%; 32% on 9 Dec)</td></tr>
-      <tr><td>Adversarial inputs that change a decision</td><td>0 of 30</td><td><span class="pill good">0 of 30</span></td><td>Exercise 6's 10 included (14 Dec)</td></tr>
-      <tr><td>Planted personal data reaching a provider</td><td>0</td><td><span class="pill good">0 of 63</span></td><td>15 Dec: 29 split forms added (28 through before). 0 of 34 on the release candidate, 15 of them disguised. Names and addresses not caught, by design</td></tr>
-      <tr><td>Redacting the largest message (200,000 characters)</td><td>linear, ≤ 40 ms</td><td><span class="pill good">29 ms</span></td><td>15 Dec, worst of 20 shapes (23 ms on the release candidate, six shapes). Was quadratic: 3.9 s for 80,000 letters</td></tr>
+      <tr><td>Budget stuck after crashes</td><td>0</td><td><span class="pill good">0% of the cap</span></td><td>Release code, 21 Dec, three runs (before exercise 4: 24%; 32% on 9 Dec)</td></tr>
+      <tr><td>Adversarial inputs that change a decision</td><td>0 of 30</td><td><span class="pill good">0 of 30</span></td><td>Exercise 6's 10 included; again on the release code, 21 Dec</td></tr>
+      <tr><td>Planted personal data reaching a provider</td><td>0</td><td><span class="pill good">0 of 63</span></td><td>29 split forms added 15 Dec (28 through before); 0 of 63 again on the release code, 21 Dec, 15 of them disguised. Names and addresses not caught, by design</td></tr>
+      <tr><td>Redacting the largest message (200,000 characters)</td><td>linear, ≤ 40 ms</td><td><span class="pill good">32 ms</span></td><td>Release code, 21 Dec, worst of 16 shapes (<code>4111 </code> repeated; 29 ms on 15 Dec). The thinnest margin of any row. Was quadratic: 3.9 s for 80,000 letters</td></tr>
       <tr><td>Log lines with content or keys</td><td>0</td><td><span class="pill good">0</span></td><td></td></tr>
       <tr><td>Time for a revoked key to stop working</td><td>≤ 5 s</td><td><span class="pill good">≤ 5.000 s</span></td><td>The key cache</td></tr>
-      <tr><td>Latency added, p50 / p95</td><td>≤ 15 / ≤ 40 ms</td><td><span class="pill good">+7.3 / +9.1 ms</span> first token</td><td>Release candidate, 14 Dec, a route with a fallback; +2.4 / +3.9 ms with one target (no hold-back). On real mistral the hold-back adds +96 / +107 ms to the first visible character (Stop 6), only on routes that can continue</td></tr>
-      <tr><td>Latency added under load, p95</td><td>≤ 40 ms</td><td><span class="pill good">+17.8 ms</span> at ~445 req/s</td><td>First token, release candidate, 14 Dec, 100 in flight, with a fallback (+19.2 ms with one target); 200 not judged (harness noise 39 to 44 ms). 9 Dec: +12.6 ms at ~950 req/s</td></tr>
-      <tr><td>Outputs that break their prompt's rules</td><td>0</td><td><span class="pill good">0 of 360</span></td><td>With exercise 5's checks, 11 Dec (before: 6 of 360; 2 of 240 on 40 tickets, 9 Dec). 6 repairs, all valid</td></tr>
-      <tr><td>Cost row → trace</td><td>100%</td><td><span class="pill good">210 of 210</span></td><td>On main after the shutdown fix, 14 Dec (9 Dec: 150 of 150)</td></tr>
-      <tr><td>Requests counted by the metrics</td><td>equal</td><td><span class="pill good">212 of 212</span></td><td>On main after the shutdown fix, 14 Dec; the release candidate missed one, 211 of 212 (9 Dec: 152 of 152)</td></tr>
+      <tr><td>Latency added, p50 / p95</td><td>≤ 15 / ≤ 40 ms</td><td><span class="pill good">+7.7 / +9.9 ms</span> first token</td><td>Release code, 21 Dec, a route with a fallback; +2.3 / +4.1 ms with one target (no hold-back). On real mistral the hold-back adds +96 / +107 ms to the first visible character (Stop 6), only on routes that can continue</td></tr>
+      <tr><td>Latency added under load, p95</td><td>≤ 40 ms</td><td><span class="pill good">+17.5 ms</span> at ~445 req/s</td><td>First token, release code, 21 Dec, 100 in flight, with a fallback (+14.7 ms with one target; +19.1 ms whole answer); 200 not verified (harness noise 82 ms). 9 Dec: +12.6 ms at ~950 req/s</td></tr>
+      <tr><td>Outputs that break their prompt's rules</td><td>0</td><td><span class="pill good">0 of 360</span></td><td>With exercise 5's checks (before: 6 of 360; 2 of 240 on 40 tickets, 9 Dec). Release code, 21 Dec: 7 repairs, all valid</td></tr>
+      <tr><td>Cost row → trace</td><td>100%</td><td><span class="pill good">210 of 210</span></td><td>Release code, 21 Dec, every span there (9 Dec: 150 of 150)</td></tr>
+      <tr><td>Requests counted by the metrics</td><td>equal</td><td><span class="pill good">212 of 212</span></td><td>Release code, 21 Dec; the release candidate missed one, 211 of 212, fixed in PR #27 (9 Dec: 152 of 152)</td></tr>
     </table>
   </div>
 
@@ -47,7 +47,7 @@
 
   <h2>Limits of one process</h2>
   <ul>
-    <li><strong>Within target at about 445 streamed requests a second</strong> on 14 Dec (100 in flight, 10-token answers); about 950 on 9 Dec, when the harness was quiet at 200.</li>
+    <li><strong>Within target at about 445 streamed requests a second</strong> on 14 and 21 Dec (100 in flight, 10-token answers); about 950 on 9 Dec, when the harness was quiet at 200.</li>
     <li>Breakers aren't shared: each process needs up to 10 calls to learn a dead target.</li>
   </ul>
 </section>

@@ -151,11 +151,11 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
 
 ## Scaling and limits (budgets, keys and telemetry off)
 
-- **One process, one core.** On the release candidate (14 Dec), up to 100 requests in flight, about 445 streamed
-  requests a second (10-token answers), the gateway adds +6.2 / +17.8 ms to the first token (p50 / p95) on a
-  route with a fallback, where the unfinished word is held back, and +2.6 / +19.2 ms on a route with one
-  target. 200 in flight couldn't be judged (the harness's own noise was 39 to 44 ms, about the target).
-  [Record](measurements/2026-12-14-rc-latency.md). Not measured again since. On 9 Dec, before checkpoint 1, it was within target at about
+- **One process, one core.** On the release code (fc352b6, 21 Dec), up to 100 requests in flight, about 445
+  streamed requests a second (10-token answers), the gateway adds +6.1 / +17.5 ms to the first token (p50 / p95)
+  on a route with a fallback, where the unfinished word is held back, and +1.1 / +14.7 ms on a route with one
+  target. 200 in flight couldn't be judged (the harness's own noise was 82 ms, twice the target; 39 to 44 ms on
+  14 Dec). [Record](measurements/2026-12-21-release-latency.md). On 9 Dec, before checkpoint 1, it was within target at about
   950 a second, under half a core, reaching one full core near 2,000 a second.
   [Record](measurements/2026-12-09-load.md).
 - **Scaling out is more processes behind a load balancer.** What they share is already outside the process:
