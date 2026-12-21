@@ -151,7 +151,7 @@ required (649 of 649).
 
 ## 21 Dec 2026 (log field names)
 
-On the branch `fix/settle-failed-log-name`; not merged yet.
+Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores required (653 of 653).
 
 - **The logger owns `ts` and `event`.** A field can't take either name: the type refuses it, and
   `jsonLogger` writes both first and lets nothing replace them, so a spread of a wider object can't either.
