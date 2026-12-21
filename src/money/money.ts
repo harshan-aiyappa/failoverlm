@@ -152,12 +152,12 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
       // An offline hold never reached Valkey: settling it only adds the spend.
       const heldMicros = wentOffline ? 0 : micros;
       let done = false;
-      const settleCounters = async (actualMicros: number, event: "settle" | "release") => {
+      const settleCounters = async (actualMicros: number, step: "settle" | "release") => {
         try {
           await store.settle(scopes, { id: attemptId, micros: heldMicros }, actualMicros, now());
         } catch (error) {
           // The hold expires on its own; the rebuild from the ledger puts the spend back.
-          log("settle_failed", { ...where, event, error: errorName(error), holdMicros: heldMicros, actualMicros });
+          log("settle_failed", { ...where, step, error: errorName(error), holdMicros: heldMicros, actualMicros });
         }
       };
 

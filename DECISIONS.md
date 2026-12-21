@@ -148,3 +148,12 @@ required (649 of 649).
   ([record](docs/measurements/2026-12-15-rate-limits.md), ADR 0008 decision 2a).
 - **Gemini's wait is read from the body too.** With a header and a body, the longer wait is used, because
   each means "at least this long". The 1 s to 10 min limits and the 30 s default stay (ADR 0008 decision 2b).
+
+## 21 Dec 2026 (log field names)
+
+On the branch `fix/settle-failed-log-name`; not merged yet.
+
+- **The logger owns `ts` and `event`.** A field can't take either name: the type refuses it, and
+  `jsonLogger` writes both first and lets nothing replace them, so a spread of a wider object can't either.
+  A failed settle's own field is now `step` (`settle` or `release`). Renaming the field alone would have
+  fixed this line and left the next one open (FAILURES.md).
