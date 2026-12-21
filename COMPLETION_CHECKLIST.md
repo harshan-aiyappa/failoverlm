@@ -117,7 +117,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 |---|---|---|---|---|
 | R1 | Open-source licence | Complete | `LICENSE`, Apache-2.0 | — |
 | R2 | `.env.example`; no secret in any merged change | Complete | GitGuardian passes on every pull request | — |
-| R3 | Secret and attribution scan of the whole history | In progress | Passed again 14 Dec on the release candidate's history (48 refs, 111 commits, to d134c8d): gitleaks 8.28 found no leaks (86 commits with changes; the other 25 are GitHub merges); every author and committer is Harshan (gmail, or GitHub's noreply on merges); no AI trailer or footer, no coding-assistant file, no employer name or local path in any revision; 25 pull requests, 0 comments, issues or releases, all clean ([record](docs/measurements/2026-12-14-history-scan.md)) | Rerun on the final history (after the release pull requests) before going public |
+| R3 | Secret and attribution scan of the whole history | In progress | Passed again 21 Dec on the history to 580b12b (72 refs, 145 commits, after the NUMBERS rerun): gitleaks 8.30 found no leaks (107 commits with changes; the other 38 are merges); every author and committer is Harshan (gmail, or GitHub's noreply on GitHub merges); no AI trailer or footer in any message, no coding-assistant or `.env` file in any of 287 paths, no employer name, work domain, local path or key shape in any of 840 file revisions; 37 pull requests, 0 comments, issues or releases, all clean ([record](docs/measurements/2026-12-21-history-scan.md)). Before: clean on 14 Dec, to d134c8d ([record](docs/measurements/2026-12-14-history-scan.md)) | Rerun on the final history: after the release pull request (R7), right before going public (R5) |
 | R4 | End-to-end check from a fresh clone | Complete | Fresh clone of `main` at e061168, 21 Dec: `npm ci` (0 vulnerabilities), the check 653 of 653 with the stores required, 0 skipped; real requests through the gateway with budgets, the ledger and telemetry on: Ollama answered; OpenRouter answered (gemma-4-31b, free; usage exact on its ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter; **Gemini answered through the native adapter on `gemini-flash-lite-latest`** (usage exact on the ledger row and on the span, counted in Prometheus). The shipped example's model, `gemini-flash-latest`, answered none of 14 calls (503 ×13, no first token in 110 s ×1); the criterion names no model ([record](docs/measurements/2026-12-21-fresh-clone.md)). The first check, on d134c8d (14 Dec), met three of the four ([record](docs/measurements/2026-12-14-fresh-clone.md)) | — |
 | R5 | Repo public | Pending | Private | Harshan, on release day |
 | R6 | Ship post (decided 14 Dec: one post, kickoff and midpoint folded in, public the same day) | Pending | — | Harshan writes it |
@@ -147,6 +147,11 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **21 Dec 2026 (the history scan, R3, again):** the whole history GitHub holds, to 580b12b (after PR #37), scanned
+  again: clean in every check ([record](docs/measurements/2026-12-21-history-scan.md)). **R3 stays in progress:**
+  its criterion is the final history, and the release pull request (R7) and this record's own pull request add
+  commits after it, so it is run once more right before going public. **No count changes: 45 of 49 (92%).**
 
 - **21 Dec 2026 (every NUMBERS row on the release code):** all 26 rows measured again on `main` at fc352b6, the
   code being released (release gate item 3): **26 of 26 met** ([summary](docs/measurements/2026-12-21-release-numbers.md)). The last full
