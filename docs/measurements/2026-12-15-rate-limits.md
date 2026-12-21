@@ -144,3 +144,10 @@ before this change; header only, malformed and missing pass on both, so those be
 - A wait longer than needed keeps Gemini out of a route for up to 10 minutes when it might have answered (seen
   once, above). A route with another target still answers; one with only Gemini returns 429 for that time.
 - Nobody has seen Google send both a header and a body wait; that rule is a choice, tested only on the fake.
+
+## On `main`, after the merge
+
+PR #32 was merged on 21 Dec at 12:22 UTC (cbb9f63). The files on `main` are identical to the reviewed
+commit, 6ce2f44. CI on `main` (run 50799679864) ran the whole suite with the stores required: 649 of 649,
+0 skipped, the tests above included. The numbers above were not measured again on `main`; its code is the
+code they were measured on.

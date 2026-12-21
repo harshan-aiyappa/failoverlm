@@ -105,3 +105,10 @@ shapes.
   addresses, bank and passport numbers.
 
 The fuzzing, over-redaction and timing scripts were throwaway ones; the forms and the time limit are in the tests.
+
+## On `main`, after the merge
+
+PR #32 was merged on 21 Dec at 12:22 UTC (cbb9f63). The files on `main` are identical to the reviewed
+commit, 6ce2f44. CI on `main` (run 50799679864) ran the whole suite with the stores required: 649 of 649,
+0 skipped, the tests above included. The numbers above were not measured again on `main`; its code is the
+code they were measured on.
