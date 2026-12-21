@@ -80,4 +80,14 @@ Amended with exercise 6 (14 Dec 2026), measured in
     pattern took 3.9 s on 80,000 letters with the event loop blocked; 200,000 characters now take
     23 ms in the worst shape tried, and a test fails above 500 ms.
 
-Still open before this is accepted: the explain-back of exercise 6.
+Amended 15 Dec 2026 (approved by Harshan for v1), measured in
+[`docs/measurements/2026-12-15-redaction-split-numbers.md`](../measurements/2026-12-15-redaction-split-numbers.md):
+
+11. **A number keeps its groups across a line break, wide spaces or mixed separators, and is found with
+    another number beside it** (decision 5, the same kinds and checksums). Before, a card wrapped once, or
+    followed by its expiry date, went through. Over-redaction is kept down by context: no joining across a
+    line that starts with a date or a time, none in a column of plain numbers or a table row. Two numbers
+    that meet at a wrapped line can still be taken for one; restore gives the caller their text back.
+    The worst shape tried now takes 29 ms.
+
+(Until 14 Dec 2026 this record waited on the explain-back of exercise 6. That moved to the study phase, and the record was accepted.)

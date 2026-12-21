@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { classify, DEFAULT_RATE_LIMIT_COOL_DOWN_MS } from "../src/routing/failures.ts";
 import type { AttemptFailure } from "../src/routing/failures.ts";
 import { createHealth } from "../src/routing/health.ts";
-import { createRetryBudget, fullJitterMs, parseRetryAfterMs } from "../src/routing/retry.ts";
+import { createRetryBudget, fullJitterMs, longerWaitMs, parseRetryAfterMs } from "../src/routing/retry.ts";
 
 describe("retry rules", () => {
   it("full jitter: anywhere from 0 up to min(cap, base × 2^attempt)", () => {
@@ -26,6 +26,15 @@ describe("retry rules", () => {
     assert.equal(parseRetryAfterMs(null, now), undefined);
     assert.equal(parseRetryAfterMs("soon", now), undefined);
     assert.equal(parseRetryAfterMs("-5", now), undefined);
+  });
+
+  it("a wait in the header and in the body: the longer, so both are kept; one alone is taken as it is", () => {
+    assert.equal(longerWaitMs(7_000, 42_000), 42_000);
+    assert.equal(longerWaitMs(42_000, 7_000), 42_000);
+    assert.equal(longerWaitMs(0, 7_000), 7_000);
+    assert.equal(longerWaitMs(7_000, undefined), 7_000);
+    assert.equal(longerWaitMs(undefined, 0), 0);
+    assert.equal(longerWaitMs(undefined, undefined), undefined);
   });
 
   it("the budget allows a burst, then about one retry per ten requests", () => {
@@ -90,6 +99,12 @@ describe("error classes", () => {
     assert.equal(classify(status(429, 86_400_000)).coolDownMs, 600_000);
     assert.equal(classify(status(503)).coolDownMs, undefined, "only a 429 rests the account");
   });
+
+  it("a 429 rests the whole account unless the provider said the limit is this model's", () => {
+    assert.equal(classify(status(429)).coolDownScope, "account");
+    const oneModel: AttemptFailure = { kind: "status", status: 429, retryAfterMs: 7_000, limitScope: "model" };
+    assert.deepEqual(classify(oneModel), { health: "neutral", then: "next", coolDownMs: 7_000, coolDownScope: "model", code: "upstream_rate_limited" });
+  });
 });
 
 describe("health", () => {
@@ -112,5 +127,20 @@ describe("health", () => {
     assert.equal(health.restingUntil("openrouter", 1_000), 5_000);
     assert.equal(health.restingUntil("ollama", 1_000), undefined);
     assert.equal(health.restingUntil("openrouter", 5_000), undefined, "over at its end");
+  });
+
+  it("rests one model without resting its account, and an account's rest covers all its models", () => {
+    const health = createHealth();
+    health.coolDown("openrouter", 5_000, "a");
+    health.coolDown("openrouter", 2_000, "a");
+    assert.equal(health.restingUntil("openrouter", 1_000, "a"), 5_000, "never shortened");
+    assert.equal(health.restingUntil("openrouter", 1_000, "b"), undefined, "the other model is free");
+    assert.equal(health.restingUntil("openrouter", 1_000), undefined, "and so is the account");
+    assert.equal(health.restingUntil("other", 1_000, "a"), undefined, "and the same model elsewhere");
+    health.coolDown("openrouter", 3_000);
+    assert.equal(health.restingUntil("openrouter", 1_000, "b"), 3_000);
+    assert.equal(health.restingUntil("openrouter", 1_000, "a"), 5_000, "the later of the two");
+    assert.equal(health.restingUntil("openrouter", 3_000, "b"), undefined);
+    assert.equal(health.restingUntil("openrouter", 5_000, "a"), undefined, "over at its end");
   });
 });

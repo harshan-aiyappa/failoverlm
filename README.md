@@ -164,8 +164,8 @@ budgets and secure configs all have a `hosted-free` route on OpenRouter, so as s
 The `default` route needs [Ollama](https://ollama.com) running, with `mistral` and `llama3` pulled; the
 `test` route needs `npm run fake` in another terminal. `measure:joins` and `measure:telemetry` also use
 `deepseek-coder:6.7b`. The budgets and secure configs, and `money:rebuild`, also need
-`docker compose up -d`; `.env.example` has their local addresses (its `OLLAMA_BASE_URL` isn't read: Ollama's
-address is in the config). `money:rebuild` reads the budgets config, so pass it your copy too if you made one.
+`docker compose up -d`; `.env.example` has their local addresses (Ollama's address is in the config).
+`money:rebuild` reads the budgets config, so pass it your copy too if you made one.
 
 ```bash
 npm install
@@ -238,10 +238,11 @@ late for headers: the error arrives as an event in the stream.
 On every route that doesn't say `"personalData": "send"`, some personal data in the messages is replaced with
 placeholders (`<EMAIL_1>`) before any provider sees it, and put back in the reply: emails, card, Aadhaar and PAN
 numbers, and phone numbers that start with a `+` country code or have an Indian format. Some disguises are caught too
-(full-width digits, zero-width spaces, dots between groups of digits, internationalised and spelled-out
-addresses), in time linear in the text. Anything else gets through, for example names, street addresses, bank or
-passport numbers, most other phone formats, a number wrapped onto a second line or split by both dots and
-spaces, and the `stop` strings. It's a safety net, not a guarantee.
+(full-width digits, zero-width spaces, groups split by a line break, wide spaces or mixed separators,
+internationalised and spelled-out addresses), in time linear in the text. Anything else gets through, for
+example names, street addresses, bank or passport numbers, most other phone formats, a number split by a blank
+line or a quoted reply's `>`, a number in a table row, and the `stop` strings
+([record](docs/measurements/2026-12-15-redaction-split-numbers.md)). It's a safety net, not a guarantee.
 
 Registered prompts (in `prompts/`, one file per version) run through `POST /v1/prompts/run`, for
 summarising, extracting to JSON and classifying alike:

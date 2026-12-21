@@ -36,7 +36,7 @@ import { createMemoryKeyStore } from "../src/testing/memory-keys.ts";
 import type { MemoryKeyStore } from "../src/testing/memory-keys.ts";
 import { createMemoryBudgetStore, createMemoryLedger } from "../src/testing/memory-money.ts";
 import type { MemoryLedger } from "../src/testing/memory-money.ts";
-import { DISGUISED, PLANTED } from "./fixtures/personal-data.ts";
+import { BESIDE, DISGUISED, PLANTED, SPLIT } from "./fixtures/personal-data.ts";
 import { parseSse, textOf } from "./helpers/sse.ts";
 
 const EMAIL = "priya.sharma@example.com";
@@ -329,6 +329,37 @@ describe("security at the gateway", () => {
       const reached = DISGUISED.filter(({ value }, i) => sent[i]?.includes(foldForMatching(value)) !== false).map(({ kind, how }) => `${kind}, ${how}`);
       assert.deepEqual(reached, [], "disguised values that reached the provider");
       SECRETS.push(...DISGUISED.map(({ value }) => value));
+    });
+
+    it(`keeps every split number (${SPLIT.length}: wrapped lines, wide spaces, tabs, mixed separators) from the provider, restores it, and logs none of it`, async () => {
+      const { key } = await newKey();
+      for (const { kind, how, value } of SPLIT) {
+        fake.script("primary", { text: `Noted <${kind.toUpperCase()}_1>.` });
+        const { res, text } = await chat(key, { messages: [{ role: "user", content: `Please update my details: ${value}. Thanks.` }] });
+        assert.equal(res.status, 200);
+        const reply = JSON.parse(text) as { choices: { message: { content: string } }[] };
+        assert.equal(reply.choices[0]?.message.content, `Noted ${value}.`, `${kind}, ${how}: restored as typed`);
+      }
+      // No group of the number may be left, not only the number as typed: before, a wrapped one could lose just its first line.
+      const sent = fake.requests.map((request) => foldForMatching(request.body.messages.map((message) => message.content).join("\n")));
+      assert.equal(sent.length, SPLIT.length);
+      assert.deepEqual(SPLIT.filter((_, i) => /\d{3}/.test(sent[i] ?? "000")).map(({ kind, how }) => `${kind}, ${how}`), [], "digits that reached the provider");
+      const lines = log.entries.map((entry) => JSON.stringify(entry));
+      assert.ok(lines.length > 0);
+      for (const { kind, how, value } of SPLIT) {
+        const typed = JSON.stringify(value).slice(1, -1);
+        assert.ok(!lines.some((line) => line.includes(typed)), `${kind}, ${how}: in a log line`);
+      }
+      SECRETS.push(...SPLIT.map(({ value }) => value));
+    });
+
+    it(`keeps a number from the provider when another number is beside it (${BESIDE.length} cases)`, async () => {
+      const { key } = await newKey();
+      for (const { text } of BESIDE) {
+        fake.script("primary", { text: "Noted." });
+        assert.equal((await chat(key, { messages: [{ role: "user", content: text }] })).res.status, 200);
+      }
+      assert.deepEqual(fake.requests.map((request) => request.body.messages.at(-1)?.content), BESIDE.map(({ out }) => out));
     });
 
     it("comes back restored in a stream, where the fake sends <, EMAIL_1 and > as separate chunks", async () => {

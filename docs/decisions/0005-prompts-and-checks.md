@@ -114,4 +114,4 @@ fixed (`account` → `billing`) and its priority went `medium` → `high`, so th
 still wrong. Checks prove a reply is well-formed, not right; that's the eval's job.
 [Record](../measurements/2026-12-11-prompts-mistral-checks.md).
 
-Still open before this is accepted: the explain-back of exercise 5.
+(Until 14 Dec 2026 this record waited on the explain-back of exercise 5. That moved to the study phase, and the record was accepted.)

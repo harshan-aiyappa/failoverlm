@@ -9,7 +9,7 @@
   <figure class="info">
     <figcaption><span class="info-tag">Flow</span> The line every request rides</figcaption>
     <ol class="pipe">
-      <li><b>Caller</b><span>any OpenAI client</span></li>
+      <li><b>Caller</b><span>an OpenAI-style chat request</span></li>
       <li><b>API + guard</b><span>key, size, schema, route</span><em class="exit">4xx here</em></li>
       <li><b>Router</b><span>route name → chain of targets</span></li>
       <li class="hot"><b>Chain walk</b><span>try targets in order, one deadline</span></li>

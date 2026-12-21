@@ -15,7 +15,9 @@
  * handed back as `refused` for the chain to decide (checkpoint 2).
  *
  * An error status is read by the status, unless the dialect knows the body:
- * Gemini sends a bad key as 400, which would otherwise stop the chain.
+ * Gemini sends a bad key as 400, which would otherwise stop the chain. A 429's
+ * body can say whose limit was hit and how long to wait; it gets a short time of
+ * its own to arrive, so a provider that stalls there can't hold up the next target.
  *
  * The timer is also the only reliable end to a dead connection. In testing
  * (Node 24.14.1), fetch resolved a 200 and then never reported a TCP reset
@@ -27,7 +29,7 @@ import type { Env, ResolvedTarget } from "../config.ts";
 import { dialectOf } from "../providers/dialect.ts";
 import type { StreamEvent, StreamParser } from "../stream/sse-parser.ts";
 import type { AttemptFailure } from "./failures.ts";
-import { parseRetryAfterMs } from "./retry.ts";
+import { longerWaitMs, parseRetryAfterMs } from "./retry.ts";
 
 /** Why an upstream call was cut off by the gateway. */
 export type CutReason = "first_token_timeout" | "token_gap_timeout" | "deadline" | "finished";
@@ -67,6 +69,8 @@ export interface AttemptOptions {
 
 /** The most of an error body read to look for a case the dialect knows. */
 const MAX_ERROR_BODY_BYTES = 16_384;
+/** The longest wait for a 429's body. Past it, the headers alone decide. */
+const MAX_RATE_LIMIT_BODY_MS = 1_000;
 
 export async function startAttempt(options: AttemptOptions): Promise<AttemptStart> {
   const { target, request, env, clientSignal, firstTokenTimeoutMs, deadlineAt } = options;
@@ -116,12 +120,23 @@ export async function startAttempt(options: AttemptOptions): Promise<AttemptStar
   }
 
   if (!response.ok) {
-    const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
-    const body = dialect.readError === undefined ? undefined : await readSome(response, MAX_ERROR_BODY_BYTES);
+    const headerWaitMs = parseRetryAfterMs(response.headers.get("retry-after"));
+    const rateLimited = response.status === 429 && dialect.readRateLimit !== undefined;
+    const body =
+      rateLimited || dialect.readError !== undefined
+        ? await readSome(response, MAX_ERROR_BODY_BYTES, rateLimited ? MAX_RATE_LIMIT_BODY_MS : undefined)
+        : undefined;
     if (body === undefined) await response.body?.cancel().catch(() => undefined);
     if (clientSignal.aborted) return end({ status: "client_closed", responded: false });
     const known = body === undefined ? undefined : dialect.readError?.(response.status, body);
-    return failed({ kind: "status", status: response.status, retryAfterMs, ...(known !== undefined ? { known } : {}) });
+    const limit = rateLimited ? dialect.readRateLimit?.(response.headers, body ?? "") : undefined;
+    return failed({
+      kind: "status",
+      status: response.status,
+      retryAfterMs: longerWaitMs(headerWaitMs, limit?.retryAfterMs),
+      ...(known !== undefined ? { known } : {}),
+      ...(limit !== undefined ? { limitScope: limit.scope } : {}),
+    });
   }
   if (response.body === null) return failed({ kind: "stream_broke", how: "upstream_ended_early" });
 
@@ -159,10 +174,15 @@ export async function startAttempt(options: AttemptOptions): Promise<AttemptStar
   return failed({ kind: "empty_answer" });
 }
 
-/** Up to `limit` bytes of a body as text, then the rest is dropped. Undefined if it can't be read. */
-async function readSome(response: Response, limit: number): Promise<string | undefined> {
+/**
+ * Up to `limit` bytes of a body as text, then the rest is dropped. Undefined if it can't be read.
+ * With `withinMs`, whatever has arrived by then.
+ */
+async function readSome(response: Response, limit: number, withinMs?: number): Promise<string | undefined> {
   if (response.body === null) return undefined;
   const reader = response.body.getReader();
+  // Cancelling ends the pending read as if the body had finished.
+  const timer = withinMs === undefined ? undefined : setTimeout(() => void reader.cancel().catch(() => undefined), withinMs);
   const parts: Uint8Array[] = [];
   let size = 0;
   try {
@@ -175,6 +195,7 @@ async function readSome(response: Response, limit: number): Promise<string | und
   } catch {
     return undefined;
   } finally {
+    clearTimeout(timer);
     await reader.cancel().catch(() => undefined);
   }
   return new TextDecoder().decode(Buffer.concat(parts).subarray(0, limit));

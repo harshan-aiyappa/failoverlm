@@ -137,6 +137,20 @@ describe("fake provider", () => {
       assert.equal(body.error.code, 429);
     });
 
+    it("returns a 429 as OpenRouter sends it: its own limit in headers, a provider's in the body", async () => {
+      fake.script("m", { status: 429, rateLimit: "account" }, { status: 429, rateLimit: "upstream", retryAfterSeconds: 7 });
+      const own = await chat({ model: "m", stream: true });
+      assert.equal(own.status, 429);
+      assert.equal(own.headers.get("x-ratelimit-remaining"), "0");
+      assert.deepEqual(((await own.json()) as { error: { metadata: unknown } }).error.metadata, { error_type: "rate_limit_exceeded" });
+      const upstream = await chat({ model: "m", stream: true });
+      assert.equal(upstream.status, 429);
+      assert.equal(upstream.headers.get("x-ratelimit-remaining"), null);
+      assert.equal(upstream.headers.get("retry-after"), "7");
+      const { error } = (await upstream.json()) as { error: { metadata: Record<string, unknown> } };
+      assert.equal(error.metadata.limit_source, "upstream_provider_shared_pool");
+    });
+
     it("returns 503 without Retry-After when none is scripted", async () => {
       fake.script("m", { status: 503 });
       const res = await chat({ model: "m", stream: true });
@@ -301,6 +315,7 @@ describe("fake provider", () => {
         ["not json", "x-fake-scenario is not valid JSON"],
         ['{"failMode":"explode"}', 'x-fake-scenario: scenario field "failMode" must be one of error-event, end-early, reset, stall'],
         ['{"badUsage":"zero"}', 'x-fake-scenario: scenario field "badUsage" must be one of null, text, negative, fraction, missing, huge'],
+        ['{"rateLimit":"mine"}', 'x-fake-scenario: scenario field "rateLimit" must be one of account, upstream'],
         ['{"delay":5}', 'x-fake-scenario: unknown scenario field "delay"'],
         ['{"tokenDelayMs":-1}', 'x-fake-scenario: scenario field "tokenDelayMs" must be a whole number, 0 or more'],
       ] as const) {
@@ -402,6 +417,10 @@ describe("fake provider, Gemini mode", () => {
     const limited = await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ status: 429 }) });
     assert.equal(limited.status, 429);
     assert.deepEqual(await limited.json(), { error: { code: 429, message: "scripted error 429", status: "RESOURCE_EXHAUSTED" } });
+
+    const withWait = await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ status: 429, retryDelay: "77186s" }) });
+    assert.equal(withWait.headers.get("retry-after"), null, "Google sends the wait in the body only");
+    assert.deepEqual(((await withWait.json()) as { error: { details: unknown } }).error.details, [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "77186s" }]);
 
     const broken = await eventsOf(await generate("g", {}, { [SCENARIO_HEADER]: JSON.stringify({ failAfterTokens: 2 }) }));
     assert.deepEqual(broken.at(-1)?.error, { code: 500, message: "Provider disconnected unexpectedly", status: "INTERNAL" });

@@ -21,7 +21,7 @@ npm run gateway -- --config config/failoverlm.budgets.example.json
 curl -s http://127.0.0.1:8080/health
 curl -s http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/json' \
   -d '{"model":"default","messages":[{"role":"user","content":"Say hello in five words."}]}'</code></pre>
-  <p class="small muted">Store URLs are also in <code>.env.example</code> (copy to <code>.env</code>). Any OpenAI client works: base URL http://127.0.0.1:8080/v1, a route name as the model.</p>
+  <p class="small muted">Store URLs are also in <code>.env.example</code> (copy to <code>.env</code>). An OpenAI client works if it sends only the supported chat fields (<code>messages</code> as text, <code>stream</code>, <code>temperature</code>, <code>top_p</code>, <code>max_tokens</code>, <code>stop</code>, <code>seed</code>; anything else is a 400 that names it): base URL http://127.0.0.1:8080/v1, a route name as the model.</p>
 
   <h2>Ports</h2>
   <div class="tbl-wrap">

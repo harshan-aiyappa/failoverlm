@@ -9,6 +9,7 @@
 import { FORWARDED_PARAMETERS } from "../api/chat-request.ts";
 import type { ChatRequest } from "../api/chat-request.ts";
 import type { Env, ResolvedTarget } from "../config.ts";
+import type { RateLimit } from "./dialect.ts";
 
 export interface UpstreamCall {
   url: string;
@@ -48,4 +49,40 @@ export function buildUpstreamCall(target: ResolvedTarget, request: ChatRequest, 
     headers,
     body: JSON.stringify(body),
   };
+}
+
+/** OpenRouter's own free-model limit comes with these headers (its documentation, read 15 Dec 2026). */
+const OWN_LIMIT_HEADERS = ["x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset"];
+
+/**
+ * Whose limit a 429 is. OpenRouter sends the same status for two different things:
+ * - its own limit on our key (free models per minute or per day): every free model is refused, so the
+ *   account rests;
+ * - a limit at the company serving one model, passed on ("Provider returned error"): the key is fine
+ *   and the other models can still answer, so only this model rests.
+ *
+ * The second is recognised only when the body says so: `metadata.limit_source` names the upstream
+ * provider (seen on real 429s on 15 Dec 2026; not in the documentation for a 429), or, without that
+ * field, `metadata` carries the refusing provider's name or its own error code (`provider_code`,
+ * documented). Signs of both, or of neither, mean the account, which is what every 429 meant before.
+ * Other OpenAI-compatible servers (Ollama) don't send `metadata`, so theirs is always the account's.
+ */
+export function readOpenRouterRateLimit(headers: Headers, body: string): RateLimit {
+  const account: RateLimit = { scope: "account" };
+  if (OWN_LIMIT_HEADERS.some((name) => headers.has(name))) return account;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return account;
+  }
+  const metadata = (parsed as { error?: { metadata?: unknown } | null } | null)?.error?.metadata;
+  if (typeof metadata !== "object" || metadata === null) return account;
+  const { limit_source: source, provider_name: name, provider_code: code } = metadata as Record<string, unknown>;
+  const upstream = source === undefined ? isText(name) || isText(code) : isText(source) && source.startsWith("upstream_provider");
+  return upstream ? { scope: "model" } : account;
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
 }

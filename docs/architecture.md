@@ -1,6 +1,6 @@
 # Architecture
 
-> **v1 as built, with both checkpoints' decisions (updated 14 Dec 2026).** Every part below exists
+> **v1 as built, with both checkpoints' decisions (updated 15 Dec 2026).** Every part below exists
 > and is tested, and has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says
 > otherwise. The decisions behind
 > it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
@@ -83,7 +83,9 @@ from the ledger and marks what it counted, so a late settle can't count it again
 **Failure before the first token:** timeout, 5xx, a dead connection or an empty answer → the
 target's circuit breaker counts it → next target in the chain → the caller sees one answer, the
 log shows two attempts. A 429 is our quota, not the target's health: the breaker ignores it and the
-whole provider account rests until its Retry-After. A 400 skips the rest of its dialect, not the
+whole provider account rests until its Retry-After, or only that model when OpenRouter says the limit
+is the model's provider's, so the next model on the same account is still tried. Google puts the wait
+in the body instead of the header, and the gateway reads both and keeps the longer. A 400 skips the rest of its dialect, not the
 route: a target in another dialect still gets the request. Gemini's bad-key 400 counts as a 401. A
 refusal is the answer, unless the route sets `onRefusal: "next"`.
 
@@ -132,7 +134,7 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
 | What fails | What the gateway does | What the caller sees | Measured |
 |---|---|---|---|
 | A provider before its first token (5xx, reset, timeout, empty answer, unreachable) | One retry of a transient 5xx, then the next target; the breaker counts it | One answer | 0 of 2,700 failed |
-| A provider rate-limits us (429) | The whole provider account rests until its Retry-After (30 s if it sends none, at most 10 min); the breaker ignores it | One answer from another provider, or a 429 if all rest, with Retry-After set to when the first rest ends. A 502 after mixed failures carries it too when a rest is known | — |
+| A provider rate-limits us (429) | The whole provider account rests until its Retry-After (for Gemini, the longer of that and the wait in the body; 30 s if it sends none, at most 10 min), or only the model when OpenRouter passes on the limit of the model's own provider; the breaker ignores it | One answer from a target that isn't resting, or a 429 if all rest, with Retry-After set to when the first rest ends. A 502 after mixed failures carries it too when a rest is known | — |
 | A provider mid-stream (error event, early end, reset, stall) | Continue on another target from the last whole word, prefill first | One unbroken answer, plus a `failover` chunk | 0 of 2,400; 0 of 2,400 across dialects |
 | A provider keeps failing | Its breaker opens; probes after a cool-down | Nothing: it's skipped. If every circuit is open, a 503 with Retry-After set to when the first one lets a probe through | 0 calls while open |
 | A tenant's budget runs out | No attempt starts that the budget can't cover | 402 `budget_exhausted` with the reset time | 0 of 50 started; $0 over |
@@ -143,17 +145,17 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
 | A provider reports usage no bill can use (null, text, negative, fractional, missing, past 2^53) | The parser drops it and the gateway estimates, marked as such. If a bad count ever reached settle, the hold's worst case is billed and logged | The answer, with usage marked `estimated` | 6 shapes × 2 dialects, end to end (found 9 Dec: before, "02" reached the client and no ledger row was written) |
 | A model's output breaks its prompt's schema or rules | One repair with the exact errors, then an honest 502 | The checked value, or a 502 listing why | 0 of 360 returned invalid (6 repaired) |
 | A caller tries to steer routes, budgets or prompts through text or request fields | Nothing a model writes can change them; bad fields and headers are refused before any provider call | — | 0 of 30 adversarial cases |
-| Personal data in a request, plain or disguised | Replaced with placeholders before any provider sees it; names and street addresses go through | Their own data back in the answer | 0 of 34 forms reach a provider |
-| A 200,000-character message built to slow the redactor | Every pattern is bounded, so the cost is linear | Nothing | 23 ms worst case (was 3.9 s for 80,000 letters) |
+| Personal data in a request, plain or disguised | Replaced with placeholders before any provider sees it; names and street addresses go through | Their own data back in the answer | 0 of 63 forms reach a provider (15 Dec; 0 of 34 on the release candidate) |
+| A 200,000-character message built to slow the redactor | Every pattern is bounded, so the cost is linear | Nothing | 29 ms worst case (15 Dec; 23 ms on the release candidate; was 3.9 s for 80,000 letters) |
 | The telemetry collector is down | Spans are dropped off the request path; logged | Nothing | — |
 
 ## Scaling and limits (budgets, keys and telemetry off)
 
-- **One process, one core.** On the final code (14 Dec), up to 100 requests in flight, about 445 streamed
-  requests a second (10-token answers), the gateway adds +7.2 / +18.3 ms to the first token (p50 / p95) on a
-  route with a fallback, where the unfinished word is held back, and +1.9 / +11.4 ms on a route with one
-  target. 200 in flight couldn't be judged that day (the harness's own noise was 80 ms).
-  [Record](measurements/2026-12-14-latency.md). On 9 Dec, before checkpoint 1, it was within target at about
+- **One process, one core.** On the release candidate (14 Dec), up to 100 requests in flight, about 445 streamed
+  requests a second (10-token answers), the gateway adds +6.2 / +17.8 ms to the first token (p50 / p95) on a
+  route with a fallback, where the unfinished word is held back, and +2.6 / +19.2 ms on a route with one
+  target. 200 in flight couldn't be judged (the harness's own noise was 39 to 44 ms, about the target).
+  [Record](measurements/2026-12-14-rc-latency.md). Not measured again since. On 9 Dec, before checkpoint 1, it was within target at about
   950 a second, under half a core, reaching one full core near 2,000 a second.
   [Record](measurements/2026-12-09-load.md).
 - **Scaling out is more processes behind a load balancer.** What they share is already outside the process:

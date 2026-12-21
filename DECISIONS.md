@@ -131,3 +131,19 @@ Calls inside the exercises:
 - **Release order:** every technical, security and release check first (a full-history secret and
   attribution scan, a fresh-clone check, the v1 tag, release notes and limitations); the repo goes
   public only on Harshan's final approval.
+
+## 15 Dec 2026 (three fixes approved for v1)
+
+All three are built and tested on the branch `feature/v1-three-decisions`; none is merged yet.
+
+- **Split numbers are redacted in v1.** A card, Aadhaar or phone number broken across a line, spaced widely
+  or with another number beside it is replaced like any other. The kinds and checksums stay the same.
+  Accepted cost: two plain numbers that meet at a wrapped line can be taken for one, and come back on
+  restore ([record](docs/measurements/2026-12-15-redaction-split-numbers.md), ADR 0006 amendment 11).
+- **Older claims outside the README are corrected in v1,** in the active documents only. Dated records
+  and walkthrough findings stay as written.
+- **A 429 rests what it limits.** OpenRouter passing on one model's upstream limit rests that model; its
+  own limit, and any 429 that doesn't say, still rests the account
+  ([record](docs/measurements/2026-12-15-rate-limits.md), ADR 0008 decision 2a).
+- **Gemini's wait is read from the body too.** With a header and a body, the longer wait is used, because
+  each means "at least this long". The 1 s to 10 min limits and the 30 s default stay (ADR 0008 decision 2b).

@@ -34,6 +34,8 @@ redesign.
 
 **A: in each process.** One `createHealth()` per gateway process holds a breaker per provider +
 model and a rest per provider account (`src/routing/health.ts`).
+(Amended 15 Dec 2026: and a rest per provider + model, for a 429 that says the limit is one model's. See
+ADR 0008, decision 2.)
 
 Why: the extra cost of A (N × 10 failed calls to trip, N probes) is small and bounded, and every one
 of those calls fails over to the next target, so a client sees none of it. B puts a network call

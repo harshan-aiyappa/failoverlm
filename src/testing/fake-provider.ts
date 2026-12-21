@@ -35,6 +35,14 @@ export type FinishReason = "stop" | "length" | "content_filter";
 export type BadUsage = "null" | "text" | "negative" | "fraction" | "missing" | "huge";
 export const BAD_USAGE: readonly BadUsage[] = ["null", "text", "negative", "fraction", "missing", "huge"];
 
+/**
+ * Whose limit a 429 says it is, in OpenRouter's shapes: "account" is its own limit on the key
+ * (X-RateLimit-* headers, as documented), "upstream" is the limit of the company serving one model,
+ * passed on (the body of a real one, 15 Dec 2026).
+ */
+export type RateLimitSource = "account" | "upstream";
+const RATE_LIMIT_SOURCES: readonly string[] = ["account", "upstream"];
+
 export interface Scenario {
   /** The answer. Default: "The quick brown fox jumps over the lazy dog." (10 tokens). */
   text?: string;
@@ -42,6 +50,8 @@ export interface Scenario {
   status?: number;
   /** Retry-After header, in seconds, sent with an error status. */
   retryAfterSeconds?: number;
+  /** With status 429 in the OpenAI dialect: send it the way OpenRouter does. Default: a plain 429 that doesn't say. */
+  rateLimit?: RateLimitSource;
   /** Delay before the first token (or before the error status). */
   firstTokenDelayMs?: number;
   /** Delay between tokens. */
@@ -77,6 +87,11 @@ export interface Scenario {
    * sends it. "API_KEY_INVALID" with status 400 is what a bad key gets (checked 11 Dec 2026).
    */
   errorReason?: string;
+  /**
+   * With an error status in the Gemini dialect: the wait in the body, as Google sends it (a RetryInfo
+   * detail), e.g. "77186s". Sent as written, so a malformed one can be staged too.
+   */
+  retryDelay?: string;
   /**
    * Behave like a model that can continue a partial answer: if the request's
    * assistant message (the last message, or the one before a closing user
@@ -148,6 +163,7 @@ const SCENARIO_FIELDS = new Map<string, "string" | "number" | "boolean">([
   ["text", "string"],
   ["status", "number"],
   ["retryAfterSeconds", "number"],
+  ["rateLimit", "string"],
   ["firstTokenDelayMs", "number"],
   ["tokenDelayMs", "number"],
   ["keepAliveEveryMs", "number"],
@@ -160,6 +176,7 @@ const SCENARIO_FIELDS = new Map<string, "string" | "number" | "boolean">([
   ["thoughtsBeyondMaxTokens", "boolean"],
   ["thinkingEveryMs", "number"],
   ["errorReason", "string"],
+  ["retryDelay", "string"],
   ["continues", "boolean"],
 ]);
 
@@ -203,6 +220,9 @@ export function scenarioProblem(value: unknown): string | undefined {
   }
   if (value.badUsage !== undefined && !(BAD_USAGE as readonly string[]).includes(String(value.badUsage))) {
     return `scenario field "badUsage" must be one of ${BAD_USAGE.join(", ")}`;
+  }
+  if (value.rateLimit !== undefined && !RATE_LIMIT_SOURCES.includes(String(value.rateLimit))) {
+    return `scenario field "rateLimit" must be one of ${RATE_LIMIT_SOURCES.join(", ")}`;
   }
   return undefined;
 }
@@ -298,7 +318,11 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
 
     if (scenario.status !== undefined && scenario.status !== 200) {
       await sleep(scenario.firstTokenDelayMs ?? 0, undefined, { signal });
-      sendError(res, scenario.status, `scripted error ${scenario.status}`, scenario.retryAfterSeconds, dialect, scenario.errorReason);
+      if (scenario.status === 429 && scenario.rateLimit !== undefined && dialect === "openai") {
+        sendOpenRouterLimit(res, body.model, scenario.rateLimit, scenario.retryAfterSeconds);
+        return;
+      }
+      sendError(res, scenario.status, `scripted error ${scenario.status}`, scenario.retryAfterSeconds, dialect, scenario.errorReason, scenario.retryDelay);
       return;
     }
 
@@ -670,14 +694,44 @@ function parseChatRequest(value: unknown): ChatRequest | string {
   return value as ChatRequest;
 }
 
-function sendError(res: ServerResponse, status: number, message: string, retryAfterSeconds?: number, dialect: FakeDialect = "openai", reason?: string): void {
+function sendError(res: ServerResponse, status: number, message: string, retryAfterSeconds?: number, dialect: FakeDialect = "openai", reason?: string, retryDelay?: string): void {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (retryAfterSeconds !== undefined) headers["retry-after"] = String(retryAfterSeconds);
   res.writeHead(status, headers);
-  // Google's shape: the reason in an ErrorInfo detail (a bad key: 400, INVALID_ARGUMENT, API_KEY_INVALID).
-  const details = reason === undefined ? {} : { details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "googleapis.com" }] };
-  const error = dialect === "gemini" ? { code: status, message, status: googleStatus(status), ...details } : { message, type: errorType(status), code: status };
+  // Google's shape: the reason in an ErrorInfo detail (a bad key: 400, INVALID_ARGUMENT, API_KEY_INVALID),
+  // and the wait of a 429 in a RetryInfo detail.
+  const details = [
+    ...(reason === undefined ? [] : [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "googleapis.com" }]),
+    ...(retryDelay === undefined ? [] : [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay }]),
+  ];
+  const error =
+    dialect === "gemini"
+      ? { code: status, message, status: googleStatus(status), ...(details.length > 0 ? { details } : {}) }
+      : { message, type: errorType(status), code: status };
   res.end(JSON.stringify({ error }));
+}
+
+/** A 429 as OpenRouter sends it: its own limit on the key, or one model's provider refusing. */
+function sendOpenRouterLimit(res: ServerResponse, model: string, source: RateLimitSource, retryAfterSeconds?: number): void {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (retryAfterSeconds !== undefined) headers["retry-after"] = String(retryAfterSeconds);
+  if (source === "account") {
+    headers["x-ratelimit-limit"] = "20";
+    headers["x-ratelimit-remaining"] = "0";
+    headers["x-ratelimit-reset"] = String(Date.now() + 60_000);
+    res.writeHead(429, headers);
+    res.end(JSON.stringify({ error: { message: "Rate limit exceeded", code: 429, metadata: { error_type: "rate_limit_exceeded" } } }));
+    return;
+  }
+  res.writeHead(429, headers);
+  const metadata = {
+    raw: `${model} is temporarily rate-limited upstream. Please retry shortly.`,
+    provider_name: "Fake AI Studio",
+    is_byok: false,
+    provider_error_code: "429",
+    limit_source: "upstream_provider_shared_pool",
+  };
+  res.end(JSON.stringify({ error: { message: "Provider returned error", code: 429, metadata } }));
 }
 
 /** Google's status names for the codes the fake sends. */

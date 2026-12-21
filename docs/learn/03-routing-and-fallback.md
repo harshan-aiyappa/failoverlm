@@ -96,7 +96,7 @@ Design choices:
 | Trip on | Failure **rate** in a rolling window with a minimum volume (e.g. ≥ 50% of ≥ 10 calls in 30 s) | "5 failures in a row" trips on noise at low traffic and reacts slowly at high traffic |
 | Counts as failure | 5xx, first-token timeout, mid-stream death, empty output | The target is unhealthy |
 | Doesn't count | 400 (our bug), 401/403 (our config: alert and disable), **429** (our quota) | The target isn't broken; we are |
-| 429 handling | A separate **cool-down per account or key** until the reset time | On OpenRouter's free tier one limiter covers all free models, so the cool-down covers all of them |
+| 429 handling | A separate **cool-down per account or key** until the reset time; for one model only, when the provider says the limit is that model's (added 15 Dec) | OpenRouter's own limit covers all free models, so the cool-down covers all of them. A limit it passes on from one model's provider doesn't, so only that model rests |
 | Granularity | Per provider **and** model | One model can be down while others on the same provider work |
 | Probe | A real request, one at a time | Synthetic health checks spend quota (50 a day on the free tier) |
 | Cool-down | 30 s, doubling on each failed probe, with jitter, capped | Stops flapping and stops every instance probing at once |

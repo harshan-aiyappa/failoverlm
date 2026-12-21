@@ -5,7 +5,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createRedactor, foldForMatching, luhn, verhoeff } from "../src/security/redact.ts";
-import { AADHAAR, DISGUISED, fullWidth, LOOK_ALIKES, PLANTED } from "./fixtures/personal-data.ts";
+import { AADHAAR, BESIDE, DISGUISED, fullWidth, LOOK_ALIKES, PLANTED, SPLIT } from "./fixtures/personal-data.ts";
+
+/** Long runs of number groups: the shapes that make the split-number patterns work hardest (15 Dec). */
+const NUMBER_RUNS = ["4111 ", "4111\n", "4111   ", "4111-", "x 4111 1111\n", "x 1234567\n", "1 ", "+1 ", "9876 543  "].map((shape) => shape.repeat(Math.floor(200_000 / shape.length)));
 
 describe("redacting personal data", () => {
   it("finds every planted value, in each form", () => {
@@ -29,6 +32,42 @@ describe("redacting personal data", () => {
     }
   });
 
+  it("finds a number whose groups are split by a line break, wide spaces or mixed separators, and restores it as typed (15 Dec)", () => {
+    for (const { kind, how, value } of SPLIT) {
+      for (const [before, after] of [["Hello, reach me at ", " please."], ["Details: ", "\nThanks."], ["(", ")"]] as const) {
+        const redactor = createRedactor();
+        const text = before + value + after;
+        const out = redactor.redact(text);
+        assert.equal(out.replace(/<(CARD|AADHAAR|PHONE)_1>/, "#"), `${before}#${after}`, `${kind}, ${how}: ${JSON.stringify(out)}`);
+        assert.equal(redactor.counts()[kind as keyof ReturnType<typeof redactor.counts>], 1, `${kind}, ${how}: counted as ${JSON.stringify(redactor.counts())}`);
+        assert.equal(redactor.restore(out), text, `${kind}, ${how}: restored`);
+      }
+    }
+  });
+
+  it("finds a number with another one beside it, and leaves the neighbour (15 Dec)", () => {
+    for (const { kind, text, out } of BESIDE) {
+      const redactor = createRedactor();
+      assert.equal(redactor.redact(text), out);
+      assert.equal(redactor.counts()[kind as keyof ReturnType<typeof redactor.counts>], 1);
+      assert.equal(redactor.restore(out), text);
+    }
+  });
+
+  it("gives a number one placeholder however it's split", () => {
+    const redactor = createRedactor();
+    assert.equal(redactor.redact("Card 4111 1111 1111 1111, I mean 4111 1111\n1111 1111, or 4111  1111  1111  1111."), "Card <CARD_1>, I mean <CARD_1>, or <CARD_1>.");
+    assert.equal(redactor.redact("Call +91 98765 43210, or 98765\n43210."), "Call <PHONE_1>, or <PHONE_1>.");
+    assert.deepEqual(redactor.counts(), { email: 0, card: 1, aadhaar: 0, pan: 0, phone: 1 });
+  });
+
+  it("finds each number of a list, one a line, without joining two of them", () => {
+    const redactor = createRedactor();
+    assert.equal(redactor.redact("Cards:\n4111 1111 1111 1111\n5500 0000 0000 0004"), "Cards:\n<CARD_1>\n<CARD_2>");
+    assert.equal(redactor.redact(`IDs:\n${AADHAAR}\n${AADHAAR}`), "IDs:\n<AADHAAR_1>\n<AADHAAR_1>");
+    assert.equal(redactor.redact("Phones:\n98765 43210\n98765 01234\n+44 20 7946 0958\n+1 (415) 555-0132"), "Phones:\n<PHONE_3>\n<PHONE_4>\n<PHONE_1>\n<PHONE_2>", "numbered kind by kind: country codes first");
+  });
+
   it("gives an address one placeholder however it's written", () => {
     const redactor = createRedactor();
     const out = redactor.redact(`Mail priya.sharma@example.com, ${fullWidth("priya.sharma@example.com")} or priya dot sharma at example dot com.`);
@@ -43,7 +82,7 @@ describe("redacting personal data", () => {
 
   it("stays linear on long unbroken text: 200,000 characters in well under a second", () => {
     // Unbounded, the email pattern retried the whole run from every position: about 4 s for 80,000 letters.
-    for (const text of ["a".repeat(200_000), "1".repeat(200_000), "a.".repeat(100_000), fullWidth("4".repeat(200_000)), "क".repeat(200_000), "a dot ".repeat(33_333)]) {
+    for (const text of ["a".repeat(200_000), "1".repeat(200_000), "a.".repeat(100_000), fullWidth("4".repeat(200_000)), "क".repeat(200_000), "a dot ".repeat(33_333), ...NUMBER_RUNS]) {
       const started = performance.now();
       createRedactor().redact(text);
       const ms = performance.now() - started;

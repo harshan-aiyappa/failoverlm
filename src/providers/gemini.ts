@@ -37,7 +37,7 @@ import type { ChatMessage, ChatRequest } from "../api/chat-request.ts";
 import type { Env, ResolvedTarget } from "../config.ts";
 import type { StreamEvent, StreamParser } from "../stream/sse-parser.ts";
 import { isTokenCount } from "../usage.ts";
-import type { KnownError } from "./dialect.ts";
+import type { KnownError, RateLimit } from "./dialect.ts";
 import type { UpstreamCall } from "./openai-compatible.ts";
 
 interface Content {
@@ -259,17 +259,50 @@ const KEY_ERROR_REASONS = new Set(["API_KEY_INVALID"]);
 
 export function readGeminiError(status: number, body: string): KnownError | undefined {
   if (status !== 400) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return undefined;
-  }
-  const details = (parsed as { error?: { details?: unknown } } | null)?.error?.details;
-  if (!Array.isArray(details)) return undefined;
-  for (const detail of details) {
+  for (const detail of detailsOf(body)) {
     const reason = (detail as { reason?: unknown } | null)?.reason;
     if (typeof reason === "string" && KEY_ERROR_REASONS.has(reason)) return { actsAs: 401, reason };
   }
   return undefined;
+}
+
+const RETRY_INFO = "type.googleapis.com/google.rpc.RetryInfo";
+/** A protobuf Duration in JSON: whole seconds, up to 9 decimals, then "s" ("77186s", "1.5s"). Never negative here. */
+const DURATION = /^(\d{1,12})(?:\.(\d{1,9}))?s$/;
+/** The longest a Duration can be (about 10,000 years); more isn't one. */
+const MAX_DURATION_SECONDS = 315_576_000_000;
+
+/**
+ * A 429 from Google. It sends no Retry-After (14 Dec 2026, the free tier's daily quota); the wait is a
+ * google.rpc.RetryInfo in the body's details: "clients should wait at least this long". If there are
+ * several, the longest covers them all. One that isn't a Duration is ignored.
+ */
+export function readGeminiRateLimit(_headers: Headers, body: string): RateLimit {
+  const waits = detailsOf(body).flatMap((detail) => {
+    const { "@type": type, retryDelay } = (detail ?? {}) as { "@type"?: unknown; retryDelay?: unknown };
+    const ms = type === RETRY_INFO ? durationMs(retryDelay) : undefined;
+    return ms === undefined ? [] : [ms];
+  });
+  return { scope: "account", ...(waits.length > 0 ? { retryAfterMs: Math.max(...waits) } : {}) };
+}
+
+/** A Duration in milliseconds, rounded up: waiting a little longer is always safe. */
+function durationMs(value: unknown): number | undefined {
+  const match = typeof value === "string" ? DURATION.exec(value) : null;
+  if (match === null) return undefined;
+  const seconds = Number(match[1]);
+  if (seconds > MAX_DURATION_SECONDS) return undefined;
+  return seconds * 1000 + Math.ceil(Number((match[2] ?? "0").padEnd(9, "0")) / 1_000_000);
+}
+
+/** The `details` list of a Google error body, or nothing if the body isn't one. */
+function detailsOf(body: string): unknown[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  const details = (parsed as { error?: { details?: unknown } | null } | null)?.error?.details;
+  return Array.isArray(details) ? details : [];
 }

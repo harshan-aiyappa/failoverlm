@@ -264,6 +264,25 @@ describe("money through the gateway", () => {
     assertBooksBalance();
   });
 
+  it("one model rate-limited upstream: its hold is released, the next model is charged once, and each is held once", async () => {
+    fake.script("primary", { status: 429, rateLimit: "upstream" });
+    const res = await ask("pair");
+    assert.equal(textOf(parseSse(await res.text())), DEFAULT_TEXT);
+    assert.deepEqual(ledger.rows.map((row) => [row.model, row.outcome]), [["backup", "ok"]]);
+    assert.deepEqual(store.settles.map((settle) => settle.actualMicros), [0, 10]);
+    assertBooksBalance();
+  });
+
+  it("one model rate-limited upstream: the next is still held to the budget, never called when it can't pay", async () => {
+    fake.script("free", { status: 429, rateLimit: "upstream" });
+    const res = await ask("dear-only", { tenant: "small" });
+    assert.equal(res.status, 402);
+    assert.equal(((await res.json()) as { error: { code: string } }).error.code, "budget_exhausted");
+    assert.equal(sentTo("dear").length, 0);
+    assert.equal(ledger.rows.length, 0);
+    assertBooksBalance();
+  });
+
   it("when nobody the budget covers can continue, the answer ends where it broke, with budget_exhausted", async () => {
     fake.script("free", { failAfterTokens: 3, failMode: "error-event", tokenDelayMs: 10 });
     const res = await ask("dear-only", { tenant: "small" });

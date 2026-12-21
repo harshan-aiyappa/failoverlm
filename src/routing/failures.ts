@@ -6,9 +6,10 @@
  * answers three questions:
  * - health: does it say the target is unhealthy (counts against its breaker)?
  * - then: retry this target once, move to the next target, or stop?
- * - coolDownMs: is it our quota (429), so the whole provider account rests?
+ * - coolDownMs: is it our quota (429), so the provider account rests (or only
+ *   this model, when the provider says the limit is the model's)?
  */
-import type { KnownError } from "../providers/dialect.ts";
+import type { KnownError, LimitScope } from "../providers/dialect.ts";
 
 /** How a stream can break after a 200 (the parser's verdict). */
 export type StreamBreak = "upstream_error_event" | "upstream_ended_early" | "upstream_connection_lost";
@@ -19,8 +20,9 @@ export type AttemptFailure =
   /**
    * The provider answered with an error status. `known`: the dialect read the body and found a case
    * the status alone misreads (Gemini's bad key is a 400); the chain treats it as `known.actsAs`.
+   * `limitScope`: what a 429 limits, when the dialect could tell; the whole account when it couldn't.
    */
-  | { kind: "status"; status: number; retryAfterMs: number | undefined; known?: KnownError }
+  | { kind: "status"; status: number; retryAfterMs: number | undefined; known?: KnownError; limitScope?: LimitScope }
   /**
    * No answer text within the limit. cutByDeadline: the limit was shortened by the request's deadline.
    * thinking: the model had been thinking (each thought restarted the limit), then went quiet.
@@ -41,13 +43,15 @@ export interface FailureClass {
   health: "failure" | "neutral";
   /** retry: once more on this target if time and the retry budget allow. stop: no other target would do better. */
   then: "retry" | "next" | "stop";
-  /** Rest the whole provider account this long (a 429 is our quota, shared by every model on the key). */
+  /** Rest this long after a 429. */
   coolDownMs?: number;
+  /** What rests: the whole provider account (the key's quota covers every model on it), or only this model. */
+  coolDownScope?: LimitScope;
   /** For logs and the error the client gets. */
   code: string;
 }
 
-/** Used when a 429 carries no Retry-After. */
+/** Used when a 429 says no usable wait, in its Retry-After header or (Gemini) its body. */
 export const DEFAULT_RATE_LIMIT_COOL_DOWN_MS = 30_000;
 const MIN_RATE_LIMIT_COOL_DOWN_MS = 1_000;
 const MAX_RATE_LIMIT_COOL_DOWN_MS = 600_000;
@@ -68,14 +72,14 @@ export function classify(failure: AttemptFailure): FailureClass {
       // A refusal says nothing about the target's health.
       return { health: "neutral", then: "next", code: "upstream_refused" };
     case "status":
-      return classifyStatus(failure.known?.actsAs ?? failure.status, failure.retryAfterMs);
+      return classifyStatus(failure.known?.actsAs ?? failure.status, failure.retryAfterMs, failure.limitScope);
   }
 }
 
-function classifyStatus(status: number, retryAfterMs: number | undefined): FailureClass {
+function classifyStatus(status: number, retryAfterMs: number | undefined, limitScope: LimitScope = "account"): FailureClass {
   if (status === 429) {
     const coolDownMs = Math.min(MAX_RATE_LIMIT_COOL_DOWN_MS, Math.max(MIN_RATE_LIMIT_COOL_DOWN_MS, retryAfterMs ?? DEFAULT_RATE_LIMIT_COOL_DOWN_MS));
-    return { health: "neutral", then: "next", coolDownMs, code: "upstream_rate_limited" };
+    return { health: "neutral", then: "next", coolDownMs, coolDownScope: limitScope, code: "upstream_rate_limited" };
   }
   // Our request is malformed: every target of the same dialect would refuse it, so trying them only
   // burns quota. A target of another dialect gets a request built differently, so the walk moves on
