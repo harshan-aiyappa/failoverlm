@@ -1,6 +1,6 @@
 # FailoverLM v1: completion checklist
 
-**Official state on 15 Dec 2026: 44 of 49 requirements complete (90%),** counting only work that is merged
+**Official state on 21 Dec 2026: 44 of 49 requirements complete (90%),** counting only work that is merged
 and verified on `main`. Every NUMBERS row was measured again on the release candidate (d134c8d): 25 of 26
 met. The 26th, requests counted by the metrics, came to 211 of 212 there, which found a shutdown race. Its
 fix (PR #27) is merged and measured on `main`: 212 of 212 counted, every span in 210 of 210 traces, on
@@ -11,7 +11,8 @@ serving. D3 (the README) failed the same check: it still had numbers that weren'
 start that fails without an OpenRouter key, and one untrue sentence
 ([record](docs/measurements/2026-12-14-main-75ed6b7.md)). PR #30 corrected it claim by claim, and the
 result was checked on `main` at 61d37ba ([record](docs/measurements/2026-12-15-readme-check.md)). The
-fresh-clone check (R4) met three of its four criteria; Google's free tier didn't answer the Gemini calls,
+three fixes approved on 15 Dec are merged (PR #32, cbb9f63) and green in CI on `main`, 649 of 649 with
+the stores required; none is a line below, so the count doesn't move. The fresh-clone check (R4) met three of its four criteria; Google's free tier didn't answer the Gemini calls,
 and its daily quota ran out. Left: 2 in progress (R3, R4) and 3 pending (R5 to R7). v1 is COMPLETE only
 when every line below is Complete and the release gate at the bottom has passed.
 
@@ -89,7 +90,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | M4 | Latency the gateway adds, alone and under load | Complete | Both NUMBERS rows rerun on the final code, 14 Dec, on `main` (PR #21): first token +7.4 / +9.0 ms with a fallback, +2.1 / +3.7 ms with one target; under load within target up to 100 in flight (about 445 a second; worst p95 +18.3 ms first token, +20.9 ms whole answer). 200 in flight not judged (harness noise 80 ms). [record](docs/measurements/2026-12-14-latency.md), raw reports beside it. Budgets, keys and telemetry off. Again on the release candidate: +7.3 / +9.1 ms with a fallback, +2.4 / +3.9 ms with one target; within target up to 100 in flight (worst p95 +19.2 ms first token, +23.9 ms whole answer); 200 not judged (harness noise 39–44 ms) ([record](docs/measurements/2026-12-14-rc-latency.md)) | — |
 | M5 | Quality and evaluation targets (5 rows) | Complete | All met: 3 task types, 0 of 360 invalid, 3 of 3 compared, 150 recorded, the chart; again on the release candidate: 360 runs the same as 11 Dec, 0 invalid, 3 of 3 compared, 210 recorded, the chart on 60 tickets ([record](docs/measurements/2026-12-14-release-candidate.md)) | — |
 | M6 | Observability targets (2 rows) | Complete | Both met on `main` after PR #27 (7bf023e, run `s7-mxn89iop`): **210 of 210** followed from their cost row to their trace, every span there; **212 of 212 counted** (180 prompt runs, 32 chats) ([record](docs/measurements/2026-12-14-telemetry-main-7bf023e.md)). Earlier: 9 Dec 150 of 150, 152 of 152; release candidate 210 of 210, 211 of 212, not met (the shutdown race, F22) ([record](docs/measurements/2026-12-14-release-candidate.md)) | — |
-| M7 | Test suite green in CI | Complete | CI green on `main` (PR #23 merge, ff80d6d, 14 Dec, run 49240789135): 589 tests, 589 pass, 0 fail, 0 skipped, 0 to-do; and after PR #27 (7bf023e, run 49282111948): 592 of 592; on 75ed6b7 (run 49287198242): 596 of 596 | Keep green |
+| M7 | Test suite green in CI | Complete | CI green on `main` (PR #23 merge, ff80d6d, 14 Dec, run 49240789135): 589 tests, 589 pass, 0 fail, 0 skipped, 0 to-do; and after PR #27 (7bf023e, run 49282111948): 592 of 592; on 75ed6b7 (run 49287198242): 596 of 596; after PR #32 (cbb9f63, 21 Dec, run 50799679864): 649 of 649 | Keep green |
 | M8 | Every exercise spec passing | Complete | 0 to-do on `main` (PR #23, ff80d6d): every exercise spec from 1 to 7 and the Gemini recording test pass, in CI and locally with the stores and Docker required (589 of 589); still 0 to-do after PR #27 (7bf023e: 592 of 592, 0 skipped) and on 75ed6b7 (596 of 596, 0 skipped, 0 to-do) | Keep at 0 to-do |
 | M9 | Checked against real providers | Complete | Ollama (joins, evals, telemetry), OpenRouter (one recording) and Gemini (one recording, eight more calls, one request answered through the gateway). One real failover too: Gemini missed the 10 s first-token limit and local mistral answered, with both attempts on the ledger and the trace. Outage rates are still measured against the fake (real providers can't fail on command). Merged in PR #23 and rechecked on `main`: two more real failovers (Gemini past the example's 60 s first-token limit, mistral answered), each with both attempts on the ledger and a 3-span trace | — |
 
@@ -98,7 +99,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | # | Requirement | Status | Evidence | Next |
 |---|---|---|---|---|
 | D1 | `NUMBERS.md`, every row dated | Complete | 26 targets, every row dated; all 26 measured again on the release candidate, 14 Dec: 25 met, row 26 not (211 of 212, the shutdown race); both observability rows measured again on `main` after the fix (7bf023e): 26 of 26 met. The earlier value is kept beside each new one | Keep current |
-| D2 | Study handbook (`npm run handbook`) | Complete | 52 pages, rebuilt 14 Dec with the release-candidate numbers, and again after PR #27's verification on `main` and the merges of PRs #26 and #28 (progress counts this checklist) | Rebuild after each change |
+| D2 | Study handbook (`npm run handbook`) | Complete | 52 pages, rebuilt 14 Dec with the release-candidate numbers, and again after PR #27's verification on `main` and the merges of PRs #26 and #28 (progress counts this checklist); 53 pages after PR #32 (21 Dec) | Rebuild after each change |
 | D3 | `README.md` accurate, with the final numbers | Complete | On `main` (PR #21): build status per slice with its PRs, what the router and fallback do, the 14 Dec latency numbers, the SLO and alerts, links to this file, DECISIONS and FAILURES; the Gemini lines since PR #23. PR #26 (merged 32ad4ca) fixed the status line and gave the Gemini free tier's limits. **Checked on `main` at 75ed6b7, 14 Dec: not accurate yet.** (1) Numbers that aren't the final ones: 504 of 504 attributed "with trace IDs", 240 runs, 150 requests and 161 rows, the 9 Dec chart on 40 tickets, the morning's latency called "the final code", and "120 prompt runs" (lines 80–99, 164; NUMBERS.md has the newer values). (2) The quick start fails as written: with `.env.example`'s blank `OPENROUTER_API_KEY` the gateway refuses all three configs the README starts it with, and the README doesn't say a key is needed. (3) Lines 106–107 say `docs/decisions/` records what LiteLLM, Portkey and OpenRouter do, checked against their documentation; no record does ([record](docs/measurements/2026-12-14-main-75ed6b7.md)) **Corrected 15 Dec (af331d1), merged in PR #30 (61d37ba):** every claim checked against the code and the records, the numbers labelled with the code they were measured on, and the setup steps run from a clean clone; an independent review of the new text; `npm run check` 596 of 596 ([record](docs/measurements/2026-12-15-readme-check.md)). **Checked on `main` at 61d37ba, 15 Dec:** read in full again, its numbers against their records, the local-only setup run with no key, every link; `npm run check` 596 of 596, and in CI (run 49479446760) | — |
 | D4 | `docs/architecture.md` current | Complete | On `main` (PR #21): the router as built, both checkpoints, exercise 4's holds, abandoned requests, the SLO and its alerts, the 14 Dec scaling numbers; the Gemini dialect as checked against Google (PR #23) | Keep current |
 | D5 | Decision records accepted | Complete | 8 of 8 accepted. 0003 to 0008 accepted by Harshan on 14 Dec, on built, tested and measured evidence merged and verified on `main`; each status line says what decided it | — |
@@ -122,7 +123,6 @@ row-level security isn't built; names and street addresses pass the redaction.
 
 | What | Unblocks |
 |---|---|
-| Review the branch `feature/v1-three-decisions` and say "push": the three fixes approved on 15 Dec (split numbers in redaction, older claims in other documents, the two rate-limit refinements), tested on the branch, not merged | Release gates 3 and 6; four items in `FAILURES.md` marked "not merged yet" |
 | The repository description on GitHub still says "Design phase" (a setting, not a file) | What goes public with R5 |
 | Approve each pull request, and say "push" | Every merge |
 | Make the repo public and post the ship post on release day | R5, R6 |
@@ -143,6 +143,14 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **21 Dec 2026 (PR #32 merged, the three fixes on `main`):** merged at 12:22 UTC (cbb9f63); the files on
+  `main` are identical to the reviewed commit, 6ce2f44. CI on `main` (run 50799679864): 649 of 649 with the
+  stores required, 0 skipped, as on the pull request. Locally the stores weren't running, so the
+  store suites were skipped there: 612 of 612. The four items in `FAILURES.md` now say merged, and the
+  review row under Needs Harshan is gone. Not measured again on `main`: the two security values and the
+  failover rows from the branch, whose code is the same; the release gate's rerun of every NUMBERS row
+  covers them. **No count changes: 44 of 49 (90%).** R3 and R4 stay in progress; R5 to R7 pending.
 
 - **15 Dec 2026 (three approved fixes, on a branch):** Harshan approved three fixes for v1, built on
   `feature/v1-three-decisions` from 427bcdd: split personal numbers are redacted

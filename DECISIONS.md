@@ -134,7 +134,8 @@ Calls inside the exercises:
 
 ## 15 Dec 2026 (three fixes approved for v1)
 
-All three are built and tested on the branch `feature/v1-three-decisions`; none is merged yet.
+All three are built, tested and merged: PR #32 on 21 Dec (cbb9f63), green in CI on `main` with the stores
+required (649 of 649).
 
 - **Split numbers are redacted in v1.** A card, Aadhaar or phone number broken across a line, spaced widely
   or with another number beside it is replaced like any other. The kinds and checksums stay the same.
