@@ -64,7 +64,7 @@ export function SettingsView() {
                 }}
               >
                 {THEMES.map((option) => (
-                  <ToggleGroupItem key={option.value} value={option.value} aria-label={option.label}>
+                  <ToggleGroupItem key={option.value} value={option.value}>
                     <option.icon aria-hidden="true" />
                     <span>{option.value === "system" ? "System" : option.label}</span>
                   </ToggleGroupItem>

@@ -110,6 +110,7 @@ export function DataTable<Row extends object>({ columns, data, label, searchLabe
                       {header.isPlaceholder ? null : header.column.getCanSort() ? (
                         <button
                           type="button"
+                          data-slot="sort-button"
                           onClick={header.column.getToggleSortingHandler()}
                           className="-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >

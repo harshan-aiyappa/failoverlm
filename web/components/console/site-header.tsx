@@ -7,6 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { NAV, navItemFor } from "@/lib/nav";
 import { CommandTrigger } from "./command-palette";
+import { LogoTile } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 
 export function SiteHeader() {
@@ -17,6 +18,10 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 md:px-4">
       <SidebarTrigger aria-label="Show or hide the navigation" />
+      {/* Below md the sidebar is a sheet, so the mark lives here too. */}
+      <Link href="/" aria-label="FailoverLM Console, Overview" className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden">
+        <LogoTile className="size-6 [&_svg]:size-4" />
+      </Link>
       <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
       <Breadcrumb className="min-w-0">
         <BreadcrumbList className="flex-nowrap">

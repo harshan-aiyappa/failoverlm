@@ -96,9 +96,9 @@ export function CommandPalette() {
 export function CommandTrigger() {
   const setOpen = useConsoleStore((state) => state.setPaletteOpen);
   return (
-    <Button variant="outline" size="sm" className="gap-2 text-muted-foreground" onClick={() => setOpen(true)} aria-label="Open the command palette (Ctrl or Command + K)">
+    <Button variant="outline" size="sm" className="gap-2 text-muted-foreground" onClick={() => setOpen(true)} aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog">
       <Search aria-hidden="true" />
-      <span className="hidden md:inline">Search</span>
+      <span className="sr-only md:not-sr-only">Search</span>
       <Kbd className="hidden md:inline-flex">⌘K</Kbd>
     </Button>
   );

@@ -9,6 +9,9 @@
  *   npm run stack -- --with-stores     also budgets and the ledger, in Valkey and Postgres
  *                                      (--valkey-url / --database-url; the defaults match
  *                                      docker-compose.yml's ports, 6390 and 5442)
+ *   npm run stack -- --with-stores --auth
+ *                                      also tenant keys: every request needs a key made with
+ *                                      `npm run keys` against the same database
  *   npm run stack -- --otlp http://127.0.0.1:4318
  *                                      also send traces and metrics to the observability stack
  *
@@ -36,6 +39,7 @@ const root = join(web, "..");
 const { values } = parseArgs({
   options: {
     "with-stores": { type: "boolean", default: false },
+    auth: { type: "boolean", default: false },
     otlp: { type: "string" },
     "gateway-port": { type: "string", default: "51301" },
     "fake-port": { type: "string", default: "51302" },
@@ -135,6 +139,11 @@ if (values["with-stores"]) {
     tenants: { default: { dailyMicros: 100_000 }, demo: { dailyMicros: 20_000, features: { summarise: { dailyMicros: 5_000 } } } },
   };
 }
+if (values.auth) {
+  // Keys live in Postgres, so they need the stores.
+  if (!values["with-stores"]) throw new Error("--auth needs --with-stores: keys live in Postgres");
+  config.auth = { cacheMs: 5_000 };
+}
 const dir = join(web, ".local-stack");
 mkdirSync(dir, { recursive: true });
 const configPath = join(dir, "gateway.json");
@@ -154,7 +163,7 @@ if (values.otlp !== undefined) {
 const gateway = spawn(process.execPath, [join(root, "scripts/gateway.ts"), "--config", configPath], { cwd: root, env, stdio: ["ignore", "inherit", "inherit"] });
 
 console.log(`[stack] fake provider ${fake.baseUrl}, control http://127.0.0.1:${ports.control}, gateway http://127.0.0.1:${ports.gateway}`);
-console.log(`[stack] config ${configPath}${values["with-stores"] ? " (budgets and ledger on)" : ""}${values.otlp ? `, telemetry to ${values.otlp}` : ""}`);
+console.log(`[stack] config ${configPath}${values["with-stores"] ? " (budgets and ledger on)" : ""}${values.auth ? ", keys on" : ""}${values.otlp ? `, telemetry to ${values.otlp}` : ""}`);
 
 let stopping = false;
 async function stop(code: number): Promise<void> {

@@ -24,12 +24,11 @@ export function SourcesSummary() {
     ["Config", data?.config],
   ];
   return (
-    <Link
-      href="/settings#sources"
-      className="block rounded-md p-2 text-xs outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-      aria-label="Data sources: open Settings"
-    >
-      <p className="mb-1.5 font-medium text-sidebar-foreground">Data sources</p>
+    <div className="relative rounded-md p-2 text-xs hover:bg-sidebar-accent has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-sidebar-ring">
+      {/* The heading is the link; ::after stretches it over the card so the whole card is the target. */}
+      <Link href="/settings#sources" className="mb-1.5 block font-medium text-sidebar-foreground outline-none after:absolute after:inset-0 after:rounded-md">
+        Data sources
+      </Link>
       <ul className="space-y-1 text-muted-foreground">
         {rows.map(([name, source]) => (
           <li key={name} className="flex items-center justify-between gap-2">
@@ -39,6 +38,6 @@ export function SourcesSummary() {
         ))}
         {data?.fixtures ? <li className="pt-1 font-medium text-warn">Fixtures on: some pages show synthetic data</li> : null}
       </ul>
-    </Link>
+    </div>
   );
 }

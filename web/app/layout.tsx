@@ -6,7 +6,8 @@ import type { Metadata, Viewport } from "next";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
-  title: { default: "FailoverLM console", template: "%s · FailoverLM console" },
+  title: { default: "FailoverLM console", template: "%s · FailoverLM" },
+  applicationName: "FailoverLM console",
   description: "Routes, failovers, usage and a playground for the FailoverLM gateway.",
   robots: { index: false, follow: false },
 };

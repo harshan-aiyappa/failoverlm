@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { OUTCOMES, type Envelope, type RequestPage } from "@/lib/contracts";
 import { readEnv } from "@/lib/server/env";
-import { fixtureAttempts, queryAttempts } from "@/lib/server/fixtures";
+import { currentShape, fixtureAttempts, queryAttempts } from "@/lib/server/fixtures";
 import { json, ok } from "@/lib/server/http";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +33,6 @@ export async function GET(request: Request): Promise<Response> {
     pageSize: params.get("pageSize") ?? undefined,
   });
   if (!parsed.success) return json({ error: parsed.error.issues[0]?.message ?? "bad query" }, 400);
-  const page = queryAttempts(fixtureAttempts(), parsed.data);
+  const page = queryAttempts(fixtureAttempts(await currentShape(env.FAILOVERLM_CONFIG_PATH)), parsed.data);
   return json(ok("fixture", page, "Development fixture: synthetic rows (ids start fx_), not traffic. The gateway has no request-log endpoint yet."));
 }

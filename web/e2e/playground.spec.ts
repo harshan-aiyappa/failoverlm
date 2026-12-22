@@ -1,0 +1,25 @@
+import { expect, test } from "@playwright/test";
+
+test("a broken answer fails over through the real gateway, and the page shows where", async ({ page }) => {
+  await page.goto("/playground");
+  await page.getByLabel("How it breaks").click();
+  await page.getByRole("option", { name: "Drop the connection" }).click();
+  await page.getByLabel("After tokens").fill("8");
+  await page.getByRole("button", { name: "Break it" }).click();
+  await expect(page.locator("main").getByText(/next answer: drop the connection after 8 tokens/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Answer complete", { exact: true })).toBeVisible({ timeout: 45_000 });
+
+  await expect(page.getByText(/→ fake\/backup/)).toBeVisible();
+  await expect(page.getByText(/the connection dropped; carried on by prefill/)).toBeVisible();
+  await expect(page.locator("text=⇢ backup")).toBeVisible();
+  await expect(page.getByText(/Failovers\s*1/)).toBeVisible();
+});
+
+test("stop ends a stream part way", async ({ page }) => {
+  await page.goto("/playground");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText("Stopped here", { exact: true })).toBeVisible();
+});

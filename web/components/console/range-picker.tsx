@@ -24,8 +24,9 @@ export function RangePicker() {
       className="max-w-full overflow-x-auto"
     >
       {RANGES.map((value) => (
-        <ToggleGroupItem key={value} value={value} aria-label={`Last ${LABEL[value]}`} className="px-2.5 font-mono text-xs">
+        <ToggleGroupItem key={value} value={value} className="px-2.5 font-mono text-xs">
           {value}
+          <span className="sr-only">, last {LABEL[value]}</span>
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

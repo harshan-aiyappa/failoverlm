@@ -27,6 +27,9 @@ const DEFAULTS = {
   personalData: "redact",
   onRefusal: "stop",
   budgetBasis: "shadow",
+  serverHost: "127.0.0.1",
+  serverPort: 8_080,
+  authCacheMs: 5_000,
 } as const;
 
 const price = z.object({ id: z.string(), inputMicrosPerMTok: z.number(), outputMicrosPerMTok: z.number() });
@@ -115,7 +118,7 @@ export function toView(file: z.infer<typeof fileSchema>, path: string, modifiedA
   return {
     file: basename(path),
     modifiedAt: modifiedAt.toISOString(),
-    gatewayListen: file.server?.host !== undefined && file.server.port !== undefined ? `${file.server.host}:${file.server.port}` : null,
+    gatewayListen: `${file.server?.host ?? DEFAULTS.serverHost}:${file.server?.port ?? DEFAULTS.serverPort}`,
     providers,
     routes,
     prices: Object.entries(file.prices ?? {}).map(([target, p]) => ({
@@ -136,7 +139,7 @@ export function toView(file: z.infer<typeof fileSchema>, path: string, modifiedA
               features: Object.entries(budget.features ?? {}).map(([feature, f]) => ({ feature, dailyMicros: f.dailyMicros })),
             })),
           },
-    auth: file.auth === undefined ? null : { cacheMs: file.auth.cacheMs ?? null },
+    auth: file.auth === undefined ? null : { cacheMs: file.auth.cacheMs ?? DEFAULTS.authCacheMs },
     prompts: Object.entries(file.prompts ?? {}).map(([id, prompt]) => ({ id, version: prompt.version, canary: prompt.canary ?? null })),
   };
 }

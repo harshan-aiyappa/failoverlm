@@ -213,8 +213,13 @@
   [data-slot="sidebar-menu-button"],
   [data-slot="dropdown-menu-item"],
   [data-slot="command-item"],
-  [data-slot="breadcrumb-link"] {
+  [data-slot="breadcrumb-link"],
+  [data-slot="input-group-control"],
+  [data-slot="sort-button"] {
     min-height: 44px;
+  }
+  [data-slot="input-group"] {
+    height: auto;
   }
   [data-slot="button"][data-size^="icon"] {
     min-width: 44px;

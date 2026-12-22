@@ -1,0 +1,60 @@
+// @vitest-environment node
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { QUERIES, readView, toNumber } from "@/lib/server/prometheus";
+
+const PROM = "http://prom.test";
+const NOW = Date.parse("2026-12-22T10:00:00Z");
+const END = NOW / 1000; // on a 30 s step already
+const server = setupServer();
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+const vector = (result: { metric: Record<string, string>; value: [number, string] }[]) => HttpResponse.json({ status: "success", data: { resultType: "vector", result } });
+
+describe("toNumber", () => {
+  it("turns NaN and the infinities into no data", () => {
+    expect(toNumber("12.5")).toBe(12.5);
+    expect(toNumber("NaN")).toBeNull();
+    expect(toNumber("+Inf")).toBeNull();
+  });
+});
+
+describe("queries", () => {
+  it("read increases without extrapolating (anchored)", () => {
+    const w = { range: "1h", rate: "2m", seconds: 3600, step: 30 };
+    expect(QUERIES.overview.stats?.failovers?.(w)).toBe("sum(increase(failoverlm_failovers_total[1h] anchored))");
+  });
+});
+
+describe("readView", () => {
+  it("reads stats, breakdowns and series, and lists a failed query instead of hiding it", async () => {
+    server.use(
+      http.post(`${PROM}/api/v1/query`, async ({ request }) => {
+        const query = new URLSearchParams(await request.text()).get("query") ?? "";
+        if (query.includes("histogram_quantile")) return HttpResponse.json({ status: "error", errorType: "bad_data", error: "boom" }, { status: 400 });
+        if (query.startsWith("sum by (kind, outcome, sli)")) return vector([{ metric: { kind: "chat", outcome: "ok", sli: "good" }, value: [0, "24"] }]);
+        if (query.includes("failoverlm_failovers_total")) return vector([]);
+        return vector([{ metric: {}, value: [0, "24"] }]);
+      }),
+      http.post(`${PROM}/api/v1/query_range`, () =>
+        HttpResponse.json({ status: "success", data: { resultType: "matrix", result: [{ metric: { sli: "good" }, values: [[END - 30, "3"], [END, "NaN"]] }] } }),
+      ),
+    );
+    const m = await readView(PROM, "overview", "1h", NOW);
+    expect(m.stats.requests).toBe(24);
+    expect(m.stats.failovers).toBeNull(); // no series: no data, and the page shows 0 for a count
+    expect(m.breakdowns.outcomes).toEqual([{ labels: { kind: "chat", outcome: "ok", sli: "good" }, value: 24 }]);
+    // One point per step across the whole hour; no sample is a gap (null), never a zero.
+    const points = m.series.requestsBySli?.[0]?.points ?? [];
+    expect(points).toHaveLength(3600 / 30 + 1);
+    expect(points[0]).toEqual([END - 3600, null]);
+    expect(points.slice(-2)).toEqual([
+      [END - 30, 3],
+      [END, null],
+    ]);
+    expect(m.failed.p95Ms).toContain("boom");
+  });
+});

@@ -16,6 +16,7 @@ import type { SourceStatus } from "@/lib/contracts";
 import { count, ms, percent, usd } from "@/lib/format";
 import { useConfig, useMetrics, useStatus } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
+import { SLO } from "@/lib/slo";
 
 const perMinute = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}/min`;
 
@@ -55,8 +56,8 @@ export function OverviewView() {
                   <StatTile
                     label="Went well (SLI)"
                     value={percent(m.stats.goodRatio, 2)}
-                    tone={m.stats.goodRatio === null || m.stats.goodRatio === undefined ? undefined : m.stats.goodRatio >= 0.995 ? "good" : "bad"}
-                    hint="good ÷ (good + bad); the SLO is 99.5%"
+                    tone={m.stats.goodRatio === null || m.stats.goodRatio === undefined ? undefined : m.stats.goodRatio >= SLO.goodRatio ? "good" : "bad"}
+                    hint={`good ÷ (good + bad); the SLO (${SLO.source}) is ${percent(SLO.goodRatio, 1)} over ${SLO.window}`}
                   />
                   <StatTile label="Failovers" value={count(m.stats.failovers ?? 0)} tone="failover" hint="answers carried on by another model" />
                   <StatTile label="From a fallback" value={count(m.stats.fallbacks ?? 0)} hint="answered by a target after the first" />

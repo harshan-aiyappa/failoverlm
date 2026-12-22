@@ -14,14 +14,17 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { KeyRow } from "@/lib/contracts";
-import { ago, timestamp } from "@/lib/format";
+import { ago, ms, timestamp } from "@/lib/format";
 import { createKeyCommand, createKeySchema, keyStatus, listKeysCommand, revokeKeyCommand, revokeTargetSchema, type CreateKeyInput } from "@/lib/key-command";
 import { useApiKeys, useConfig } from "@/lib/queries";
 
 export function KeysView() {
   const keys = useApiKeys();
   const config = useConfig();
-  const routes = config.data?.state === "ok" ? config.data.data.routes.map((route) => route.name) : [];
+  const view = config.data?.state === "ok" ? config.data.data : undefined;
+  const routes = view?.routes.map((route) => route.name) ?? [];
+  // From the config: whether this gateway checks keys at all, and how long a revoked key can linger.
+  const cacheMs = view?.auth?.cacheMs;
   const [revoke, setRevoke] = useState<string>("");
   return (
     <>
@@ -30,6 +33,12 @@ export function KeysView() {
         lead="A tenant key decides who pays and which routes a caller may use. The gateway keeps only each key's hash; a new key is shown once, when it's made."
       />
       <div className="space-y-4">
+        {view !== undefined && view.auth === null ? (
+          <p role="note" className="rounded-lg border border-warn/40 bg-warn-tint px-4 py-3 text-sm text-warn">
+            Keys are off in this gateway&apos;s config ({view.file} has no auth section): it takes requests without a key, and the tenant comes from the
+            x-failoverlm-tenant header. Add an auth section to turn keys on.
+          </p>
+        ) : null}
         <Panel title="Keys" source={keys.data?.state === "ok" ? keys.data.source : undefined}>
           <DataState query={keys}>
             {(rows, meta) => (
@@ -50,7 +59,10 @@ export function KeysView() {
             <CreateKeyForm routes={routes} />
           </Panel>
           <div className="space-y-4">
-            <Panel title="Revoke a key" description="Gateways stop accepting it within their key cache time (5 s by default)">
+            <Panel
+              title="Revoke a key"
+              description={cacheMs === undefined ? "Gateways stop accepting it within their key cache time (auth.cacheMs)" : `Gateways stop accepting it within ${ms(cacheMs)} (auth.cacheMs)`}
+            >
               <RevokeForm key={revoke} prefill={revoke} />
             </Panel>
             <Panel title="List keys" description="Prefixes, tenants, routes, limits; never the keys">

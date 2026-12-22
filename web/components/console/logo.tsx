@@ -15,12 +15,24 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 
+/** The mark on its tile, as in the favicon: the same object in the tab and on the page. */
+export function LogoTile({ className }: { className?: string }) {
+  return (
+    <span className={cn("grid size-7 shrink-0 place-items-center rounded-[7px] bg-foreground text-background dark:bg-card dark:text-foreground dark:ring-1 dark:ring-border", className)}>
+      <LogoMark className="size-[18px]" />
+    </span>
+  );
+}
+
 export function Wordmark() {
   return (
-    <span className="flex items-center gap-2 font-semibold tracking-tight">
-      <LogoMark />
-      <span>
-        Failover<span className="text-muted-foreground">LM</span>
+    <span className="flex items-center gap-2.5">
+      <LogoTile />
+      <span data-wordmark className="flex items-baseline gap-1.5 leading-none">
+        <span className="font-semibold tracking-tight">
+          Failover<span className="text-muted-foreground">LM</span>
+        </span>{" "}
+        <span className="font-mono text-[10px] font-medium tracking-[0.12em] text-muted-foreground uppercase">Console</span>
       </span>
     </span>
   );
