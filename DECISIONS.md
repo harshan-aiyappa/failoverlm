@@ -157,3 +157,12 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
   `jsonLogger` writes both first and lets nothing replace them, so a spread of a wider object can't either.
   A failed settle's own field is now `step` (`settle` or `release`). Renaming the field alone would have
   fixed this line and left the next one open (FAILURES.md).
+
+## 22 Dec 2026 (release day)
+
+- **R4 counts on `gemini-flash-lite-latest`** (Harshan). The criterion names no model. On the fresh-clone check
+  the lite model answered through the native adapter, and `gemini-flash-latest` answered 0 of 14 calls
+  ([record](docs/measurements/2026-12-21-fresh-clone.md)). 45 of 49 stands.
+- **The Gemini example uses `gemini-flash-lite-latest`** (Harshan), so the README's Gemini command runs the
+  model that answered. `test/config.test.ts` pins it, and the shipped example answered through the gateway on
+  release day ([record](docs/measurements/2026-12-22-gemini-example.md)). No NUMBERS row uses Gemini, so no number moves.

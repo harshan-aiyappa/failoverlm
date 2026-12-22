@@ -25,9 +25,9 @@ it comes from. **Production-ready is not claimed for any part.**
   `/v1/models` and no `/v1/responses` ([README](../README.md#development)).
 - **Free tiers are fit for a demo, not for depending on.** Gemini's free tier took 31 to 52 s to its first
   bytes when it answered on 14 Dec, and later that day answered none of 22 calls
-  ([record](measurements/2026-12-14-fresh-clone.md)). On 21 Dec `gemini-flash-latest`, the example's model,
-  answered none of 14, while `gemini-flash-lite-latest` answered
-  ([record](measurements/2026-12-21-fresh-clone.md)). OpenRouter's free model was rate-limited every time it
+  ([record](measurements/2026-12-14-fresh-clone.md)). On 21 Dec `gemini-flash-latest` answered none of 14,
+  while `gemini-flash-lite-latest` answered ([record](measurements/2026-12-21-fresh-clone.md)), so the example
+  uses the lite model. OpenRouter's free model was rate-limited every time it
   was tried from 8 to 14 Dec; it answered on 21 Dec.
 - **Newer Gemini models ignore `temperature` and `top_p`,** and Google says they will refuse them later. The
   gateway forwards what the caller sent ([ADR 0008](decisions/0008-provider-dialects.md)).

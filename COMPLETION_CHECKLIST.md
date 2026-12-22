@@ -16,8 +16,8 @@ result was checked on `main` at 61d37ba ([record](docs/measurements/2026-12-15-r
 three fixes approved on 15 Dec are merged (PR #32, cbb9f63) and green in CI on `main`, 649 of 649 with
 the stores required; none is a line below, so the count doesn't move. The fresh-clone check (R4) is complete:
 on a fresh clone of e061168 (21 Dec) Ollama, OpenRouter, the fallback and Gemini all answered through the gateway.
-Gemini answered on `gemini-flash-lite-latest`; the shipped example's model, `gemini-flash-latest`, answered none
-of 14 calls. The release notes, the limitations, the final architecture and the test results (R7) are
+Gemini answered on `gemini-flash-lite-latest`, while `gemini-flash-latest` answered none of 14 calls; R4 counts
+on the lite model, and the example config names it (Harshan, 22 Dec). The release notes, the limitations, the final architecture and the test results (R7) are
 merged (PR #39) and green on `main`; the tag waits for release day. The history scan (R3) is clean again on
 `main` after them (4e304d8). Left: 2 in progress (R3, R7) and 2 pending (R5, R6). v1 is COMPLETE only
 when every line below is Complete and the release gate at the bottom has passed.
@@ -120,16 +120,15 @@ row-level security isn't built; names and street addresses pass the redaction.
 | R1 | Open-source licence | Complete | `LICENSE`, Apache-2.0 | — |
 | R2 | `.env.example`; no secret in any merged change | Complete | GitGuardian passes on every pull request | — |
 | R3 | Secret and attribution scan of the whole history | In progress | Passed again 22 Dec on the history to 4e304d8 (76 refs, 149 commits, after the release documents): gitleaks 8.30 found no leaks (109 commits with changes; the other 40 are merges); every author and committer is Harshan (gmail, or GitHub's noreply on GitHub merges); no AI trailer or footer in any message, no coding-assistant or `.env` file in any of 291 paths, no employer name, work domain, local path or key shape in any of 856 file revisions; 39 pull requests, 0 comments, issues or releases, all clean ([record](docs/measurements/2026-12-22-history-scan.md)). Before: clean on 21 Dec, to 580b12b ([record](docs/measurements/2026-12-21-history-scan.md)), and on 14 Dec, to d134c8d ([record](docs/measurements/2026-12-14-history-scan.md)) | Once more on release day, after the last commit (the checklist recording the tag), right before going public (R5) |
-| R4 | End-to-end check from a fresh clone | Complete | Fresh clone of `main` at e061168, 21 Dec: `npm ci` (0 vulnerabilities), the check 653 of 653 with the stores required, 0 skipped; real requests through the gateway with budgets, the ledger and telemetry on: Ollama answered; OpenRouter answered (gemma-4-31b, free; usage exact on its ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter; **Gemini answered through the native adapter on `gemini-flash-lite-latest`** (usage exact on the ledger row and on the span, counted in Prometheus). The shipped example's model, `gemini-flash-latest`, answered none of 14 calls (503 ×13, no first token in 110 s ×1); the criterion names no model ([record](docs/measurements/2026-12-21-fresh-clone.md)). The first check, on d134c8d (14 Dec), met three of the four ([record](docs/measurements/2026-12-14-fresh-clone.md)) | — |
+| R4 | End-to-end check from a fresh clone | Complete | Fresh clone of `main` at e061168, 21 Dec: `npm ci` (0 vulnerabilities), the check 653 of 653 with the stores required, 0 skipped; real requests through the gateway with budgets, the ledger and telemetry on: Ollama answered; OpenRouter answered (gemma-4-31b, free; usage exact on its ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter; **Gemini answered through the native adapter on `gemini-flash-lite-latest`** (usage exact on the ledger row and on the span, counted in Prometheus). `gemini-flash-latest`, then the example's model, answered none of 14 calls (503 ×13, no first token in 110 s ×1); the criterion names no model ([record](docs/measurements/2026-12-21-fresh-clone.md)). Counted on the lite model on Harshan's call, 22 Dec, and the example config now names it (DECISIONS.md). The first check, on d134c8d (14 Dec), met three of the four ([record](docs/measurements/2026-12-14-fresh-clone.md)) | — |
 | R5 | Repo public | Pending | Private | Harshan, on release day |
 | R6 | Ship post (decided 14 Dec: one post, kickoff and midpoint folded in, public the same day) | Pending | — | Harshan writes it |
-| R7 | v1 frozen: tag, release notes, final architecture, test results, limitations | In progress | 22 Dec, merged in PR #39 (4e304d8; CI on `main` 653 of 653 with the stores required): release notes ([`RELEASE_NOTES.md`](RELEASE_NOTES.md)); limitations, each with its source ([`docs/limitations.md`](docs/limitations.md)); the architecture's numbers moved to the release code ([`docs/architecture.md`](docs/architecture.md)); test results: 653 of 653 with the stores required, 0 skipped, and CI on `main` at 66946fc the same ([record](docs/measurements/2026-12-22-release-tests.md)); version 1.0.0 in `package.json`. Nothing outside the documents changed since fc352b6, where every number was measured | The tag `v1.0.0` on release day, after the R3 rerun, on Harshan's approval |
+| R7 | v1 frozen: tag, release notes, final architecture, test results, limitations | In progress | 22 Dec, merged in PR #39 (4e304d8; CI on `main` 653 of 653 with the stores required): release notes ([`RELEASE_NOTES.md`](RELEASE_NOTES.md)); limitations, each with its source ([`docs/limitations.md`](docs/limitations.md)); the architecture's numbers moved to the release code ([`docs/architecture.md`](docs/architecture.md)); test results: 653 of 653 with the stores required, 0 skipped, and CI on `main` at 66946fc the same ([record](docs/measurements/2026-12-22-release-tests.md)); version 1.0.0 in `package.json`. Since fc352b6, where every number was measured, only the documents, the version field and the Gemini example's model name changed (no NUMBERS row uses Gemini) | The tag `v1.0.0` on release day, after the R3 rerun, on Harshan's approval |
 
 ## Needs Harshan
 
 | What | Unblocks |
 |---|---|
-| The repository description on GitHub still says "Design phase" (a setting, not a file) | What goes public with R5 |
 | Approve each pull request, and say "push" | Every merge |
 | Review the release notes, the limitations and the version (1.0.0); approve the tag `v1.0.0` on release day | R7 |
 | Make the repo public and post the ship post on release day | R5, R6 |
@@ -150,6 +149,12 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **22 Dec 2026 (release day):** R4 stays counted on `gemini-flash-lite-latest` (Harshan), and the Gemini example
+  config now names that model, pinned by a test (DECISIONS.md); the shipped example answered through the gateway
+  ([record](docs/measurements/2026-12-22-gemini-example.md)). GitHub's repo description was updated, so its row
+  under Needs Harshan is gone. **No count changes: 45 of 49 (92%).** Next: the history scan once more (R3), then
+  the tag on Harshan's approval (R7), public (R5) and the post (R6).
 
 - **22 Dec 2026 (the history scan, R3, after the release documents):** PR #39 merged and green on `main`
   (4e304d8, 653 of 653 with the stores required). The whole history GitHub holds, to 4e304d8, scanned again:
