@@ -1,8 +1,9 @@
 # Architecture
 
-> **v1 as built, with both checkpoints' decisions (updated 15 Dec 2026).** Every part below exists
-> and is tested, and has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says
-> otherwise. The decisions behind
+> **v1.0.0 as built, with both checkpoints' decisions (updated 22 Dec 2026; the numbers are from the
+> release code, fc352b6, unless a line gives another date).** Every part below exists and is tested, and
+> has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says otherwise. What it doesn't do
+> or wasn't measured on is in [`limitations.md`](limitations.md). The decisions behind
 > it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
 > v1 still needs is in [`COMPLETION_CHECKLIST.md`](../COMPLETION_CHECKLIST.md). The reasoning for
 > each part is in [`docs/learn/`](learn/), written before its code.
@@ -143,10 +144,10 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
 | Valkey down | A small allowance per instance per hour, then 503 | 503 `budget_store_unavailable` | Tested |
 | Postgres down at the end of an attempt | The row goes to the log; the counters still settle | Nothing | Tested |
 | A provider reports usage no bill can use (null, text, negative, fractional, missing, past 2^53) | The parser drops it and the gateway estimates, marked as such. If a bad count ever reached settle, the hold's worst case is billed and logged | The answer, with usage marked `estimated` | 6 shapes × 2 dialects, end to end (found 9 Dec: before, "02" reached the client and no ledger row was written) |
-| A model's output breaks its prompt's schema or rules | One repair with the exact errors, then an honest 502 | The checked value, or a 502 listing why | 0 of 360 returned invalid (6 repaired) |
+| A model's output breaks its prompt's schema or rules | One repair with the exact errors, then an honest 502 | The checked value, or a 502 listing why | 0 of 360 returned invalid (7 repaired; 6 on 14 Dec) |
 | A caller tries to steer routes, budgets or prompts through text or request fields | Nothing a model writes can change them; bad fields and headers are refused before any provider call | — | 0 of 30 adversarial cases |
-| Personal data in a request, plain or disguised | Replaced with placeholders before any provider sees it; names and street addresses go through | Their own data back in the answer | 0 of 63 forms reach a provider (15 Dec; 0 of 34 on the release candidate) |
-| A 200,000-character message built to slow the redactor | Every pattern is bounded, so the cost is linear | Nothing | 29 ms worst case (15 Dec; 23 ms on the release candidate; was 3.9 s for 80,000 letters) |
+| Personal data in a request, plain or disguised | Replaced with placeholders before any provider sees it; names and street addresses go through | Their own data back in the answer | 0 of 63 forms reach a provider (0 of 34 on the release candidate, before split numbers) |
+| A 200,000-character message built to slow the redactor | Every pattern is bounded, so the cost is linear | Nothing | 32.4 ms worst case against a 40 ms target (29 ms on 15 Dec; was 3.9 s for 80,000 letters) |
 | The telemetry collector is down | Spans are dropped off the request path; logged | Nothing | — |
 
 ## Scaling and limits (budgets, keys and telemetry off)
@@ -170,4 +171,5 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
 ## Not in v1
 
 Response caching, semantic routing by embeddings, multi-region deployment, a hosted dashboard, tools over MCP,
-routing by task difficulty. The last three are v1.1.
+routing by task difficulty. The last three are v1.1. Every known limit of what is built, with its source:
+[`limitations.md`](limitations.md).

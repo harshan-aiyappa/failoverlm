@@ -1,6 +1,6 @@
 # FailoverLM v1: completion checklist
 
-**Official state on 21 Dec 2026: 45 of 49 requirements complete (92%),** counting only work that is merged
+**Official state on 22 Dec 2026: 45 of 49 requirements complete (92%),** counting only work that is merged
 and verified on `main`. Every NUMBERS row was measured again on the release candidate (d134c8d): 25 of 26
 met. The 26th, requests counted by the metrics, came to 211 of 212 there, which found a shutdown race. Its
 fix (PR #27) is merged and measured on `main`: 212 of 212 counted, every span in 210 of 210 traces, on
@@ -17,7 +17,8 @@ three fixes approved on 15 Dec are merged (PR #32, cbb9f63) and green in CI on `
 the stores required; none is a line below, so the count doesn't move. The fresh-clone check (R4) is complete:
 on a fresh clone of e061168 (21 Dec) Ollama, OpenRouter, the fallback and Gemini all answered through the gateway.
 Gemini answered on `gemini-flash-lite-latest`; the shipped example's model, `gemini-flash-latest`, answered none
-of 14 calls. Left: 1 in progress (R3) and 3 pending (R5 to R7). v1 is COMPLETE only
+of 14 calls. The release notes, the limitations, the final architecture and the test results (R7) are
+written; the tag waits for release day. Left: 2 in progress (R3, R7) and 2 pending (R5, R6). v1 is COMPLETE only
 when every line below is Complete and the release gate at the bottom has passed.
 
 How a line is marked:
@@ -51,8 +52,8 @@ row-level security isn't built; names and street addresses pass the redaction.
 | Features | 25 of 25 | 0 | 0 | 0 | 100% |
 | Measured against targets | 9 of 9 | 0 | 0 | 0 | 100% |
 | Documentation | 8 of 8 | 0 | 0 | 0 | 100% |
-| Release | 3 of 7 | 0 | 1 | 3 | 43% |
-| **All** | **45 of 49** | **0** | **1** | **3** | **92%** |
+| Release | 3 of 7 | 0 | 2 | 2 | 43% |
+| **All** | **45 of 49** | **0** | **2** | **2** | **92%** |
 
 ## Features
 
@@ -121,7 +122,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | R4 | End-to-end check from a fresh clone | Complete | Fresh clone of `main` at e061168, 21 Dec: `npm ci` (0 vulnerabilities), the check 653 of 653 with the stores required, 0 skipped; real requests through the gateway with budgets, the ledger and telemetry on: Ollama answered; OpenRouter answered (gemma-4-31b, free; usage exact on its ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter; **Gemini answered through the native adapter on `gemini-flash-lite-latest`** (usage exact on the ledger row and on the span, counted in Prometheus). The shipped example's model, `gemini-flash-latest`, answered none of 14 calls (503 ×13, no first token in 110 s ×1); the criterion names no model ([record](docs/measurements/2026-12-21-fresh-clone.md)). The first check, on d134c8d (14 Dec), met three of the four ([record](docs/measurements/2026-12-14-fresh-clone.md)) | — |
 | R5 | Repo public | Pending | Private | Harshan, on release day |
 | R6 | Ship post (decided 14 Dec: one post, kickoff and midpoint folded in, public the same day) | Pending | — | Harshan writes it |
-| R7 | v1 frozen: tag, release notes, final architecture, test results, limitations | Pending | — | After everything above |
+| R7 | v1 frozen: tag, release notes, final architecture, test results, limitations | In progress | 22 Dec: release notes ([`RELEASE_NOTES.md`](RELEASE_NOTES.md)); limitations, each with its source ([`docs/limitations.md`](docs/limitations.md)); the architecture's numbers moved to the release code ([`docs/architecture.md`](docs/architecture.md)); test results: 653 of 653 with the stores required, 0 skipped, and CI on `main` at 66946fc the same ([record](docs/measurements/2026-12-22-release-tests.md)); version 1.0.0 in `package.json`. Nothing outside the documents changed since fc352b6, where every number was measured | The tag `v1.0.0` on release day, after the R3 rerun, on Harshan's approval |
 
 ## Needs Harshan
 
@@ -129,6 +130,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 |---|---|
 | The repository description on GitHub still says "Design phase" (a setting, not a file) | What goes public with R5 |
 | Approve each pull request, and say "push" | Every merge |
+| Review the release notes, the limitations and the version (1.0.0); approve the tag `v1.0.0` on release day | R7 |
 | Make the repo public and post the ship post on release day | R5, R6 |
 
 ## The release gate (all must hold)
@@ -147,6 +149,14 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **22 Dec 2026 (R7, the release documents):** the release notes, a limitations page that gathers every known
+  limit with its source, the architecture's numbers on the release code, and the test results on the code
+  being released (653 of 653, the stores required, 0 skipped). Version 1.0.0. Release gate item 6 (README,
+  architecture and limitations match the code) checked against every code change since the README's
+  claim-by-claim check (61d37ba, 15 Dec): PRs #32 and #34, which the documents already describe. **R7 in
+  progress:** the tag waits for release day. A wording slip in the release summary (PR #32's fixes) has a
+  dated correction beside it. **No count changes: 45 of 49 (92%).** R3 and R7 in progress; R5 and R6 pending.
 
 - **21 Dec 2026 (the history scan, R3, again):** the whole history GitHub holds, to 580b12b (after PR #37), scanned
   again: clean in every check ([record](docs/measurements/2026-12-21-history-scan.md)). **R3 stays in progress:**

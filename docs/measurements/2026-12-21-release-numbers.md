@@ -14,7 +14,9 @@ judged to 100 pairs in flight since 14 Dec.
   of either part (the new records are the only new files). Since the last full rerun (14 Dec, on
   d134c8d), 14 code files changed, through PRs #27 (shutdown), #28 (unreadable request targets), #32 (the
   three v1 fixes: split numbers, a 429 rests only the model it limits, Google's retry hint) and #34 (the log
-  name). Every row was last measured, in full, before some of that code existed; this run covers it.
+  name). *Corrected 22 Dec 2026: those are PR #32's three code changes. The three fixes approved for v1, as
+  [`DECISIONS.md`](../../DECISIONS.md) names them, are split numbers redacted, older claims outside the README
+  corrected (documents only), and a 429 resting only what it limits, with Gemini's wait read from the body.* Every row was last measured, in full, before some of that code existed; this run covers it.
 - **Machine:** Apple M4 (Darwin arm64), Node 24.14.1. Valkey 9.0.3, Postgres 16.13 and grafana/otel-lgtm
   0.42.0 from the repo's `docker-compose.yml`, on loopback, under their own project name (the R4 check's
   stack). Ollama 0.18.3 on the same Mac (mistral, llama3, deepseek-coder 6.7B), temperature 0.
