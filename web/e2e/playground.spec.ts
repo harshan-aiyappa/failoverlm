@@ -20,6 +20,7 @@ test("a broken answer fails over through the real gateway, and the page shows wh
 test("stop ends a stream part way", async ({ page }) => {
   await page.goto("/playground");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await page.getByRole("button", { name: "Stop" }).click();
+  // exact: the history row for this run is a button too, and its name is the prompt, which can contain "stop".
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByText("Stopped here", { exact: true })).toBeVisible();
 });

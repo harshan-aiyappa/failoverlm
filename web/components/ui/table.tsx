@@ -2,12 +2,18 @@
 
 import * as React from "react"
 import { cn } from "cn"
+import { useScrollable } from "@/lib/use-scrollable"
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
+  const [ref, scrollable] = useScrollable<HTMLDivElement>()
+  const label = props["aria-label"]
   return (
     <div
+      ref={ref}
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      className="relative w-full overflow-x-auto rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      // A wide table scrolls sideways: keyboard users reach it by focusing it (WCAG 2.1.1).
+      {...(scrollable ? { tabIndex: 0, ...(label ? { role: "region", "aria-label": label } : {}) } : {})}
     >
       <table
         data-slot="table"

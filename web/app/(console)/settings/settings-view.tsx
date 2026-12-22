@@ -86,7 +86,7 @@ export function SettingsView() {
               )
             ) : (
               <div className="space-y-3">
-                <div className="overflow-x-auto rounded-lg border">
+                <div className="overflow-hidden rounded-lg border">
                   <Table aria-label="Data sources">
                     <TableHeader>
                       <TableRow>
@@ -141,7 +141,7 @@ export function SettingsView() {
         </Panel>
 
         <Panel title="Environment" description="Set where the console starts; values stay on its server">
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="overflow-hidden rounded-lg border">
             <Table aria-label="Environment variables">
               <TableHeader>
                 <TableRow>

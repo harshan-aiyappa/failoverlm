@@ -98,7 +98,7 @@ export function DataTable<Row extends object>({ columns, data, label, searchLabe
           {filteredCount === data.length ? `${data.length} rows` : `${filteredCount} of ${data.length} rows`}
         </p>
       </div>
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="overflow-hidden rounded-lg border">
         <Table aria-label={label}>
           <TableHeader>
             {table.getHeaderGroups().map((group) => (

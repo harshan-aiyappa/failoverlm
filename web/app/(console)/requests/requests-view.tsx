@@ -194,7 +194,7 @@ export function RequestsView() {
 function AttemptTable({ rows, total }: { rows: AttemptRow[]; total: number }) {
   const table = useTable({ features, columns, data: rows, manualPagination: true, rowCount: total });
   return (
-    <div className="hidden overflow-x-auto rounded-lg border sm:block">
+    <div className="hidden overflow-hidden rounded-lg border sm:block">
       <Table aria-label="Attempts">
         <TableHeader>
           {table.getHeaderGroups().map((group) => (

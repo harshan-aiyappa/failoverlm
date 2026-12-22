@@ -203,9 +203,13 @@
   }
 }
 
-/* Touch: every control is at least 44 px tall on a coarse pointer (the project's front-end standard), whatever its size variant. */
+/* Touch: every control is at least 44 × 44 px on a coarse pointer (the project's front-end standard), whatever its size variant. */
 @media (pointer: coarse) {
   [data-slot="button"],
+  [data-slot="sidebar-trigger"],
+  [data-slot="dropdown-menu-trigger"],
+  [data-slot="collapsible-trigger"],
+  [data-slot="popover-trigger"],
   [data-slot="select-trigger"],
   [data-slot="input"],
   [data-slot="toggle-group-item"],
@@ -221,7 +225,13 @@
   [data-slot="input-group"] {
     height: auto;
   }
-  [data-slot="button"][data-size^="icon"] {
+  [data-slot="button"],
+  [data-slot="sidebar-trigger"],
+  [data-slot="dropdown-menu-trigger"],
+  [data-slot="collapsible-trigger"],
+  [data-slot="popover-trigger"],
+  [data-slot="toggle-group-item"],
+  [data-slot="sort-button"] {
     min-width: 44px;
   }
 }

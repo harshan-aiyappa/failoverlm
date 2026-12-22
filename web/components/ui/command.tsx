@@ -46,6 +46,9 @@ function CommandDialog({
   className?: string
   showCloseButton?: boolean
 }) {
+  // A shortcut or a separate button opens it, so there's no Radix trigger and on close Radix would leave
+  // focus on <body>. Remember what had focus when it opened and give focus back to it.
+  const returnTo = React.useRef<HTMLElement | null>(null)
   return (
     <Dialog {...props}>
       <DialogHeader className="sr-only">
@@ -58,6 +61,16 @@ function CommandDialog({
           className
         )}
         showCloseButton={showCloseButton}
+        onOpenAutoFocus={() => {
+          returnTo.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
+        }}
+        onCloseAutoFocus={(event) => {
+          const target = returnTo.current?.isConnected ? returnTo.current : document.getElementById("main")
+          if (target) {
+            event.preventDefault()
+            target.focus()
+          }
+        }}
       >
         {children}
       </DialogContent>
@@ -71,11 +84,11 @@ function CommandInput({
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
     <div data-slot="command-input-wrapper" className="p-1 pb-0">
-      <InputGroup className="h-8! rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
+      <InputGroup className="h-8! pointer-coarse:h-11! rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
         <CommandPrimitive.Input
           data-slot="command-input"
           className={cn(
-            "w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+            "w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:self-stretch",
             className
           )}
           {...props}

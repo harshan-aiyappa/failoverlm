@@ -9,6 +9,9 @@ export const metadata: Metadata = { title: "Page not found" };
 export default function NotFound() {
   return (
     <>
+      {/* The metadata export sets the title in the server's HTML; browsers get the streamed metadata of the
+          layout instead, so React's <title> sets it there as well. */}
+      <title>Page not found · FailoverLM</title>
       <PageHeader
         title="Page not found"
         lead={

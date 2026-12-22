@@ -2,11 +2,12 @@
 import { Copy, Monitor, Moon, Search, Sun } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { useEffect } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "@/components/ui/command";
+import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
+import { commandFilter } from "@/lib/command-filter";
 import { NAV } from "@/lib/nav";
 import { useConsoleStore } from "@/lib/store";
 
@@ -39,57 +40,101 @@ export function CommandPalette() {
     action();
   };
 
+  const sections: Section[] = [
+    ...NAV.map((group) => ({
+      heading: group.label,
+      entries: group.items.map((item) => ({
+        id: item.href,
+        value: item.title,
+        keywords: item.keywords,
+        select: () => router.push(item.href),
+        content: (
+          <>
+            <item.icon aria-hidden="true" />
+            <span>{item.title}</span>
+            <span className="ml-auto hidden truncate pl-4 text-xs text-muted-foreground sm:inline">{item.summary}</span>
+          </>
+        ),
+      })),
+    })),
+    {
+      heading: "Theme",
+      entries: [
+        { id: "theme-light", value: "theme light", select: () => setTheme("light"), content: <><Sun aria-hidden="true" /> Light theme</> },
+        { id: "theme-dark", value: "theme dark", select: () => setTheme("dark"), content: <><Moon aria-hidden="true" /> Dark theme</> },
+        { id: "theme-system", value: "theme system", select: () => setTheme("system"), content: <><Monitor aria-hidden="true" /> Match the system</> },
+      ],
+    },
+    {
+      heading: "Commands to run yourself",
+      entries: COMMANDS.map((command) => ({
+        id: command.text,
+        value: command.label,
+        select: () =>
+          void navigator.clipboard.writeText(command.text).then(
+            () => toast.success("Copied", { description: command.text }),
+            () => toast.error("Couldn't copy: the browser refused"),
+          ),
+        content: (
+          <>
+            <Copy aria-hidden="true" />
+            <span>{command.label}</span>
+            <CommandShortcut className="hidden font-mono sm:inline">{command.text}</CommandShortcut>
+          </>
+        ),
+      })),
+    },
+  ];
+
   return (
     <CommandDialog open={open} onOpenChange={setOpen} title="Command palette" description="Go to a page, change the theme or copy a command">
-      <CommandInput placeholder="Go to, switch, copy…" />
+      <PaletteBody sections={sections} run={run} />
+    </CommandDialog>
+  );
+}
+
+interface Entry {
+  id: string;
+  value: string;
+  keywords?: string[];
+  select: () => void;
+  content: ReactNode;
+}
+
+interface Section {
+  heading: string;
+  entries: Entry[];
+}
+
+/**
+ * Inside the dialog, so it mounts fresh (empty search) each time the palette opens. With nothing typed
+ * the entries show in their groups; once something is typed they show as one list, best match first.
+ * cmdk 1.1.1 ranks entries inside a group but never reorders the groups themselves (it looks groups up by
+ * an id their markup doesn't carry), so a weak match in an earlier group would sit above a strong one.
+ */
+function PaletteBody({ sections, run }: { sections: Section[]; run: (action: () => void) => void }) {
+  const [search, setSearch] = useState("");
+  const item = (entry: Entry) => (
+    <CommandItem key={entry.id} value={entry.value} keywords={entry.keywords} onSelect={() => run(entry.select)}>
+      {entry.content}
+    </CommandItem>
+  );
+  return (
+    // cmdk's input, list and items read their state from this root; without it they crash on open.
+    <Command loop label="Command palette" filter={commandFilter}>
+      <CommandInput placeholder="Go to, switch, copy…" value={search} onValueChange={setSearch} />
       <CommandList>
         <CommandEmpty>Nothing matches. Try a page name, “dark” or “keys”.</CommandEmpty>
-        {NAV.map((group) => (
-          <CommandGroup key={group.label} heading={group.label}>
-            {group.items.map((item) => (
-              <CommandItem key={item.href} value={`${item.title} ${item.keywords.join(" ")}`} onSelect={() => run(() => router.push(item.href))}>
-                <item.icon aria-hidden="true" />
-                <span>{item.title}</span>
-                <span className="ml-auto hidden truncate pl-4 text-xs text-muted-foreground sm:inline">{item.summary}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ))}
-        <CommandSeparator />
-        <CommandGroup heading="Theme">
-          <CommandItem value="theme light" onSelect={() => run(() => setTheme("light"))}>
-            <Sun aria-hidden="true" /> Light theme
-          </CommandItem>
-          <CommandItem value="theme dark" onSelect={() => run(() => setTheme("dark"))}>
-            <Moon aria-hidden="true" /> Dark theme
-          </CommandItem>
-          <CommandItem value="theme system" onSelect={() => run(() => setTheme("system"))}>
-            <Monitor aria-hidden="true" /> Match the system
-          </CommandItem>
-        </CommandGroup>
-        <CommandSeparator />
-        <CommandGroup heading="Commands to run yourself">
-          {COMMANDS.map((command) => (
-            <CommandItem
-              key={command.text}
-              value={command.label}
-              onSelect={() =>
-                run(() => {
-                  void navigator.clipboard.writeText(command.text).then(
-                    () => toast.success("Copied", { description: command.text }),
-                    () => toast.error("Couldn't copy: the browser refused"),
-                  );
-                })
-              }
-            >
-              <Copy aria-hidden="true" />
-              <span>{command.label}</span>
-              <CommandShortcut className="hidden font-mono sm:inline">{command.text}</CommandShortcut>
-            </CommandItem>
-          ))}
-        </CommandGroup>
+        {search.trim() === ""
+          ? sections.map((section, index) => (
+              <Fragment key={section.heading}>
+                {index >= NAV.length ? <CommandSeparator /> : null}
+                <CommandGroup heading={section.heading}>{section.entries.map(item)}</CommandGroup>
+              </Fragment>
+            ))
+          : sections.flatMap((section) => section.entries).map(item)}
       </CommandList>
-    </CommandDialog>
+    </Command>
   );
 }
 
