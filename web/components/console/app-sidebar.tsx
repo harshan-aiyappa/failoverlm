@@ -1,0 +1,60 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { NAV, navItemFor } from "@/lib/nav";
+import { Wordmark } from "./logo";
+import { SourcesSummary } from "./sources-summary";
+
+export function AppSidebar() {
+  const pathname = usePathname();
+  const active = navItemFor(pathname);
+  const { isMobile, setOpenMobile } = useSidebar();
+  return (
+    <Sidebar collapsible="icon" variant="sidebar">
+      <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-3">
+        <Link href="/" className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:[&_span>span]:hidden">
+          <Wordmark />
+        </Link>
+      </SidebarHeader>
+      <SidebarContent>
+        {NAV.map((group) => (
+          <SidebarGroup key={group.label}>
+            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {group.items.map((item) => (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton asChild isActive={active?.href === item.href} tooltip={item.title} className="data-active:[&>svg]:text-signal">
+                      <Link href={item.href} aria-current={active?.href === item.href ? "page" : undefined} onClick={() => isMobile && setOpenMobile(false)}>
+                        <item.icon aria-hidden="true" />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
+      </SidebarContent>
+      <SidebarFooter className="border-t border-sidebar-border group-data-[collapsible=icon]:hidden">
+        <SourcesSummary />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  );
+}

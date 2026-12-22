@@ -1,0 +1,177 @@
+"use client";
+import {
+  columnFilteringFeature,
+  createColumnHelper,
+  createFilteredRowModel,
+  createPaginatedRowModel,
+  createSortedRowModel,
+  filterFn_includesString,
+  globalFilteringFeature,
+  rowPaginationFeature,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  sortFn_datetime,
+  sortFn_text,
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+  type SortingState,
+} from "@tanstack/react-table";
+import { cn } from "cn";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+/**
+ * Tables where the whole data set is already in the browser (routes, models, keys): search, sort
+ * and page here. Feature registration is module-level and stable, as TanStack Table v9 asks.
+ */
+export const clientFeatures = tableFeatures({
+  columnFilteringFeature,
+  globalFilteringFeature,
+  filteredRowModel: createFilteredRowModel(),
+  filterFns: { includesString: filterFn_includesString },
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: { alphanumeric: sortFn_alphanumeric, basic: sortFn_basic, text: sortFn_text, datetime: sortFn_datetime },
+  rowPaginationFeature,
+  paginatedRowModel: createPaginatedRowModel(),
+});
+export type ClientFeatures = typeof clientFeatures;
+
+export function columnsFor<Row extends object>() {
+  return createColumnHelper<ClientFeatures, Row>();
+}
+
+export interface DataTableProps<Row extends object> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- column value types differ per column
+  columns: ColumnDef<ClientFeatures, Row, any>[];
+  data: Row[];
+  /** Accessible name of the table. */
+  label: string;
+  searchLabel?: string;
+  initialSort?: SortingState;
+  pageSize?: number;
+  empty?: ReactNode;
+  toolbar?: ReactNode;
+}
+
+export function DataTable<Row extends object>({ columns, data, label, searchLabel = "Search", initialSort = [], pageSize = 10, empty, toolbar }: DataTableProps<Row>) {
+  const [globalFilter, setGlobalFilter] = useState("");
+  const [sorting, setSorting] = useState<SortingState>(initialSort);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize });
+  const table = useTable({
+    features: clientFeatures,
+    columns,
+    data,
+    globalFilterFn: "includesString",
+    state: { globalFilter, sorting, pagination },
+    onGlobalFilterChange: (value) => {
+      setGlobalFilter(typeof value === "function" ? value(globalFilter) : value);
+      setPagination((p) => ({ ...p, pageIndex: 0 }));
+    },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+  });
+  const rows = table.getRowModel().rows;
+  const filteredCount = table.getFilteredRowModel().rows.length;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <InputGroup className="w-full sm:max-w-72">
+          <InputGroupAddon>
+            <Search aria-hidden="true" />
+          </InputGroupAddon>
+          <InputGroupInput
+            type="search"
+            value={globalFilter}
+            onChange={(event) => table.setGlobalFilter(event.target.value)}
+            placeholder={searchLabel}
+            aria-label={`${searchLabel} in ${label}`}
+          />
+        </InputGroup>
+        {toolbar}
+        <p className="ml-auto text-xs text-muted-foreground" aria-live="polite">
+          {filteredCount === data.length ? `${data.length} rows` : `${filteredCount} of ${data.length} rows`}
+        </p>
+      </div>
+      <div className="overflow-x-auto rounded-lg border">
+        <Table aria-label={label}>
+          <TableHeader>
+            {table.getHeaderGroups().map((group) => (
+              <TableRow key={group.id}>
+                {group.headers.map((header) => {
+                  const sorted = header.column.getIsSorted();
+                  return (
+                    <TableHead key={header.id} aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined} className="whitespace-nowrap">
+                      {header.isPlaceholder ? null : header.column.getCanSort() ? (
+                        <button
+                          type="button"
+                          onClick={header.column.getToggleSortingHandler()}
+                          className="-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        >
+                          <table.FlexRender header={header} />
+                          {sorted === "asc" ? <ArrowUp aria-hidden="true" className="size-3" /> : sorted === "desc" ? <ArrowDown aria-hidden="true" className="size-3" /> : <ArrowUpDown aria-hidden="true" className="size-3 opacity-40" />}
+                        </button>
+                      ) : (
+                        <table.FlexRender header={header} />
+                      )}
+                    </TableHead>
+                  );
+                })}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="h-24 text-center text-muted-foreground">
+                  {globalFilter ? `Nothing matches “${globalFilter}”.` : (empty ?? "No rows.")}
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((row) => (
+                <TableRow key={row.id}>
+                  {row.getAllCells().map((cell) => (
+                    <TableCell key={cell.id} className={cn("align-top", (cell.column.columnDef.meta as { className?: string } | undefined)?.className)}>
+                      <table.FlexRender cell={cell} />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+      {table.getPageCount() > 1 ? (
+        <Pager
+          page={pagination.pageIndex}
+          pages={table.getPageCount()}
+          onPrevious={() => table.previousPage()}
+          onNext={() => table.nextPage()}
+          canPrevious={table.getCanPreviousPage()}
+          canNext={table.getCanNextPage()}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function Pager({ page, pages, onPrevious, onNext, canPrevious, canNext }: { page: number; pages: number; onPrevious: () => void; onNext: () => void; canPrevious: boolean; canNext: boolean }) {
+  return (
+    <nav aria-label="Pages" className="flex items-center justify-end gap-2">
+      <p className="text-xs text-muted-foreground tabular-nums">
+        Page {page + 1} of {Math.max(1, pages)}
+      </p>
+      <Button variant="outline" size="icon-sm" onClick={onPrevious} disabled={!canPrevious} aria-label="Previous page">
+        <ChevronLeft aria-hidden="true" />
+      </Button>
+      <Button variant="outline" size="icon-sm" onClick={onNext} disabled={!canNext} aria-label="Next page">
+        <ChevronRight aria-hidden="true" />
+      </Button>
+    </nav>
+  );
+}

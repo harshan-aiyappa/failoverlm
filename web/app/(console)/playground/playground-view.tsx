@@ -1,0 +1,491 @@
+"use client";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { cn } from "cn";
+import { ChevronDown, CircleStop, Send, Trash2, Zap } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useMemo, useState } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { toast } from "sonner";
+import { z } from "zod";
+import { DataState, NotConnected } from "@/components/console/data-state";
+import { PageHeader } from "@/components/console/page-header";
+import { Panel } from "@/components/console/panel";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
+import { BREAK_MODES, KEY_PATTERN, PAYER_NAME, type ConfigView } from "@/lib/contracts";
+import { count } from "@/lib/format";
+import { humanReason } from "@/lib/playground";
+import { useConfig, useStatus } from "@/lib/queries";
+import { useConsoleStore, type PlaygroundEvent, type PlaygroundRun } from "@/lib/store";
+import { useRunner, type SendInput } from "./use-runner";
+
+const payer = z.string().trim().refine((value) => value === "" || PAYER_NAME.test(value), "Lower-case letters, digits, _ and -");
+const formSchema = z.object({
+  route: z.string().min(1, "Pick a route"),
+  prompt: z.string().trim().min(1, "Write a message to send").max(8_000, "Keep it under 8,000 characters"),
+  system: z.string().max(4_000, "Keep it under 4,000 characters"),
+  maxTokens: z.number({ error: "A whole number, 1 to 4,096" }).int("A whole number, 1 to 4,096").min(1, "A whole number, 1 to 4,096").max(4_096, "A whole number, 1 to 4,096"),
+  tenant: payer,
+  feature: payer,
+  key: z.string().trim().refine((value) => value === "" || KEY_PATTERN.test(value), "A FailoverLM key: flm_live_ and 43 characters"),
+});
+
+const MODE_LABEL: Record<(typeof BREAK_MODES)[number], string> = {
+  none: "Answer normally",
+  stall: "Go quiet (stall)",
+  "error-event": "Send an error event",
+  "end-early": "End the stream early",
+  reset: "Drop the connection",
+};
+
+export function PlaygroundView() {
+  const config = useConfig();
+  const status = useStatus();
+  const runs = useConsoleStore((state) => state.runs);
+  const clearRuns = useConsoleStore((state) => state.clearRuns);
+  const { send, stop, activeId } = useRunner();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [armed, setArmed] = useState<string | null>(null);
+  const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
+  const gatewayDown = status.data !== undefined && !status.data.gateway.reachable;
+  const stackReady = status.data?.localStack.reachable === true;
+
+  return (
+    <>
+      <PageHeader
+        title="Failover playground"
+        lead="Send a real request through the gateway and watch it stream. With the local test stack, break the next answer on purpose and see the next model carry on from where it stopped."
+      />
+      {gatewayDown ? (
+        <div className="mb-4">
+          <NotConnected reason={`The gateway at ${status.data?.gateway.target ?? "its address"} isn't answering`} howToConnect="Start it (npm run gateway, or npm run stack in web/ for the local test stack), or set FAILOVERLM_GATEWAY_URL." />
+        </div>
+      ) : null}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+        <div className="space-y-4">
+          <Panel title="Request" description="Sent as one streaming chat completion">
+            <DataState query={config}>
+              {(c) =>
+                c.routes.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">The config has no routes to send to.</p>
+                ) : (
+                  <RunForm
+                    routes={c.routes.map((route) => route.name)}
+                    streaming={activeId !== null}
+                    onStop={stop}
+                    onSend={(input) => {
+                      setArmed(null);
+                      void send(input).then(setSelectedId);
+                    }}
+                  />
+                )
+              }
+            </DataState>
+          </Panel>
+          {stackReady ? (
+            <Panel title="Break the next answer" source="local-stack" description="The fake provider breaks one answer from one model, once">
+              <DataState query={config}>{(c) => <BreakForm models={fakeModels(c)} armed={armed} onArmed={setArmed} />}</DataState>
+            </Panel>
+          ) : (
+            <p className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
+              To break answers on purpose, run the local test stack (npm run stack in web/) and set FAILOVERLM_LOCAL_STACK_URL. Real providers are never broken from here.
+            </p>
+          )}
+        </div>
+        <div className="min-w-0 space-y-4">
+          <Panel title="Answer" description={selected ? `Route ${selected.route}` : "Nothing sent yet"} actions={selected ? <RunStatus run={selected} /> : undefined}>
+            {selected ? <Answer run={selected} /> : <EmptyAnswer />}
+          </Panel>
+          {selected ? (
+            <Panel title="What happened" description="Times from the moment it was sent">
+              <Timeline events={selected.events} />
+            </Panel>
+          ) : null}
+          {runs.length > 0 ? (
+            <Panel
+              title="Runs in this tab"
+              description="Kept until the tab closes; never saved"
+              actions={
+                <Button variant="ghost" size="sm" onClick={clearRuns} disabled={activeId !== null}>
+                  <Trash2 aria-hidden="true" /> Clear
+                </Button>
+              }
+            >
+              <History runs={runs} selectedId={selected?.id} onSelect={setSelectedId} />
+            </Panel>
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Models served by a local provider (the fake): the only ones the control port can break. */
+function fakeModels(config: ConfigView): string[] {
+  const local = new Set(config.providers.filter((p) => p.local).map((p) => p.name));
+  const models = config.routes.flatMap((route) => route.targets.filter((t) => local.has(t.provider)).map((t) => t.model));
+  return [...new Set(models)];
+}
+
+type FormValues = z.infer<typeof formSchema>;
+
+function RunForm({ routes, streaming, onSend, onStop }: { routes: string[]; streaming: boolean; onSend: (input: SendInput) => void; onStop: () => void }) {
+  const defaults = useMemo<FormValues>(
+    () => ({ route: routes[0] ?? "", prompt: "Explain in three sentences what a gateway does when a model stops mid-answer.", system: "", maxTokens: 256, tenant: "", feature: "", key: "" }),
+    [routes],
+  );
+  const form = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: defaults, mode: "onTouched" });
+  const errors = form.formState.errors;
+  const moreHasError = Boolean(errors.system || errors.maxTokens || errors.tenant || errors.feature || errors.key);
+  const [more, setMore] = useState(false);
+  return (
+    <form noValidate onSubmit={form.handleSubmit((values) => onSend(values))} className="space-y-4">
+      <FieldGroup className="gap-4">
+        <Field data-invalid={errors.route !== undefined || undefined}>
+          <FieldLabel htmlFor="pg-route">Route</FieldLabel>
+          <Controller
+            control={form.control}
+            name="route"
+            render={({ field }) => (
+              <Select value={field.value} onValueChange={field.onChange}>
+                <SelectTrigger id="pg-route" className="w-full font-mono text-[13px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {routes.map((route) => (
+                    <SelectItem key={route} value={route} className="font-mono text-[13px]">
+                      {route}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          />
+          <FieldError errors={[errors.route]} />
+        </Field>
+        <Field data-invalid={errors.prompt !== undefined || undefined}>
+          <FieldLabel htmlFor="pg-prompt">Message</FieldLabel>
+          <Textarea
+            id="pg-prompt"
+            rows={4}
+            className="min-h-24 resize-y"
+            aria-invalid={errors.prompt !== undefined}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                void form.handleSubmit((values) => onSend(values))();
+              }
+            }}
+            {...form.register("prompt")}
+          />
+          <FieldDescription>⌘/Ctrl + Enter sends.</FieldDescription>
+          <FieldError errors={[errors.prompt]} />
+        </Field>
+      </FieldGroup>
+      <Collapsible open={more || moreHasError} onOpenChange={setMore}>
+        <CollapsibleTrigger asChild>
+          <Button type="button" variant="ghost" size="sm" className="group -ml-2">
+            <ChevronDown aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-180" />
+            More options
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pt-3">
+          <FieldGroup className="gap-4">
+            <Field data-invalid={errors.system !== undefined || undefined}>
+              <FieldLabel htmlFor="pg-system">System message</FieldLabel>
+              <Textarea id="pg-system" rows={2} className="min-h-16" aria-invalid={errors.system !== undefined} {...form.register("system")} />
+              <FieldError errors={[errors.system]} />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field data-invalid={errors.maxTokens !== undefined || undefined}>
+                <FieldLabel htmlFor="pg-max">Max tokens</FieldLabel>
+                <Input id="pg-max" type="number" inputMode="numeric" min={1} max={4096} aria-invalid={errors.maxTokens !== undefined} {...form.register("maxTokens", { valueAsNumber: true })} />
+                <FieldError errors={[errors.maxTokens]} />
+              </Field>
+              <Field data-invalid={errors.tenant !== undefined || undefined}>
+                <FieldLabel htmlFor="pg-tenant">Tenant</FieldLabel>
+                <Input id="pg-tenant" autoComplete="off" spellCheck={false} placeholder="default" aria-invalid={errors.tenant !== undefined} {...form.register("tenant")} />
+                <FieldError errors={[errors.tenant]} />
+              </Field>
+            </div>
+            <Field data-invalid={errors.feature !== undefined || undefined}>
+              <FieldLabel htmlFor="pg-feature">Feature</FieldLabel>
+              <Input id="pg-feature" autoComplete="off" spellCheck={false} placeholder="unspecified" aria-invalid={errors.feature !== undefined} {...form.register("feature")} />
+              <FieldError errors={[errors.feature]} />
+            </Field>
+            <Field data-invalid={errors.key !== undefined || undefined}>
+              <FieldLabel htmlFor="pg-key">Key</FieldLabel>
+              <Input id="pg-key" type="password" autoComplete="off" spellCheck={false} placeholder="flm_live_…" aria-invalid={errors.key !== undefined} {...form.register("key")} />
+              <FieldDescription>Only if the gateway asks for one. It stays in this form, in memory, and goes with each request; nothing stores it.</FieldDescription>
+              <FieldError errors={[errors.key]} />
+            </Field>
+          </FieldGroup>
+        </CollapsibleContent>
+      </Collapsible>
+      <div className="flex items-center justify-end gap-2">
+        {streaming ? (
+          <Button type="button" variant="outline" onClick={onStop}>
+            <CircleStop aria-hidden="true" /> Stop
+          </Button>
+        ) : null}
+        <Button type="submit" disabled={streaming}>
+          {streaming ? <Spinner aria-hidden="true" /> : <Send aria-hidden="true" />}
+          {streaming ? "Streaming…" : "Send"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string | null; onArmed: (label: string | null) => void }) {
+  const [model, setModel] = useState(models[0] ?? "");
+  const [mode, setMode] = useState<(typeof BREAK_MODES)[number]>("stall");
+  const [after, setAfter] = useState("12");
+  const [busy, setBusy] = useState(false);
+  const afterNumber = Number(after);
+  const afterValid = /^\d+$/.test(after) && afterNumber >= 0 && afterNumber <= 200;
+  if (models.length === 0) return <p className="text-sm text-muted-foreground">No route in the config uses a local model.</p>;
+  async function arm() {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/local-stack/scenario", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model, failMode: mode, failAfterTokens: afterNumber }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(body.error ?? `the console answered ${response.status}`);
+      const label = mode === "none" ? `${model} answers normally next` : `${model}'s next answer: ${MODE_LABEL[mode].toLowerCase()} after ${afterNumber} tokens`;
+      onArmed(label);
+      toast.success("Set for the next request", { description: label });
+    } catch (error) {
+      toast.error("Couldn't set it", { description: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <Field>
+          <FieldLabel htmlFor="brk-model">Model</FieldLabel>
+          <Select value={model} onValueChange={setModel}>
+            <SelectTrigger id="brk-model" className="w-full font-mono text-[13px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {models.map((m) => (
+                <SelectItem key={m} value={m} className="font-mono text-[13px]">
+                  {m}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field data-invalid={!afterValid || undefined}>
+          <FieldLabel htmlFor="brk-after">After tokens</FieldLabel>
+          <Input id="brk-after" inputMode="numeric" value={after} onChange={(event) => setAfter(event.target.value)} aria-invalid={!afterValid} disabled={mode === "none"} />
+        </Field>
+      </div>
+      <Field>
+        <FieldLabel htmlFor="brk-mode">How it breaks</FieldLabel>
+        <Select value={mode} onValueChange={(value) => setMode(value as (typeof BREAK_MODES)[number])}>
+          <SelectTrigger id="brk-mode" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {BREAK_MODES.map((m) => (
+              <SelectItem key={m} value={m}>
+                {MODE_LABEL[m]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {!afterValid ? <FieldError>A whole number, 0 to 200</FieldError> : null}
+      </Field>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p aria-live="polite" className="min-w-0 text-xs text-failover">
+          {armed}
+        </p>
+        <Button type="button" variant="outline" onClick={() => void arm()} disabled={busy || !afterValid}>
+          {busy ? <Spinner aria-hidden="true" /> : <Zap aria-hidden="true" />}
+          {mode === "none" ? "Set" : "Break it"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const STATUS: Record<PlaygroundRun["status"], { label: string; className: string }> = {
+  streaming: { label: "streaming", className: "border-signal/40 text-signal" },
+  done: { label: "answered", className: "border-good/40 text-good" },
+  failed: { label: "failed", className: "border-bad/40 text-bad" },
+  stopped: { label: "stopped", className: "" },
+};
+
+function RunStatus({ run }: { run: PlaygroundRun }) {
+  const s = STATUS[run.status];
+  return (
+    <Badge variant="outline" className={cn("gap-1.5", s.className)}>
+      {run.status === "streaming" ? <Spinner aria-hidden="true" className="size-3" /> : null}
+      {s.label}
+    </Badge>
+  );
+}
+
+function EmptyAnswer() {
+  return (
+    <div className="flex h-40 flex-col items-center justify-center gap-1 rounded-lg bg-tracks text-center text-sm text-muted-foreground">
+      <p>Send a message to see the answer stream here.</p>
+      <p className="text-xs">A failover shows as a violet mark where the next model took over.</p>
+    </div>
+  );
+}
+
+function Answer({ run }: { run: PlaygroundRun }) {
+  const models = run.segments.map((segment) => segment.model);
+  const failovers = run.events.filter((event) => event.kind === "failover").length;
+  const lastFailover = run.events.findLast((event) => event.kind === "failover");
+  return (
+    <div className="space-y-3">
+      {models.length > 0 ? (
+        <p className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
+          {models.map((model, index) => (
+            <span key={`${model}-${index}`} className="inline-flex items-center gap-1.5">
+              {index > 0 ? <span className="text-failover">→</span> : null}
+              <span className={cn("rounded px-1.5 py-0.5", index > 0 ? "bg-failover-tint text-failover" : "bg-muted")}>{model}</span>
+            </span>
+          ))}
+        </p>
+      ) : null}
+      <div className="min-h-32 rounded-lg border bg-background/60 p-3 text-[15px] leading-relaxed">
+        {run.text === "" ? (
+          <p className="text-sm text-muted-foreground">{run.status === "streaming" ? "Waiting for the first words…" : "No text came back."}</p>
+        ) : (
+          <p className="whitespace-pre-wrap break-words">
+            {run.segments.map((segment, index) => {
+              const end = run.segments[index + 1]?.from ?? run.text.length;
+              return (
+                <span key={`${segment.model}-${segment.from}`}>
+                  {segment.handover ? (
+                    <motion.span
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.3 }}
+                      className="mx-1 inline-flex items-center gap-1 rounded bg-failover-tint px-1.5 align-[0.1em] font-mono text-[11px] leading-5 text-failover"
+                      title={`${segment.handover.from} ${humanReason(segment.handover.reason)}; ${segment.handover.to} carried on (${segment.handover.method}) after ${segment.handover.seenChars} characters`}
+                    >
+                      ⇢ {segment.model}
+                    </motion.span>
+                  ) : null}
+                  {run.text.slice(segment.from, end)}
+                </span>
+              );
+            })}
+            {run.status === "streaming" ? <span aria-hidden="true" className="ml-0.5 inline-block h-[1.1em] w-[2px] translate-y-[0.2em] animate-pulse bg-signal motion-reduce:animate-none" /> : null}
+          </p>
+        )}
+      </div>
+      {run.error ? (
+        <p role="alert" className="rounded-md border border-bad/40 bg-bad-tint px-3 py-2 text-sm text-bad">
+          {run.error}
+        </p>
+      ) : null}
+      <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+        {run.usage ? (
+          <div className="flex gap-1">
+            <dt>Tokens</dt>
+            <dd className="text-foreground tabular-nums">
+              {count(run.usage.input)} in, {count(run.usage.output)} out{run.usage.estimated ? " (estimated)" : ""}
+            </dd>
+          </div>
+        ) : null}
+        <div className="flex gap-1">
+          <dt>Failovers</dt>
+          <dd className="text-foreground tabular-nums">{failovers}</dd>
+        </div>
+        {run.httpStatus !== null ? (
+          <div className="flex gap-1">
+            <dt>HTTP</dt>
+            <dd className="text-foreground tabular-nums">{run.httpStatus}</dd>
+          </div>
+        ) : null}
+        {run.requestId ? (
+          <div className="flex min-w-0 gap-1">
+            <dt>Request</dt>
+            <dd className="truncate font-mono text-foreground">{run.requestId}</dd>
+          </div>
+        ) : null}
+      </dl>
+      {/* One short line for screen readers when something worth hearing happens, not every word. */}
+      <p className="sr-only" aria-live="polite">
+        {run.status === "done" ? "Answer complete." : run.status === "failed" ? `Failed. ${run.error ?? ""}` : run.status === "stopped" ? "Stopped." : lastFailover ? `${lastFailover.label}: another model took over.` : ""}
+      </p>
+    </div>
+  );
+}
+
+const DOT: Record<PlaygroundEvent["kind"], string> = {
+  sent: "bg-muted-foreground",
+  "first-token": "bg-signal",
+  failover: "bg-failover",
+  finished: "bg-good",
+  error: "bg-bad",
+  stopped: "bg-muted-foreground",
+};
+
+function Timeline({ events }: { events: PlaygroundEvent[] }) {
+  return (
+    <ol className="relative space-y-3 pl-5 before:absolute before:top-1.5 before:bottom-1.5 before:left-[5px] before:w-px before:bg-border">
+      <AnimatePresence initial={false}>
+        {events.map((event, index) => (
+          <motion.li
+            key={`${event.kind}-${event.at}-${index}`}
+            initial={{ opacity: 0, x: -6 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.25, ease: [0.2, 0.7, 0.2, 1] }}
+            className="relative text-sm"
+          >
+            <span aria-hidden="true" className={cn("absolute top-1.5 -left-5 size-[11px] rounded-full border-2 border-card", DOT[event.kind])} />
+            <p className="flex flex-wrap items-baseline gap-x-2">
+              <span className={cn("font-medium", event.kind === "failover" && "text-failover", event.kind === "error" && "text-bad")}>{event.label}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">+{(event.at / 1000).toFixed(2)} s</span>
+            </p>
+            {event.detail ? <p className="text-xs text-muted-foreground">{event.detail}</p> : null}
+          </motion.li>
+        ))}
+      </AnimatePresence>
+    </ol>
+  );
+}
+
+function History({ runs, selectedId, onSelect }: { runs: PlaygroundRun[]; selectedId: string | undefined; onSelect: (id: string) => void }) {
+  return (
+    <ul className="divide-y rounded-lg border">
+      {runs.map((run) => {
+        const failovers = run.events.filter((event) => event.kind === "failover").length;
+        return (
+          <li key={run.id}>
+            <button
+              type="button"
+              onClick={() => onSelect(run.id)}
+              aria-current={run.id === selectedId || undefined}
+              className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-muted"
+            >
+              <RunStatus run={run} />
+              <span className="min-w-0 flex-1 truncate">{run.prompt}</span>
+              {failovers > 0 ? <span className="shrink-0 font-mono text-xs text-failover">{failovers} failover{failovers > 1 ? "s" : ""}</span> : null}
+              <span className="shrink-0 font-mono text-xs text-muted-foreground">{run.route}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

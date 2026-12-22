@@ -1,0 +1,47 @@
+"use client";
+import type { EChartsCoreOption, EChartsType } from "echarts/core";
+import { useTheme } from "next-themes";
+import { useEffect, useRef, useState } from "react";
+import { readChartTheme, type ChartTheme } from "./theme";
+
+/**
+ * Renders an ECharts option built from the current theme. The option is rebuilt when the theme
+ * changes (dark is its own validated palette, not an automatic flip), and the chart follows its
+ * container's width.
+ */
+export function EChart({ build, height, label }: { build: (theme: ChartTheme) => EChartsCoreOption; height: number; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const chart = useRef<EChartsType | null>(null);
+  const { resolvedTheme } = useTheme();
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let disposed = false;
+    let observer: ResizeObserver | undefined;
+    void import("./echarts-setup").then(({ echarts }) => {
+      if (disposed || ref.current === null) return;
+      chart.current = echarts.init(ref.current, null, { renderer: "svg" });
+      observer = new ResizeObserver(() => chart.current?.resize());
+      observer.observe(ref.current);
+      setReady(true);
+    });
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+      chart.current?.dispose();
+      chart.current = null;
+    };
+  }, []);
+
+  // A new theme redraws from scratch; new data (a refetch) replaces the series in place, so lines
+  // and bars move to their new values instead of drawing in again every 30 s.
+  const drawnTheme = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!ready || chart.current === null || ref.current === null) return;
+    const fresh = drawnTheme.current !== resolvedTheme;
+    drawnTheme.current = resolvedTheme;
+    chart.current.setOption(build(readChartTheme()), fresh ? { notMerge: true } : { replaceMerge: ["series"] });
+  }, [build, ready, resolvedTheme]);
+
+  return <div ref={ref} role="img" aria-label={label} style={{ height }} className="w-full min-w-0" />;
+}
