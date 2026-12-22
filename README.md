@@ -5,10 +5,11 @@
 One API in front of several model providers and a local model. It decides which model answers,
 what happens when one fails, what each request costs, and who is allowed to spend what.
 
-> **Status: v1.0.0, built, measured and frozen; shipping by 31 January 2027.** Every "done" line below is
-> measured on the code being released. What's in it: [`RELEASE_NOTES.md`](RELEASE_NOTES.md); what it doesn't
-> do: [`docs/limitations.md`](docs/limitations.md). Before it ships: the history scan on the final history,
-> then the tag. What's left, line by line with its evidence: [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md).
+> **Status: v1.0.0, released 22 December 2026** (tag `v1.0.0`): built, measured and frozen. Every "done" line
+> below is measured on the code being released. What's in it: [`RELEASE_NOTES.md`](RELEASE_NOTES.md); what it
+> doesn't do: [`docs/limitations.md`](docs/limitations.md). Every requirement, line by line with its evidence:
+> [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md) (48 of 49; the last one is the ship post). After the
+> release: [`docs/handover.md`](docs/handover.md).
 > The problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
 > built in measured slices.
 
