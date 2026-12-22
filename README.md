@@ -5,10 +5,11 @@
 One API in front of several model providers and a local model. It decides which model answers,
 what happens when one fails, what each request costs, and who is allowed to spend what.
 
-> **Status: v1 built, both checkpoints decided and every decision record accepted; shipping by 31 January
-> 2027.** Every "done" line below is measured. Before it ships: the release checks.
-> What's left, line by line with its evidence: [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md). The
-> problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
+> **Status: v1.0.0, built, measured and frozen; shipping by 31 January 2027.** Every "done" line below is
+> measured on the code being released. What's in it: [`RELEASE_NOTES.md`](RELEASE_NOTES.md); what it doesn't
+> do: [`docs/limitations.md`](docs/limitations.md). Before it ships: the history scan on the final history,
+> then the tag. What's left, line by line with its evidence: [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md).
+> The problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
 > built in measured slices.
 
 ---
@@ -77,6 +78,9 @@ called so far, OpenAI's own API included; that comes later, with a small, capped
 **v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a hosted product
 dashboard. v1 is an API with no frontend; its Grafana dashboard is for whoever runs the gateway.
 
+**What it doesn't do, and what wasn't measured:** [`docs/limitations.md`](docs/limitations.md), each line with
+its source. Production-ready isn't claimed for any part.
+
 ## What "done" means, and what was measured
 
 v1 is done when every line here is measured. All eight are; the details and methods are in
@@ -143,7 +147,7 @@ a gateway other apps can use.
 | S5 | Prompt registry and output checks | Done (PR #8, 9 Dec 2026); exercise 5, the output-check pipeline (PR #17, 11 Dec) |
 | S6 | Security: keys, redaction, adversarial tests | Done (PR #9, 9 Dec 2026); exercise 6, ten more adversarial cases and redaction of disguised forms (PR #19, 14 Dec) |
 | S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Done (PR #10, 9 Dec 2026); exercise 7, the SLO, abandoned requests counted bad and the burn-rate alerts (PR #21, 14 Dec) |
-| S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); first real Gemini calls (PR #23, 14 Dec); release checks to do |
+| S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); first real Gemini calls (PR #23, 14 Dec); release checks: the fresh clone (PR #36), every number on the release code (PR #37) and the history scan (PR #38), 21 Dec; release notes, limitations and test results, 22 Dec. The tag is left |
 
 The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices were
 built first and closed at two checkpoints, after S3 and after S8; every call made at them is in
@@ -276,6 +280,8 @@ decides (or its canary, for the share it sets), and with no pin, the latest rele
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records, and [where each one stands](docs/decisions/README.md) |
 | [`docs/measurements/`](docs/measurements/) | Dated records behind the numbers: each run, its method and what it shows |
 | [`NUMBERS.md`](NUMBERS.md) | Targets and measured results, dated |
+| [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | What v1.0.0 holds and what it measured |
+| [`docs/limitations.md`](docs/limitations.md) | What v1 doesn't do, doesn't promise, or wasn't measured on |
 | [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md) | Every v1 requirement, its status and the evidence for it |
 | [`DECISIONS.md`](DECISIONS.md) | Every decision in one place: the records, the gates and each checkpoint call |
 | [`FAILURES.md`](FAILURES.md) | What failed, how it was found and what fixed it |

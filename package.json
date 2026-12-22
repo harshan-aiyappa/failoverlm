@@ -1,6 +1,6 @@
 {
   "name": "failoverlm",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "An LLM gateway that survives provider outages, even in the middle of an answer.",
   "license": "Apache-2.0",
