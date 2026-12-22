@@ -5,7 +5,8 @@ API in front of several model providers and a local model, which decides which m
 when one fails, what each request costs, and who may spend what.
 
 The code in this release is the code every number below was measured on (fc352b6, 21 Dec 2026). Since then
-only documentation and the version field have changed.
+only the documentation, the version field and the Gemini example's model name have changed; no number below
+uses Gemini.
 
 ## What's in it
 

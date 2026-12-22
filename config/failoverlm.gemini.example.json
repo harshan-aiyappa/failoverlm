@@ -13,7 +13,7 @@
     "gemini-free": {
       "deadlineMs": 120000,
       "targets": [
-        { "provider": "gemini", "model": "gemini-flash-latest", "continuation": "instruction" },
+        { "provider": "gemini", "model": "gemini-flash-lite-latest", "continuation": "instruction" },
         { "provider": "ollama", "model": "mistral", "continuation": "prefill" }
       ]
     }

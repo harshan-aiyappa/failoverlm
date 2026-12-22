@@ -64,9 +64,9 @@ it answered, and two more attempts had none after 60 s. Later that day (09:38 to
 of 22 calls: 16 got a 503 ("high demand"), 3 had no first token in time and 3 got a 429
 ([record](docs/measurements/2026-12-14-fresh-clone.md)). Google put the 429s down to the free tier's quota,
 20 requests a day per project and model at the time; it can change, so check yours. On 21 Dec (13:25 to
-14:00 UTC) `gemini-flash-latest`, the example's model, answered none of 14 calls (13 got a 503, one had no
-first token in 110 s), while `gemini-flash-lite-latest` answered the first call it got, its first text after
-39 s ([record](docs/measurements/2026-12-21-fresh-clone.md)). The gateway retries a
+14:00 UTC) `gemini-flash-latest` answered none of 14 calls (13 got a 503, one had no first token in 110 s),
+while `gemini-flash-lite-latest` answered the first call it got, its first text after 39 s
+([record](docs/measurements/2026-12-21-fresh-clone.md)), so the example uses the lite model. The gateway retries a
 503 once at most, then moves on; it moves on from a 429 at once. So the Gemini example waits 60 s for the first token
 and gives its route 120 s, which leaves room for local mistral to answer when Gemini doesn't; the defaults
 stay 10 s and 60 s. The paid tier wasn't measured.
