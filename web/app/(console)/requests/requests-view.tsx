@@ -1,6 +1,7 @@
 "use client";
 import { rowPaginationFeature, tableFeatures, useTable, createColumnHelper } from "@tanstack/react-table";
-import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useQueryStates } from "nuqs";
+import { cn } from "cn";
 import { Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DataState } from "@/components/console/data-state";
@@ -12,9 +13,10 @@ import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { OUTCOMES, type AttemptRow } from "@/lib/contracts";
+import type { AttemptRow, OUTCOMES } from "@/lib/contracts";
 import { count, microsToUsd, ms, timestamp } from "@/lib/format";
 import { useRequests } from "@/lib/queries";
+import { PAGE_SIZES, requestParams, requestQuery } from "@/lib/request-params";
 
 /** The server filters and pages (as the missing endpoint would); the table only lays out one page. */
 const features = tableFeatures({ rowPaginationFeature });
@@ -47,6 +49,8 @@ const columns = col.columns([
         {info.getValue()} <span className="text-muted-foreground">· {info.row.original.feature}</span>
       </span>
     ),
+    // Only where there's room for it beside the rest (≥ 1536 px); the stacked list and search still have it.
+    meta: { className: "hidden 2xl:table-cell" },
   }),
   col.accessor((row) => row.inputTokens + row.outputTokens, {
     id: "tokens",
@@ -56,12 +60,14 @@ const columns = col.columns([
         {count(info.row.original.inputTokens)} / {count(info.row.original.outputTokens)}
       </span>
     ),
+    meta: { className: "text-right" },
   }),
-  col.accessor("costMicros", { header: "Cost", cell: (info) => <span className="tabular-nums">{microsToUsd(info.getValue())}</span> }),
+  col.accessor("costMicros", { header: "Cost", cell: (info) => <span className="tabular-nums">{microsToUsd(info.getValue())}</span>, meta: { className: "text-right" } }),
   col.accessor((row) => new Date(row.endedAt).getTime() - new Date(row.startedAt).getTime(), {
     id: "duration",
     header: "Took",
     cell: (info) => <span className="tabular-nums">{ms(info.getValue())}</span>,
+    meta: { className: "text-right" },
   }),
 ]);
 
@@ -78,16 +84,7 @@ function Outcome({ row }: { row: AttemptRow }) {
 const ANY = "__any";
 
 export function RequestsView() {
-  const [params, setParams] = useQueryStates(
-    {
-      q: parseAsString.withDefault(""),
-      route: parseAsString,
-      outcome: parseAsStringLiteral(OUTCOMES),
-      page: parseAsInteger.withDefault(0),
-      size: parseAsInteger.withDefault(25),
-    },
-    { history: "replace" },
-  );
+  const [params, setParams] = useQueryStates(requestParams, { history: "replace" });
   const [draft, setDraft] = useState(params.q);
   // The search box updates the URL 300 ms after typing stops; filters reset to the first page.
   useEffect(() => {
@@ -96,13 +93,14 @@ export function RequestsView() {
     return () => clearTimeout(timer);
   }, [draft, params.q, setParams]);
 
-  const pageSize = [10, 25, 50, 100].includes(params.size) ? params.size : 25;
-  const query = useRequests({ q: params.q, route: params.route, outcome: params.outcome, page: params.page, pageSize });
+  const request = requestQuery(params);
+  const pageSize = request.pageSize;
+  const query = useRequests(request);
   const filtered = params.q !== "" || params.route !== null || params.outcome !== null;
 
   return (
     <>
-      <PageHeader title="Request logs" lead="Every attempt the gateway made: which model, how it ended, its tokens and cost. A request that failed over has two or more attempts." />
+      <PageHeader title="Request logs" lead="Each attempt that got an answer: which model, how it ended, its tokens and cost. A request that failed over mid-answer has two or more attempts." />
       <Panel title="Attempts" description="Newest first" source={query.data?.state === "ok" ? query.data.source : undefined}>
         <DataState query={query}>
           {(page, meta) => (
@@ -167,7 +165,7 @@ export function RequestsView() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {[10, 25, 50, 100].map((n) => (
+                    {PAGE_SIZES.map((n) => (
                       <SelectItem key={n} value={String(n)}>
                         {n} a page
                       </SelectItem>
@@ -191,16 +189,19 @@ export function RequestsView() {
   );
 }
 
+const metaClass = (meta: unknown) => (meta as { className?: string } | undefined)?.className;
+
+/** Wide screens (≥ 1280 px): the full table. It fits beside the sidebar without scrolling sideways. */
 function AttemptTable({ rows, total }: { rows: AttemptRow[]; total: number }) {
   const table = useTable({ features, columns, data: rows, manualPagination: true, rowCount: total });
   return (
-    <div className="hidden overflow-hidden rounded-lg border sm:block">
+    <div className="hidden overflow-hidden rounded-lg border xl:block">
       <Table aria-label="Attempts">
         <TableHeader>
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id}>
               {group.headers.map((header) => (
-                <TableHead key={header.id} className="whitespace-nowrap">
+                <TableHead key={header.id} className={cn("whitespace-nowrap", metaClass(header.column.columnDef.meta))}>
                   {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                 </TableHead>
               ))}
@@ -218,7 +219,7 @@ function AttemptTable({ rows, total }: { rows: AttemptRow[]; total: number }) {
             table.getRowModel().rows.map((row) => (
               <TableRow key={row.id}>
                 {row.getAllCells().map((cell) => (
-                  <TableCell key={cell.id}>
+                  <TableCell key={cell.id} className={metaClass(cell.column.columnDef.meta)}>
                     <table.FlexRender cell={cell} />
                   </TableCell>
                 ))}
@@ -231,11 +232,11 @@ function AttemptTable({ rows, total }: { rows: AttemptRow[]; total: number }) {
   );
 }
 
-/** Small screens: one stacked row per attempt, how it ended first, instead of a table to scroll sideways. */
+/** Phones and tablets (under 1280 px): one stacked row per attempt, how it ended first, instead of a table to scroll sideways. */
 function AttemptList({ rows }: { rows: AttemptRow[] }) {
-  if (rows.length === 0) return <p className="rounded-lg border py-8 text-center text-sm text-muted-foreground sm:hidden">No attempts match these filters.</p>;
+  if (rows.length === 0) return <p className="rounded-lg border py-8 text-center text-sm text-muted-foreground xl:hidden">No attempts match these filters.</p>;
   return (
-    <ul aria-label="Attempts" className="divide-y rounded-lg border sm:hidden">
+    <ul aria-label="Attempts" className="divide-y rounded-lg border xl:hidden">
       {rows.map((row) => (
         <li key={`${row.requestId}-${row.attemptNo}`} className="space-y-1.5 px-3 py-2.5 text-sm">
           <div className="flex items-center justify-between gap-2">

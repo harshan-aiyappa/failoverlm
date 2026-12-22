@@ -1,4 +1,5 @@
 "use client";
+import { Monitor, Pause } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useSyncExternalStore } from "react";
 import { THEMES } from "@/components/console/theme-toggle";
@@ -7,11 +8,11 @@ import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
 import { StatusDot } from "@/components/console/source-badge";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { SourceStatus } from "@/lib/contracts";
 import { ago, ms, timestamp } from "@/lib/format";
+import { useMotion, type Motion } from "@/lib/motion";
 import { useConfig, useStatus } from "@/lib/queries";
 
 /** The console's environment, by name only: the values stay on the server. */
@@ -41,6 +42,7 @@ function health(source: SourceStatus): "ok" | "off" | "down" {
 
 export function SettingsView() {
   const { theme, setTheme } = useTheme();
+  const [motion, setMotion] = useMotion();
   const hydrated = useHydrated();
   const status = useStatus();
   const config = useConfig();
@@ -49,16 +51,18 @@ export function SettingsView() {
       <PageHeader title="Settings" lead="How this console looks, where its numbers come from, and who can open it. Routes, budgets and keys are changed in the gateway's config and CLI, not here." />
       <div className="space-y-4">
         <Panel title="Appearance">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p id="theme-label" className="text-sm text-muted-foreground">
-              Theme
-            </p>
-            {hydrated ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p id="theme-label" className="text-sm text-muted-foreground">
+                Theme
+              </p>
+              {/* Drawn before hydration too, with nothing pressed (the stored theme is only known in the browser), so it never changes size. */}
               <ToggleGroup
                 type="single"
                 variant="outline"
+                spacing={0}
                 aria-labelledby="theme-label"
-                value={theme ?? "system"}
+                value={hydrated ? (theme ?? "system") : ""}
                 onValueChange={(value) => {
                   if (value !== "") setTheme(value);
                 }}
@@ -70,21 +74,47 @@ export function SettingsView() {
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
-            ) : (
-              <Skeleton className="h-9 w-64" />
-            )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <div className="min-w-[min(100%,16rem)] flex-1 space-y-0.5">
+                <p id="motion-label" className="text-sm text-muted-foreground">
+                  Motion
+                </p>
+                <p id="motion-help" className="max-w-[60ch] text-xs text-muted-foreground">
+                  Reduced stops the moving backdrop, the pulsing status dots and chart animations, whatever the device is set to. Kept in this
+                  browser.
+                </p>
+              </div>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                spacing={0}
+                aria-labelledby="motion-label"
+                aria-describedby="motion-help"
+                value={motion}
+                onValueChange={(value) => {
+                  if (value !== "") setMotion(value as Motion);
+                }}
+              >
+                <ToggleGroupItem value="system">
+                  <Monitor aria-hidden="true" />
+                  <span>As the system</span>
+                </ToggleGroupItem>
+                <ToggleGroupItem value="reduce">
+                  <Pause aria-hidden="true" />
+                  <span>Reduced</span>
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </div>
           </div>
         </Panel>
 
         <Panel title="Data sources" description={status.data ? `Checked ${ago(status.data.checkedAt)}, every 15 s` : "Checking…"}>
           <div id="sources" className="scroll-mt-20">
-            {status.data === undefined ? (
-              status.isError ? (
-                <p className="text-sm text-destructive">The console&apos;s own server didn&apos;t answer: {status.error.message}</p>
-              ) : (
-                <Skeleton className="h-40" />
-              )
+            {status.data === undefined && status.isError ? (
+              <p className="text-sm text-destructive">The console&apos;s own server didn&apos;t answer: {status.error.message}</p>
             ) : (
+              // Drawn at once, each row "checking" until the status arrives, so the panel never changes size.
               <div className="space-y-3">
                 <div className="overflow-hidden rounded-lg border">
                   <Table aria-label="Data sources">
@@ -99,8 +129,8 @@ export function SettingsView() {
                     </TableHeader>
                     <TableBody>
                       {SOURCES.map(({ key, name, role }) => {
-                        const source = status.data[key];
-                        const h = health(source);
+                        const source = status.data?.[key];
+                        const h = source === undefined ? "off" : health(source);
                         return (
                           <TableRow key={key}>
                             <TableCell>
@@ -108,11 +138,11 @@ export function SettingsView() {
                               <p className="text-xs text-muted-foreground">{role}</p>
                             </TableCell>
                             <TableCell>
-                              <StatusDot health={h} label={h === "ok" ? "connected" : h === "off" ? "not set" : "unreachable"} />
+                              <StatusDot health={h} label={source === undefined ? "checking" : h === "ok" ? "connected" : h === "off" ? "not set" : "unreachable"} />
                             </TableCell>
-                            <TableCell className="font-mono text-xs">{source.target ?? "—"}</TableCell>
-                            <TableCell className="text-right tabular-nums">{ms(source.latencyMs)}</TableCell>
-                            <TableCell className="max-w-72 text-xs whitespace-normal text-muted-foreground">{source.detail ?? ""}</TableCell>
+                            <TableCell className="font-mono text-xs">{source?.target ?? "—"}</TableCell>
+                            <TableCell className="text-right tabular-nums">{source === undefined ? "—" : ms(source.latencyMs)}</TableCell>
+                            <TableCell className="max-w-72 text-xs whitespace-normal text-muted-foreground">{source?.detail ?? ""}</TableCell>
                           </TableRow>
                         );
                       })}
@@ -121,7 +151,9 @@ export function SettingsView() {
                 </div>
                 <p className="flex flex-wrap items-center gap-2 text-sm">
                   Development fixtures:{" "}
-                  {status.data.fixtures ? (
+                  {status.data === undefined ? (
+                    <Badge variant="outline">checking</Badge>
+                  ) : status.data.fixtures ? (
                     <Badge variant="outline" className="border-warn/40 bg-warn-tint text-warn">
                       on: request logs and keys show synthetic rows, each labelled
                     </Badge>

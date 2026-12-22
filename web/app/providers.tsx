@@ -6,8 +6,9 @@ import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { useState } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useMotion } from "@/lib/motion";
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({ children, nonce }: { children: React.ReactNode; nonce?: string }) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -16,11 +17,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
         },
       }),
   );
+  const [motion] = useMotion();
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange nonce={nonce}>
       <QueryClientProvider client={client}>
         <NuqsAdapter>
-          <MotionConfig reducedMotion="user">
+          <MotionConfig reducedMotion={motion === "reduce" ? "always" : "user"}>
             <TooltipProvider delayDuration={300}>
               {children}
               <Toaster position="bottom-right" />

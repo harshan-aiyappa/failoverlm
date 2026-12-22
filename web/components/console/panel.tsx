@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { Source } from "@/lib/contracts";
 import { SourceBadge } from "./source-badge";
 
@@ -19,7 +20,8 @@ export function Panel({
 }: {
   title: string;
   description?: ReactNode;
-  source?: Source;
+  /** "pending": the numbers are loading; a placeholder holds the badge's place. */
+  source?: Source | "pending";
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -32,7 +34,7 @@ export function Panel({
           <h3 className="text-sm leading-snug font-medium">{title}</h3>
           {description || source ? (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              {source ? <SourceBadge source={source} /> : null}
+              {source === "pending" ? <Skeleton aria-hidden="true" className="h-5 w-28 rounded-full" /> : source ? <SourceBadge source={source} /> : null}
               {description ? <span>{description}</span> : null}
             </div>
           ) : null}

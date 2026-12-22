@@ -19,10 +19,11 @@ import { NAV, navItemFor } from "@/lib/nav";
 import { Wordmark } from "./logo";
 import { SourcesSummary } from "./sources-summary";
 
-export function AppSidebar() {
+/** `fixtures`: from the server's environment, so the sidebar says so on the first paint. */
+export function AppSidebar({ fixtures }: { fixtures: boolean }) {
   const pathname = usePathname();
   const active = navItemFor(pathname);
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, closeMobileForNavigation } = useSidebar();
   return (
     <Sidebar collapsible="icon" variant="sidebar">
       <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-3">
@@ -39,7 +40,7 @@ export function AppSidebar() {
                 {group.items.map((item) => (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton asChild isActive={active?.href === item.href} tooltip={item.title} className="data-active:[&>svg]:text-signal">
-                      <Link href={item.href} aria-current={active?.href === item.href ? "page" : undefined} onClick={() => isMobile && setOpenMobile(false)}>
+                      <Link href={item.href} aria-current={active?.href === item.href ? "page" : undefined} onClick={() => isMobile && closeMobileForNavigation()}>
                         <item.icon aria-hidden="true" />
                         <span>{item.title}</span>
                       </Link>
@@ -52,7 +53,7 @@ export function AppSidebar() {
         ))}
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border group-data-[collapsible=icon]:hidden">
-        <SourcesSummary />
+        <SourcesSummary fixtures={fixtures} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

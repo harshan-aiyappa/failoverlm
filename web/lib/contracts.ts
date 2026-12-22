@@ -10,6 +10,11 @@
  */
 import { z } from "zod";
 
+// No compiled parsers: zod would otherwise probe for them with Function(""), which the console's
+// Content Security Policy refuses (no 'unsafe-eval'), and the browser reports a violation on every
+// page. The plain parser is all these small payloads need.
+z.config({ jitless: true });
+
 export const SOURCES = ["gateway", "prometheus", "config", "fixture", "local-stack"] as const;
 export const sourceSchema = z.enum(SOURCES);
 export type Source = z.infer<typeof sourceSchema>;

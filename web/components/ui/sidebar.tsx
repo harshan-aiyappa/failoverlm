@@ -37,6 +37,10 @@ type SidebarContextProps = {
   setOpen: (open: boolean) => void
   openMobile: boolean
   setOpenMobile: (open: boolean) => void
+  /** Closes the mobile sheet after a link was followed: focus then goes to the page, not the menu button. */
+  closeMobileForNavigation: () => void
+  /** Where focus goes when the mobile sheet closes (read by the sheet itself). */
+  mobileReturnFocusRef: React.RefObject<"trigger" | "main">
   isMobile: boolean
   toggleSidebar: () => void
 }
@@ -67,6 +71,11 @@ function SidebarProvider({
 }) {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
+  const mobileReturnFocusRef = React.useRef<"trigger" | "main">("trigger")
+  const closeMobileForNavigation = React.useCallback(() => {
+    mobileReturnFocusRef.current = "main"
+    setOpenMobile(false)
+  }, [])
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
@@ -120,9 +129,11 @@ function SidebarProvider({
       isMobile,
       openMobile,
       setOpenMobile,
+      closeMobileForNavigation,
+      mobileReturnFocusRef,
       toggleSidebar,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, closeMobileForNavigation, toggleSidebar]
   )
 
   return (
@@ -161,7 +172,7 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const { isMobile, state, openMobile, setOpenMobile, mobileReturnFocusRef } = useSidebar()
 
   if (collapsible === "none") {
     return (
@@ -193,10 +204,22 @@ function Sidebar({
             } as React.CSSProperties
           }
           side={side}
+          // The menu button isn't a Radix trigger, so on close Radix would leave focus on <body>.
+          // Escape or the overlay: back to the menu button. A link followed: to the page it opened.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            const to = mobileReturnFocusRef.current
+            mobileReturnFocusRef.current = "trigger"
+            const target =
+              to === "main"
+                ? document.getElementById("main")
+                : document.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')
+            target?.focus({ preventScroll: to === "main" })
+          }}
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+            <SheetTitle>Navigation</SheetTitle>
+            <SheetDescription>The console's pages, and what it can read right now.</SheetDescription>
           </SheetHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </SheetContent>

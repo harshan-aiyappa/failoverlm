@@ -1,8 +1,14 @@
 "use client";
 import type { EChartsCoreOption } from "echarts/core";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import { describeBars } from "./describe";
 import { EChart } from "./echart";
 import { esc, type ChartTheme } from "./theme";
+
+/** A bar chart's height for n bars: 34 px a bar, never under 72 px. */
+export function barsHeight(n: number): number {
+  return Math.max(72, n * 34 + 16);
+}
 
 export interface Bar {
   label: string;
@@ -21,7 +27,8 @@ export function Bars({ bars, format, label, tone }: { bars: Bar[]; format: (valu
       animationEasing: "cubicOut",
       animationDurationUpdate: 400,
       animationEasingUpdate: "cubicInOut",
-      aria: { enabled: true },
+      // The text alternative is ours (describeBars), on the container; ECharts' own would replace it.
+      aria: { enabled: false },
       textStyle: { fontFamily: theme.font, color: theme.ink2 },
       grid: { left: 8, right: 56, top: 4, bottom: 4 },
       tooltip: {
@@ -57,5 +64,6 @@ export function Bars({ bars, format, label, tone }: { bars: Bar[]; format: (valu
     }),
     [bars, format, tone],
   );
-  return <EChart build={build} height={Math.max(72, bars.length * 34 + 16)} label={label} />;
+  const description = useMemo(() => describeBars(label, bars, format), [label, bars, format]);
+  return <EChart build={build} height={barsHeight(bars.length)} label={description} />;
 }

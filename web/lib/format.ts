@@ -50,7 +50,14 @@ export function ago(iso: string, now = Date.now()): string {
   return relative.format(Math.round(seconds / 86_400), "day");
 }
 
-const stamp = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const stamp = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+/**
+ * "22 Dec, 17:26:07", in the machine's time zone. The parts come from Intl, but the punctuation is
+ * ours: each engine's locale data joins them its own way (WebKit writes "22 Dec at 17:26:07"), and a
+ * timestamp the server renders must read the same once the browser takes the page over. Server and
+ * browser share a time zone because the console runs on loopback (ADR 0009).
+ */
 export function timestamp(iso: string): string {
-  return stamp.format(new Date(iso));
+  const part = Object.fromEntries(stamp.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
+  return `${part.day} ${part.month}, ${part.hour}:${part.minute}:${part.second}`;
 }

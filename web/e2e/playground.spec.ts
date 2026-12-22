@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 
 test("a broken answer fails over through the real gateway, and the page shows where", async ({ page }) => {
   await page.goto("/playground");
+  // The form is in the server's HTML; let React take the page over before typing into it.
+  await page.waitForLoadState("networkidle");
   await page.getByLabel("How it breaks").click();
   await page.getByRole("option", { name: "Drop the connection" }).click();
   await page.getByLabel("After tokens").fill("8");

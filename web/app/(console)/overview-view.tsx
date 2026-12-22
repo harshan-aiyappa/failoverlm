@@ -1,18 +1,20 @@
 "use client";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { BarsTable, SeriesTable } from "@/components/charts/tables";
-import { Bars } from "@/components/charts/bars";
+import { Bars, barsHeight } from "@/components/charts/bars";
 import { ChartCard } from "@/components/charts/chart-card";
 import { TimeSeries } from "@/components/charts/time-series";
-import { DataState } from "@/components/console/data-state";
+import { DataState, type OkMeta } from "@/components/console/data-state";
+import { EmptyPlot, PlotLoading } from "@/components/console/empty-plot";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
 import { RangePicker, useRange } from "@/components/console/range-picker";
 import { RouteChain } from "@/components/console/route-chain";
 import { StatusDot } from "@/components/console/source-badge";
 import { StatTile } from "@/components/console/stat-tile";
-import { Skeleton } from "@/components/ui/skeleton";
-import type { SourceStatus } from "@/lib/contracts";
+import type { Metrics, Range, SourceStatus } from "@/lib/contracts";
+import { FAILOVER_HINT, FALLBACK_HINT } from "@/lib/counters";
 import { count, ms, percent, usd } from "@/lib/format";
 import { useConfig, useMetrics, useStatus } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
@@ -28,76 +30,14 @@ export function OverviewView() {
     <>
       <PageHeader
         title="Overview"
-        lead="How the gateway is doing: requests, the share that went well, the failovers that saved an answer, and what it spent."
+        lead="How the gateway is doing: requests, the share that went well, the answers saved by a failover or a fallback, and what it spent."
         actions={<RangePicker />}
       />
       <GatewayStrip />
       <section aria-labelledby="traffic" className="mt-6 space-y-4">
         <h2 id="traffic" className="sr-only">Traffic in the window</h2>
-        <DataState
-          query={metrics}
-          skeleton={
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-              {Array.from({ length: 6 }, (_, i) => (
-                <Skeleton key={i} className="h-24" />
-              ))}
-            </div>
-          }
-        >
-          {(m, meta) => {
-            const sliLines = toLines(m.series.requestsBySli, "sli", { good: "good", bad: "bad" });
-            const failoverLines = toLines(m.series.failoversByReason, "reason");
-            const ttftLines = toLines(m.series.ttftP95ByModel, "model");
-            const outcomes = toBars(m.breakdowns.outcomes, ["kind", "outcome"]);
-            return (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                  <StatTile label="Requests" value={count(m.stats.requests ?? 0)} hint={`in the last ${range}`} />
-                  <StatTile
-                    label="Went well (SLI)"
-                    value={percent(m.stats.goodRatio, 2)}
-                    tone={m.stats.goodRatio === null || m.stats.goodRatio === undefined ? undefined : m.stats.goodRatio >= SLO.goodRatio ? "good" : "bad"}
-                    hint={`good ÷ (good + bad); the SLO (${SLO.source}) is ${percent(SLO.goodRatio, 1)} over ${SLO.window}`}
-                  />
-                  <StatTile label="Failovers" value={count(m.stats.failovers ?? 0)} tone="failover" hint="answers carried on by another model" />
-                  <StatTile label="From a fallback" value={count(m.stats.fallbacks ?? 0)} hint="answered by a target after the first" />
-                  <StatTile label="Duration, p95" value={ms(m.stats.p95Ms)} hint="as the caller waited" />
-                  <StatTile label="Spend" value={usd(m.stats.spendUsd ?? 0)} hint="on the budget basis" />
-                </div>
-                {meta.note ? <p className="text-xs text-muted-foreground">{meta.note}</p> : null}
-                <FailedQueries failed={m.failed} />
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <ChartCard
-                    title="Requests a minute, by SLI class"
-                    description="Good, bad and excluded (refused by the gateway, or the caller left)"
-                    source={meta.source}
-                    chart={hasPoints(sliLines) ? <TimeSeries lines={sliLines} format={perMinute} label="Requests a minute by SLI class" /> : <NoData />}
-                    table={<SeriesTable lines={sliLines} format={perMinute} />}
-                  />
-                  <ChartCard
-                    title="Failovers a minute, by reason"
-                    description="Why the model that was answering stopped"
-                    source={meta.source}
-                    chart={hasPoints(failoverLines) ? <TimeSeries lines={failoverLines} format={perMinute} label="Failovers a minute by reason" /> : <NoData what="No failovers in this window." />}
-                    table={<SeriesTable lines={failoverLines} format={perMinute} />}
-                  />
-                  <ChartCard
-                    title="Time to first token, p95, by model"
-                    source={meta.source}
-                    chart={hasPoints(ttftLines) ? <TimeSeries lines={ttftLines} format={ms} label="Time to first token p95 by model" /> : <NoData />}
-                    table={<SeriesTable lines={ttftLines} format={ms} />}
-                  />
-                  <ChartCard
-                    title="How requests ended"
-                    description="Chat and prompt runs, by outcome"
-                    source={meta.source}
-                    chart={outcomes.length > 0 ? <Bars bars={outcomes} format={count} label="Requests by outcome" /> : <NoData />}
-                    table={<BarsTable bars={outcomes} format={count} labelHeader="Kind · outcome" valueHeader="Requests" />}
-                  />
-                </div>
-              </div>
-            );
-          }}
+        <DataState query={metrics} skeleton={<Traffic range={range} />}>
+          {(m, meta) => <Traffic range={range} m={m} meta={meta} />}
         </DataState>
       </section>
       <section aria-labelledby="routes" className="mt-6">
@@ -130,8 +70,74 @@ export function OverviewView() {
   );
 }
 
-function NoData({ what = "No data in this window." }: { what?: string }) {
-  return <p className="flex h-40 items-center justify-center rounded-lg bg-tracks text-sm text-muted-foreground">{what}</p>;
+/** Plot heights, so the loading state takes the room the charts will. */
+const PLOT = 240;
+
+/**
+ * The window's numbers. Without `m` (still loading) it draws the same tiles and cards with
+ * placeholders where the numbers go, so nothing on the page moves when they arrive.
+ */
+function Traffic({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }) {
+  const sliLines = m ? toLines(m.series.requestsBySli, "sli", { good: "good", bad: "bad" }) : [];
+  const failoverLines = m ? toLines(m.series.failoversByReason, "reason") : [];
+  const ttftLines = m ? toLines(m.series.ttftP95ByModel, "model") : [];
+  const outcomes = m ? toBars(m.breakdowns.outcomes, ["kind", "outcome"]) : [];
+  const source = meta?.source ?? "pending";
+  const plot = (ready: boolean, chart: ReactNode, empty: ReactNode, height = PLOT) => (m === undefined ? <PlotLoading height={height} /> : ready ? chart : empty);
+  const good = m?.stats.goodRatio;
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <StatTile label="Requests" value={m ? count(m.stats.requests ?? 0) : null} hint={`in the last ${range}`} />
+        <StatTile
+          label="Went well (SLI)"
+          value={m ? percent(good, 2) : null}
+          tone={good === null || good === undefined ? undefined : good >= SLO.goodRatio ? "good" : "bad"}
+          hint={`good ÷ (good + bad); the SLO (${SLO.source}) is ${percent(SLO.goodRatio, 1)} over ${SLO.window}`}
+        />
+        <StatTile label="Mid-answer failovers" value={m ? count(m.stats.failovers ?? 0) : null} tone="failover" hint={FAILOVER_HINT} />
+        <StatTile label="Fallbacks" value={m ? count(m.stats.fallbacks ?? 0) : null} hint={FALLBACK_HINT} />
+        <StatTile label="Duration, p95" value={m ? ms(m.stats.p95Ms) : null} hint="as the caller waited" />
+        <StatTile label="Spend" value={m ? usd(m.stats.spendUsd ?? 0) : null} hint="on the budget basis" />
+      </div>
+      {m ? <FailedQueries failed={m.failed} /> : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard
+          title="Requests a minute, by SLI class"
+          description="Good, bad and excluded (refused by the gateway, or the caller left)"
+          source={source}
+          chart={plot(hasPoints(sliLines), <TimeSeries lines={sliLines} format={perMinute} label="Requests a minute by SLI class" />, <NoData />)}
+          table={<SeriesTable lines={sliLines} format={perMinute} />}
+        />
+        <ChartCard
+          title="Mid-answer failovers a minute, by reason"
+          description="Why the model that was answering stopped"
+          source={source}
+          chart={plot(hasPoints(failoverLines), <TimeSeries lines={failoverLines} format={perMinute} label="Mid-answer failovers a minute by reason" />, <NoData what="No mid-answer failovers in this window." />)}
+          table={<SeriesTable lines={failoverLines} format={perMinute} />}
+        />
+        <ChartCard
+          title="Time to first token, p95, by model"
+          source={source}
+          chart={plot(hasPoints(ttftLines), <TimeSeries lines={ttftLines} format={ms} label="Time to first token p95 by model" />, <NoData />)}
+          table={<SeriesTable lines={ttftLines} format={ms} />}
+        />
+        <ChartCard
+          title="How requests ended"
+          description="Chat and prompt runs, by outcome"
+          source={source}
+          chart={plot(outcomes.length > 0, <Bars bars={outcomes} format={count} label="Requests by outcome" />, <NoData height={barsHeight(4)} />, barsHeight(4))}
+          table={<BarsTable bars={outcomes} format={count} labelHeader="Kind · outcome" valueHeader="Requests" />}
+        />
+      </div>
+      {/* A footnote on the source, under the charts: arriving with the data, it moves nothing above it. */}
+      {meta?.note ? <p className="text-xs text-muted-foreground">{meta.note}</p> : null}
+    </div>
+  );
+}
+
+function NoData({ what = "No data in this window.", height = PLOT }: { what?: string; height?: number }) {
+  return <EmptyPlot height={height}>{what}</EmptyPlot>;
 }
 
 function FailedQueries({ failed }: { failed: Record<string, string> }) {
@@ -144,9 +150,9 @@ function FailedQueries({ failed }: { failed: Record<string, string> }) {
   );
 }
 
+/** Drawn at once, saying "checking" until the status arrives, so it never changes size. */
 function GatewayStrip() {
-  const { data, isPending } = useStatus();
-  if (isPending) return <Skeleton className="h-16 w-full" />;
+  const { data } = useStatus();
   const g = data?.gateway;
   const word = (s: SourceStatus | undefined) => (s === undefined ? "checking" : !s.configured ? "not set" : s.reachable ? "connected" : "unreachable");
   const health = (s: SourceStatus | undefined) => (s === undefined || !s.configured ? "off" : s.reachable ? "ok" : "down");

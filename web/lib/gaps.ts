@@ -23,7 +23,7 @@ export const GAPS: Record<GapId, Gap> = {
     id: "request-log",
     title: "Request log",
     needs: "GET /v1/admin/attempts: ledger rows, newest first, filtered by route, outcome, tenant and time, paged by cursor.",
-    today: "Every attempt is a row in the ledger (Postgres, table attempts). No HTTP endpoint reads it.",
+    today: "Each attempt that got an answer is a row in the ledger (Postgres, table attempts), and so is a first-token timeout; an attempt that failed before its first token is only in the logs. No HTTP endpoint reads the ledger.",
     guardrails: [
       "An operator credential, separate from tenant keys; a tenant key sees only its own tenant's rows.",
       "Rows carry no prompt or answer text: the ledger never stores content (ADR 0006).",

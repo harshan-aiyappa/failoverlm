@@ -2,20 +2,15 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import type { MetricView, Range } from "./contracts";
+import { keys } from "./query-keys";
+
+export { keys };
 
 /**
  * Server data, through TanStack Query. Live sources refresh on a timer that matches how often they
  * change: metrics every 30 s (the gateway exports every 10 s), source status every 15 s, the config
  * when asked. A refetch keeps the previous data on screen (no skeleton flash).
  */
-export const keys = {
-  status: ["status"] as const,
-  config: ["config"] as const,
-  metrics: (view: MetricView, range: Range) => ["metrics", view, range] as const,
-  requests: (params: object) => ["requests", params] as const,
-  apiKeys: ["api-keys"] as const,
-};
-
 export function useStatus() {
   return useQuery({ queryKey: keys.status, queryFn: ({ signal }) => api.status(signal), refetchInterval: 15_000 });
 }

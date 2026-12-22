@@ -1,19 +1,21 @@
 "use client";
-import Link from "next/link";
 import { Bars } from "@/components/charts/bars";
 import { ChartCard } from "@/components/charts/chart-card";
 import { BarsTable, SeriesTable } from "@/components/charts/tables";
 import { TimeSeries } from "@/components/charts/time-series";
+import { CopyCommand } from "@/components/console/copy-command";
 import { columnsFor, DataTable } from "@/components/console/data-table";
-import { DataState } from "@/components/console/data-state";
+import { DataState, type OkMeta } from "@/components/console/data-state";
+import { EmptyPlot, PlotLoading } from "@/components/console/empty-plot";
 import { GapNotice } from "@/components/console/gap-notice";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
 import { RangePicker, useRange } from "@/components/console/range-picker";
 import { StatTile } from "@/components/console/stat-tile";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import type { ConfigView } from "@/lib/contracts";
+import type { ConfigView, Metrics, Range } from "@/lib/contracts";
 import { count, microsToUsd, pricePerM } from "@/lib/format";
+import { listKeysCommand } from "@/lib/key-command";
 import { useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
 
@@ -103,14 +105,14 @@ export function BudgetsView() {
         <div className="space-y-4">
           <GapNotice gap="budget-balance" />
           <Panel title="Rate limits" description="Requests a minute, per key">
-            <p className="text-sm text-muted-foreground">
-              Each tenant key can carry its own limit (the <span className="font-mono">--rate</span> flag when it&apos;s made); a request over it gets a 429 with a
-              Retry-After. Limits live with the keys, so they&apos;re listed on{" "}
-              <Link href="/keys" className="text-foreground underline underline-offset-4 hover:text-primary">
-                API keys
-              </Link>
-              .
-            </p>
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Each tenant key can carry its own limit (<span className="font-mono">--rate</span> when it&apos;s made); a request over it gets a 429 with
+                Retry-After. The gateway has no endpoint that lists keys yet, so the console can&apos;t show them. To see every key&apos;s limit, run this in
+                the gateway&apos;s folder:
+              </p>
+              <CopyCommand command={listKeysCommand()} label="Command to list keys and their limits" />
+            </div>
           </Panel>
         </div>
       </div>
@@ -118,30 +120,8 @@ export function BudgetsView() {
         <h2 id="refusals" className="mb-3 text-sm font-medium">
           Refused for budget, in the window
         </h2>
-        <DataState query={metrics}>
-          {(m, meta) => {
-            const lines = toLines(m.series.denialsPerMinute, "scope");
-            const bars = toBars(m.breakdowns.denials, ["route", "scope"]);
-            return (
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,1fr)]">
-                <StatTile label="Requests refused" value={count(m.stats.denials ?? 0)} hint={`over a cap, last ${range}`} tone={(m.stats.denials ?? 0) > 0 ? "warn" : undefined} />
-                <ChartCard
-                  title="Refusals a minute"
-                  description="By the cap that refused: tenant or feature"
-                  source={meta.source}
-                  chart={hasPoints(lines) ? <TimeSeries lines={lines} format={perMinute} label="Budget refusals a minute by scope" /> : <Quiet />}
-                  table={<SeriesTable lines={lines} format={perMinute} />}
-                />
-                <ChartCard
-                  title="Refusals by route"
-                  description="Route · cap"
-                  source={meta.source}
-                  chart={bars.length > 0 ? <Bars bars={bars} format={count} tone="warn" label="Budget refusals by route and scope" /> : <Quiet />}
-                  table={<BarsTable bars={bars} format={count} labelHeader="Route · cap" valueHeader="Refused" />}
-                />
-              </div>
-            );
-          }}
+        <DataState query={metrics} skeleton={<Refusals range={range} />}>
+          {(m, meta) => <Refusals range={range} m={m} meta={meta} />}
         </DataState>
       </section>
       <div className="mt-6">
@@ -151,6 +131,36 @@ export function BudgetsView() {
   );
 }
 
+/** The window's budget refusals; without `m` (still loading) the same tile and cards with placeholders. */
+function Refusals({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }) {
+  const lines = m ? toLines(m.series.denialsPerMinute, "scope") : [];
+  const bars = m ? toBars(m.breakdowns.denials, ["route", "scope"]) : [];
+  const source = meta?.source ?? "pending";
+  const denials = m?.stats.denials ?? 0;
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,1fr)]">
+      <StatTile label="Requests refused" value={m ? count(denials) : null} hint={`over a cap, last ${range}`} tone={denials > 0 ? "warn" : undefined} />
+      <ChartCard
+        title="Refusals a minute"
+        description="By the cap that refused: tenant or feature"
+        source={source}
+        chart={m === undefined ? <PlotLoading height={PLOT} /> : hasPoints(lines) ? <TimeSeries lines={lines} format={perMinute} height={PLOT} label="Budget refusals a minute by scope" /> : <Quiet />}
+        table={<SeriesTable lines={lines} format={perMinute} />}
+      />
+      <ChartCard
+        title="Refusals by route"
+        description="Route · cap"
+        source={source}
+        chart={m === undefined ? <PlotLoading height={PLOT} /> : bars.length > 0 ? <Bars bars={bars} format={count} tone="warn" label="Budget refusals by route and scope" /> : <Quiet />}
+        table={<BarsTable bars={bars} format={count} labelHeader="Route · cap" valueHeader="Refused" />}
+      />
+    </div>
+  );
+}
+
+/** Refusals are rare, so these plots are compact: loading, empty and drawn all take this height. */
+const PLOT = 128;
+
 function Quiet() {
-  return <p className="flex h-32 items-center justify-center rounded-lg bg-tracks text-sm text-muted-foreground">Nothing refused in this window.</p>;
+  return <EmptyPlot height={PLOT}>Nothing refused in this window.</EmptyPlot>;
 }

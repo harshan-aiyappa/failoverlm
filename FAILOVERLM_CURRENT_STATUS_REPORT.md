@@ -2,6 +2,7 @@
 
 **Audit date:** 22 Dec 2026, 15:40–16:20 IST.
 **Updated:** 22 Dec 2026, 16:20–16:55 IST, after the command-palette fix and the browser-test pass.
+**Updated again:** 22 Dec 2026, 17:00–18:57 IST, after the P1 remediation (`FAILOVERLM_E2E_QA_REPORT.md` §16) and its cross-browser and production-build checks.
 
 **Method.** Every fact below was checked for the audit or for the update, not copied from an earlier report:
 - `git` on the repository and its worktrees;
@@ -13,7 +14,8 @@ Where something comes only from an earlier record, it says so.
 
 **What changed since the audit:**
 - The 42 uncommitted paths were committed locally as c1394c4.
-- The command palette and the five other failing browser tests were fixed. The fixes, this update and the new `FAILOVERLM_E2E_QA_REPORT.md` are in the commit that adds this update.
+- The command palette and the five other failing browser tests were fixed, and `FAILOVERLM_E2E_QA_REPORT.md` was written: 5d1c344.
+- **All 13 P1 review findings were fixed and verified**, each with a regression test and before and after numbers. The console also has a Content-Security-Policy, a CI job (not yet run on GitHub), and its first Firefox and WebKit runs. Those runs found two more bugs, and a review of the change found a third; all three are fixed. All of it is in the commit that adds this update.
 - Nothing was pushed, merged, tagged or deployed. No GitHub setting changed.
 
 ---
@@ -28,31 +30,32 @@ Where something comes only from an earlier record, it says so.
   - The closing PR (#42) is merged.
   - On a public repo, secret scanning, push protection, Dependabot alerts and a branch rule on `main` are all still **off**.
   - 39 merged branches are still on GitHub.
-- **The v1.1 console works, but isn't ready to merge.**
+- **The v1.1 console works, and no P1 review finding is open. It still isn't ready to merge.**
   - All 10 pages exist, and the production build passes. 8 pages read live data, and their numbers match Prometheus exactly. The Request log and the key list show only labelled fixtures, because the v1.0.0 gateway has no endpoint for them.
   - **Fixed since the audit:**
-    - the command-palette crash;
-    - the five other failing tests;
-    - four further bugs found while fixing them (§5.3);
-    - root error pages added.
+    - the command-palette crash and the five other failing tests (5d1c344);
+    - **all 13 P1 findings from the three UI role reviews**, each with before and after numbers and a regression test (QA report §16);
+    - a nonce-based Content-Security-Policy;
+    - three bugs found by the first Firefox and WebKit runs and by reviewing the change (QA report §16.6).
   - **Open:**
-    - **13 distinct P1 findings from the three UI role reviews**: 3 UX, 4 visual, 7 accessibility and performance; one appears in two reviews (§4.3);
-    - six data gaps that need gateway endpoints;
-    - untested real-backend paths: keys on, outages, budget exhaustion, a breaker trip.
+    - **58 P2 and P3 review findings:** UX 22, visual 21, accessibility and performance 15. None of the reviews has been held again on the fixed console;
+    - six data gaps that need gateway endpoints, and 12 decisions on the endpoint proposal (F-27);
+    - untested real-backend paths: keys on, outages, budget exhaustion, a breaker trip;
+    - the console's CI job has never run on GitHub.
   - All v1.1 work is committed on the local branch `feature/v1.1-web`. Nothing is uncommitted, and nothing is pushed.
 - **E2E testing:**
-  - Playwright: **32 of 32 pass**. Vitest: **63 of 63**.
-  - Scenarios: 76 planned. 49 PASS, 10 FAIL, 6 BLOCKED, 11 NOT TESTED. That's 83% of those run.
-  - Every FAIL is an open review finding, not a broken test.
-- **`FAILOVERLM_E2E_QA_REPORT.md` now exists** at the repository root.
+  - Playwright, four projects (Chromium desktop, Chromium phone, Firefox, WebKit; 146 tests): **146 of 146** in each of the last three full runs: two on the development server and one on the production build with `CI=1`. 0 skipped, no retries. Earlier in the pass, one intermittent WebKit failure (QA report §16.8).
+  - Vitest: **16 files, **82 of 82**, 0 skipped**. Repository root (the v1 gateway's suite, stores required): **653 of 653**, 0 skipped.
+  - Scenarios: 79 planned. **62 PASS, 0 FAIL, 6 BLOCKED, 11 NOT TESTED.** Every scenario that ran passes; 78% of all planned.
+- **`FAILOVERLM_E2E_QA_REPORT.md`** is updated: §16 has the before and after of every P1, the cross-browser runs and the stability record.
 
 | Area | Done | How it's counted (§9) |
 |---|---|---|
 | v1.0.0 release closure | **98%** | 48 of 49 checklist items |
 | v1.0.0 maintenance | **20%** | 1 of 5 post-release items |
-| v1.1 frontend | **47%** | 15 features, half credit for in progress. Unchanged: review P1s still hold 10 features at IN PROGRESS |
-| E2E testing | **61%** | 14 test areas, half credit for areas run with failures |
-| Documentation and QA reporting | **64%** | 7 documents, half credit for a proposed ADR |
+| v1.1 frontend | **67%** | 15 features, half credit for in progress. Was 47%: the P1 fixes moved 6 features to COMPLETED |
+| E2E testing | **71%** | 14 test areas, half credit for areas run with failures. Was 61% |
+| Documentation and QA reporting | **63%** | 8 documents, half credit for a proposal awaiting decisions. Was 64% of 7: the endpoint proposal was added, unfinished until it's decided |
 
 ---
 
@@ -81,27 +84,29 @@ Verified at the audit. At the update, `main` and the tag were re-checked with `g
 |---|---|---|---|
 | `workspace/failoverlm` (Harshan's) | `feature/exercise-4-lua` | 3824689 (14 Dec, merge of PR #18) | Untracked `.vscode/` only. The branch is local only (not on GitHub). Its tip is already in `main`, 66 commits behind. Not touched |
 | The same repo's local `main` | `main` | 0f82a94 (14 Dec) | 63 commits behind `origin/main`. Not touched |
-| Worktree `failoverlm-web` (a temporary local worktree) | `feature/v1.1-web` | c1394c4, plus the commit that adds this update | The v1.1 console. 4 commits ahead of `origin/main`, never pushed |
+| Worktree `failoverlm-web` (a temporary local worktree) | `feature/v1.1-web` | 5d1c344, plus the commit that adds this update | The v1.1 console. 5 commits ahead of `origin/main`, never pushed |
 | Worktree `failoverlm-close` (a temporary local worktree) | `release/v1-close` | 41c1559 | Merged as PR #42; nothing left in it |
 | Worktree `failoverlm-day` (a temporary local worktree) | `release/v1-day` | 1d98220 | Merged as PR #41; nothing left in it |
 
 ### 2.3 The v1.1 branch in detail
 
-- **Commits, local only.** The author and committer of all four is harshan.aiyappa (gmail). No trailers.
+- **Commits, local only.** The author and committer of all five is harshan.aiyappa (gmail). No trailers.
 
   | Commit | Message | Content |
   |---|---|---|
   | 1f92a0b | `build(web): v1.1 console package, design tokens and UI kit` | — |
   | 36cb54b | `feat(web): console pages over the gateway's published interfaces` | — |
   | c1394c4 | `test(web): console test suites, accessibility fixes and the v1.1 status report` | The 42 paths that were uncommitted at the audit, plus this report's first version |
-  | (this update) | — | The palette fix, root error pages, scroll regions, touch sizes, the 404 title, the palette search filter, test fixes, this update and the QA report |
+  | 5d1c344 | `fix(web): command palette, error pages, keyboard-scrollable tables and touch sizes; QA report` | The palette fix, root error pages, scroll regions, touch sizes, the 404 title, the palette search filter, test fixes, and the QA report's first version |
+  | (this update) | — | The 13 P1 fixes, the CSP, the CI job, the Firefox and WebKit projects and their fixes, the endpoint proposal, and this update and the QA report's §16 |
 
 - **Uncommitted:** nothing, once the update is committed.
 - **Where the commits live:** the worktree is a temporary local folder, but its commits are stored in the main checkout's repository, so they survive if the folder is cleaned. They exist on this one machine only.
-- **Scans, before the update was committed:**
-  - gitleaks 8.30.1: no leaks;
-  - attribution and employer/local-path patterns: 0 matches in the changed files and the message;
-  - no tool-instruction or `.env` files in the branch.
+- **Scans, before this update was committed:**
+  - gitleaks 8.30.1 on the staged change and on the 74 changed files: no leaks;
+  - attribution, tool-reference, employer-name and local-path patterns: 0 matches in the 2,463 added lines and in the commit message;
+  - no tool-instruction, `.env` or key files, and no generated output (build, reports, test results) staged;
+  - no gateway file changed (`src/`, `scripts/`, `config/`, the root test suite, `package*.json`, `docker-compose.yml`): empty diff. The CI change only adds the `console` job.
 - **Before any push:** 36cb54b's message and two of its code comments name local tool-instruction files. The current tree is clean, because c1394c4 reworded both comments. But pushing the branch as it is would publish 36cb54b as it stands. Rewording it means rewriting that commit, which needs Harshan's decision.
 
 ---
@@ -172,55 +177,49 @@ Verified at the audit. At the update, `main` and the tag were re-checked with `g
 
 | Feature | Status | Evidence | What's missing |
 |---|---|---|---|
-| Overview | IN PROGRESS | Live: gateway `/health`, Prometheus SLI, request rate, failovers, TTFT, spend. All six tiles equal Prometheus at the same time. Axe passes in light and dark | UX P1: "Failovers" next to "From a fallback" reads as a contradiction. Visual P1s: toggle on-state, empty-state text. Accessibility P1s: chart names overwritten by ECharts; layout shift 0.56 at 390 px |
-| Providers | IN PROGRESS | Live per-provider attempts, TTFT, breaker transitions (Prometheus). Axe passes | Visual P1s. Chart names (accessibility P1). A breaker transition has never been shown with real data. Live breaker state is a gap (`breaker-state`) |
+| Overview | **COMPLETED** | Live: gateway `/health`, Prometheus SLI, request rate, failovers, TTFT, spend. All six tiles equal Prometheus at the same time. Axe passes in light and dark. P1s fixed: the two counters are now "Mid-answer failovers" and "Fallbacks", each defined; chart names written from the data; layout shift 0 at 390 and 1280 | Review P2s and P3s (not re-reviewed) |
+| Providers | IN PROGRESS | Live per-provider attempts, TTFT, breaker transitions (Prometheus). Axe passes. Its P1s (toggles, chart names, empty state, layout shift) are fixed | A breaker transition has never been shown with real data (F-19). Live breaker state is a gap (`breaker-state`) |
 | Models | **COMPLETED** | Targets and prices from the config, equal to the gateway's own parser. Axe passes, no console errors | `/v1/models` is a gap. UX P2: the lead text and 390 px columns |
-| Routing and failover | IN PROGRESS | Route chains from the config; failovers by reason and method (Prometheus). Axe passes | The same UX P1 (failover vs fallback labels), the visual P1s, chart names, layout shift 0.31 at 390 px. At 768 px a chain connector is orphaned |
-| Request logs | **BLOCKED** | Table, server-side filters and paging, URL state and keyboard scrolling all work, but **on fixtures only**. No gateway endpoint reads the ledger (`request-log`) | Backend: `GET /v1/admin/attempts`. At 1280 the Cost and Took columns are past the edge (visual P1) |
-| Usage and costs | IN PROGRESS | Live spend and tokens by model and route, on the budget basis (shadow price). Spend and tokens equal Prometheus at the same time | Visual P1s, chart names. UX P2: spend wording reads like a bill. Per-tenant spend is a gap |
-| Budgets and limits | **BLOCKED** | Caps from the config and refusals from Prometheus are live | Remaining balance has no endpoint (`budget-balance`). UX P1: the rate-limit panel points at fixture numbers. Visual P1s |
-| API key management | **BLOCKED** | The key builder writes a correctly shell-quoted `npm run keys` command (tested). The revoke builder works. The key list is fixtures only | No key-admin endpoint (`key-admin`). UX P1: "Revoke…" on fixture rows produces a real-looking command for a key that doesn't exist. Layout shift 0.42 at 390 px |
-| Failover Playground | IN PROGRESS | **A real failover through the real gateway passes E2E**, with the hand-over marked. **Stop is now verified** (test fixed) | Visual P1: on phones and tablets the answer streams below the fold. Accessibility P1: the "streaming" badge is 3.76:1. Never run with keys on |
-| Settings | IN PROGRESS | Theme, data sources (live status), config summary, environment variable names | Visual and accessibility P1: the selected theme option is nearly invisible. UX P2: at 390 px the "why it's down" column is hidden. Writing settings is out of scope by design |
-| App shell (sidebar, header, breadcrumbs, palette) | IN PROGRESS | Sidebar, mobile sheet, breadcrumbs and skip link work. **The command palette works:** shortcut, button, search, arrow keys, Enter, Escape, focus return. **Error pages:** `app/error.tsx` and `app/global-error.tsx` | Accessibility P1s: focus lost when the mobile sheet closes; focus outlines at 50% alpha; endless background animations with no pause. P2: the header sits inside a nested `<main>` |
-| Responsive design | IN PROGRESS | No sideways scroll at 360, 390, 768 or 1280. **Every visible control on every page is ≥ 44 px on touch**, the palette included | Visual P1: the playground on phones. Layout shift (P1). At 768 the sidebar leaves 512 px for content (visual P2) |
+| Routing and failover | **COMPLETED** | Route chains from the config; failovers by reason and method (Prometheus). Axe passes. The label P1 and the chart and layout P1s are fixed (layout shift 0.289 → 0 at 390) | P2: at 768 px a chain connector is orphaned |
+| Request logs | **BLOCKED** | Table, server-side filters and paging, URL state and keyboard scrolling all work, **on fixtures only**. Now drawn in the server's HTML. At 1280 nothing is cut off (P1-6 fixed) | Backend: `GET /v1/admin/attempts` (proposal in `docs/console/gateway-endpoints.md`) |
+| Usage and costs | **COMPLETED** | Live spend and tokens by model and route, on the budget basis (shadow price). Spend and tokens equal Prometheus at the same time. Its P1s are fixed | UX P2: spend wording reads like a bill. Per-tenant spend is a gap |
+| Budgets and limits | **BLOCKED** | Caps from the config and refusals from Prometheus are live. The rate-limit panel no longer points at fixtures: it explains per-key limits and gives `npm run keys -- list` (P1-3 fixed) | Remaining balance has no endpoint (`budget-balance`; proposal written) |
+| API key management | **BLOCKED** | The key, revoke and list command builders work and are tested. Fixture rows no longer offer Revoke (P1-2 fixed). Layout shift 0.428 → 0.019 at 390 | No key-admin endpoint (`key-admin`; proposal written) |
+| Failover Playground | IN PROGRESS | **A real failover through the real gateway passes E2E** in Chromium, Firefox and WebKit. On phones and tablets the answer is now on screen and Send scrolls to it (P1-7); the "streaming" badge is 5.71:1 (P1-11) | Never run with keys on (F-09) |
+| Settings | **COMPLETED** | Theme, **motion** (new), data sources (live status), config summary, environment variable names. Selected options now stand out (P1-4) | UX P2: at 390 px the "why it's down" column is hidden. Writing settings is out of scope by design |
+| App shell (sidebar, header, breadcrumbs, palette) | **COMPLETED** | Sidebar, mobile sheet, breadcrumbs, skip link, palette, error pages. P1s fixed: focus returns when the mobile sheet closes (P1-8); full-strength focus outlines (P1-10); a Motion setting that stops every endless animation (P1-12). Safari's focus return after clicking Search fixed | P2: the header sits inside a nested `<main>` |
+| Responsive design | **COMPLETED** | No sideways scroll at 360, 390, 768 or 1280. Every visible control ≥ 44 px on touch. Layout shift under 0.1 on every page at 390 and 1280 (P1-13) | Emulated sizes only; no real device (T9). P2: at 768 the sidebar leaves 512 px for content |
 | Dark and light | **COMPLETED** | The switch persists across reloads. Axe passes on all 10 pages in each theme | — |
-| Backend integration | IN PROGRESS | Gateway, Prometheus and config are wired and live; Overview and Usage numbers equal Prometheus exactly. The playground goes through the real gateway | 6 data gaps need gateway endpoints. Keys-on, outage and budget-exhaustion paths are untested against a real backend |
-| Authentication and security | IN PROGRESS | Re-checked at the update: every port listens on 127.0.0.1; cross-origin POSTs are refused (403); bad bodies get 400; no key, token, database or Valkey URL in any of the 9 API responses; the security headers are present | **No sign-in** (`console-login` gap; by design, loopback only, ADR 0009 Proposed). **No Content-Security-Policy header.** The playground's key path (auth on) is untested |
+| Backend integration | IN PROGRESS | Gateway, Prometheus and config are wired and live; numbers equal Prometheus exactly. The config, the key list and the request log are now fetched on the server and are in the first HTML | 6 data gaps need gateway endpoints. Keys-on, outage and budget-exhaustion paths are untested against a real backend |
+| Authentication and security | IN PROGRESS | Loopback only; cross-origin POSTs refused; no secrets in any API response; security headers. **New: a nonce-based Content-Security-Policy** on every page, 0 violations in development and production | **No sign-in** (`console-login` gap; ADR 0009 Proposed). The playground's key path (auth on) is untested |
 
-**Count:** 2 COMPLETED, 10 IN PROGRESS, 3 BLOCKED, 0 NOT STARTED. Unchanged since the audit. The fixes cleared every failing test, but each IN PROGRESS feature still has at least one open review P1.
+**Count:** 8 COMPLETED, 4 IN PROGRESS, 3 BLOCKED, 0 NOT STARTED (was 2, 10, 3). The status rule counts open P1s, and none is open. P2 and P3 findings are still open on most features, and the project's front-end standard says they are fixed before merge too (F-18).
 
 ### 4.3 UI role reviews (the project's front-end standard)
 
-Each review ran read-only on the code and screenshots of the afternoon.
+Each review ran read-only on the code and screenshots of the afternoon. None has been held again on the fixed console.
 
 | Role | P1 | P2 | P3 | Fixed since | Still open |
 |---|---|---|---|---|---|
-| UX researcher and UX writer | 3 | 16 | 6 | 0 | 25 |
-| UI / visual and motion designer | 4 | 12 | 9 | 0 | 25 |
-| Accessibility (WCAG 2.2 AA) and front-end performance | 9 | 11 | 5 | 3 in full; 1 in part | 22 |
+| UX researcher and UX writer | 3 | 16 | 6 | 3 (all P1s) | 22 (16 P2, 6 P3) |
+| UI / visual and motion designer | 4 | 12 | 9 | 4 (all P1s) | 21 (12 P2, 9 P3) |
+| Accessibility (WCAG 2.2 AA) and front-end performance | 9 | 11 | 5 | 9 P1s and 1 P2 | 15 (10 P2, 5 P3) |
 | Product owner (Harshan) | — | — | — | — | Hasn't reviewed the console yet |
 
-**Fixed since the audit** (all from the accessibility review):
-- P1 #1, the palette crash;
-- P1 #7, scroll regions that a keyboard couldn't reach;
-- P2 #18, touch targets;
-- the palette half of P1 #2 (focus returns on close). The mobile sheet half is still open.
-
-**The 13 open P1s:**
-1. **UX:** "Failovers" and "From a fallback" contradict each other on Overview and Routing.
-2. **UX:** "Revoke…" on fixture key rows looks functional but isn't.
-3. **UX:** the Budgets rate-limit panel sends the user to fixture numbers.
-4. **Visual and accessibility:** the selected state of every toggle is nearly invisible (1.06–1.16:1).
-5. **Visual:** empty-state text sits on the backdrop's track lines and looks struck through.
-6. **Visual:** the Request log table is cut off at 1280.
-7. **Visual:** the Playground's hand-over happens off-screen on phones and tablets.
-8. **Accessibility:** focus drops to the page body when the mobile navigation sheet closes (2.4.3).
-9. **Accessibility:** ECharts overwrites every chart's accessible name with generated text (1.1.1).
-10. **Accessibility:** focus outlines are drawn at 50% alpha, about 1.9:1 in light (1.4.11, 2.4.7).
-11. **Accessibility:** the playground's "streaming" badge text is 3.76:1 (1.4.3).
-12. **Accessibility:** endless background animations with no in-page pause (2.2.2).
-13. **Performance:** layout shift up to 0.56 while data loads (Overview at 390 px; target under 0.1).
+**The 13 distinct P1s are all fixed and verified** (toggle contrast was in two reviews). Each has a regression test and a before and after measurement; the tracker is `FAILOVERLM_E2E_QA_REPORT.md` §16.1. In short:
+1. **UX:** "Failovers" / "From a fallback" → "Mid-answer failovers" / "Fallbacks", each defined.
+2. **UX:** fixture key rows offer no Revoke (3 buttons → 0).
+3. **UX:** the rate-limit panel gives the real `npm run keys -- list` command instead of pointing at fixtures.
+4. **Visual and accessibility:** pressed toggles 1.06–1.16:1 → 17.69:1 light, 15.18:1 dark.
+5. **Visual:** empty-state text on an opaque chip.
+6. **Visual:** the request log at 1280: 80 px cut off → 0.
+7. **Visual:** the playground's answer on screen at 390 and 768 (top at 1,035 px → 633 px).
+8. **Accessibility:** focus returns when the mobile sheet closes (body → menu button or main content).
+9. **Accessibility:** chart names written from the data (4 of 4 generated by ECharts → 0).
+10. **Accessibility:** focus outlines solid, 2 px, full strength (1.91:1 → 3.82:1 light).
+11. **Accessibility:** "streaming" badge 3.76:1 → 5.71:1.
+12. **Accessibility:** a Motion setting stops every endless animation (15 → 0) and holds after a reload.
+13. **Performance:** worst layout shift 0.428 → 0.044; every page under 0.1 at 390 and 1280.
 
 ---
 
@@ -228,19 +227,39 @@ Each review ran read-only on the code and screenshots of the afternoon.
 
 ### 5.1 What was run, and the results
 
-| Run | When | Result | Evidence |
-|---|---|---|---|
-| Playwright, full suite. Chromium only; projects desktop (1280×900) and mobile (360×780, touch) | 22 Dec, 16:36 | **32 passed, 0 failed, 0 skipped** | local test logs (not committed) |
-| Playwright, earlier runs today | 16:01 / 16:24 / 16:31 | 26 of 32 / 31 of 32 / 32 of 32 | The 16:24 failure was a wrong assertion in the new palette test, fixed. The first run, before the first QA fixes, was 4 of 31 |
-| Vitest (unit and component) | 16:34 | 12 files, **63 of 63** (57 plus 6 for the new search filter) | local test logs (not committed) |
-| TypeScript and ESLint (`web`) | 16:34 | 0 errors / 0 problems | local test logs (not committed) |
-| TypeScript and ESLint, repository root | 16:36 | 0 / 0 | `web/` is excluded from both, so v1's CI is unaffected |
-| Production build (`next build`) | 16:36 | **PASS.** 21 routes, TypeScript clean | local test logs (not committed) |
-| Browser sweep: 10 pages × 390 light touch, 768 dark touch, 1280 light; every chart's table view switched on | 16:37 | 30 page loads, 1,299 requests: **0 HTTP errors, 0 failed requests, 0 console errors, 0 page errors, 0 sideways scroll, 0 axe violations**. 85 polls cancelled by moving to the next page (expected) | local test logs (not committed) |
-| Numbers against Prometheus | 16:40–16:44 | Overview (6 tiles, 6h) and Usage (spend and tokens, 1h) equal Prometheus' own answer for the same query and time | Console API vs `/api/v1/query` |
-| Back, forward and refresh | 16:42 | Back and Forward between pages work; a refresh keeps the request-log filter and page. Back from a filtered log leaves the page, because filters replace the history entry (by design) | local test logs (not committed) |
-| 404 page, development and production | 16:43 | Development logs one React warning about the theme script (BUG-10 in the QA report). The production build logs only the browser's own 404 line | local test logs (not committed) |
-| Security checks (curl, lsof) | 16:37 | Loopback binding PASS; cross-origin POST 403 PASS; bad bodies 400 PASS; no secrets in 9 API responses PASS; headers PASS except **no CSP** | §4.2 |
+**After the P1 remediation** (22 Dec, 17:50–18:57). Logs are kept as local test logs (not committed). Projects: Chromium desktop (1280 × 900), Chromium phone (360 × 780, touch), and Playwright's builds of Firefox and WebKit (1280 × 900).
+
+| Run | When | Result |
+|---|---|---|
+| Playwright, Chromium (both projects), development server | 17:55 | 50 of 50 |
+| Playwright, Firefox and WebKit, first run | 18:04 | 87 of 96. Nine real failures: a WebKit hydration mismatch, Safari's focus, Playwright's clipboard limit (QA report §16.8). All fixed |
+| Playwright, all four projects | 18:20 | 145 of 146. WebKit's key builder: one Copy click timed out. Intermittent, root cause not determined (QA report §16.8) |
+| Playwright, Firefox and WebKit / WebKit key tests × 20 | 18:26 / 18:28 | 96 of 96 / 40 of 40 |
+| Playwright, all four projects, twice, after the last code change | 18:39, 18:45 | **146 of 146**, both times |
+| Playwright, all four projects, against the production build with `CI=1` | 18:46–18:55 | **146 of 146** (5.5 min); HTML report written |
+| Vitest | 18:56 | 16 files, **82 of 82**, 0 skipped |
+| TypeScript and ESLint, `web` | 18:56 | 0 errors / 0 problems |
+| Repository root: typecheck, lint and the gateway's tests, stores required | 18:46 | 0 / 0; **653 of 653**, 0 skipped |
+| Production build (`next build`) | 18:46–18:55 | Compiled, TypeScript clean, 21 routes plus the proxy |
+| Browser sweep on the production build: 10 pages × 390 light touch, 768 dark touch, 1280 light; every chart's table view on | 18:46–18:55 | 30 loads, 1,275 requests: 0 HTTP errors, 0 failed requests, 0 console or page errors, 0 sideways scroll; 0 axe violations with 16 chart tables on |
+| Back, forward and refresh, production build | 18:46–18:55 | 6 of 6 as expected. Only the browser's own 404 status line; no React error in production |
+| The P1 measurements, production build of the final code | 18:46–18:55 | 13 of 13 still fixed, with the same numbers as the first measurement (QA report §16.1): toggles 17.69:1 light and 15.18:1 dark, focus outlines 3.82:1 and 7.03:1, 0 Revoke buttons on fixture rows, the playground answer at 633 and 661 px. Layout shift at most 0.044 (Settings, 390 px); at 1280 only Routing shifts, by 0.005 |
+| CSP, development and production | 17:45, 17:47 | 22 loads each: 0 violations (QA report §16.4). The suite's CSP test has run in every project of every run since |
+
+**At 5d1c344** (22 Dec, 16:01–16:44), kept for the record:
+
+| Run | When | Result |
+|---|---|---|
+| Playwright, full suite. Chromium only; projects desktop (1280×900) and mobile (360×780, touch) | 22 Dec, 16:36 | **32 passed, 0 failed, 0 skipped** |
+| Playwright, earlier runs that day | 16:01 / 16:24 / 16:31 | 26 of 32 / 31 of 32 / 32 of 32. The 16:24 failure was a wrong assertion in the new palette test, fixed. The first run, before the first QA fixes, was 4 of 31 |
+| Vitest (unit and component) | 16:34 | 12 files, **63 of 63** |
+| TypeScript and ESLint, `web` and repository root | 16:34, 16:36 | 0 errors / 0 problems. `web/` is excluded from the root's checks, so v1's CI is unaffected |
+| Production build (`next build`) | 16:36 | **PASS.** 21 routes, TypeScript clean |
+| Browser sweep (as above, `next dev`) | 16:37 | 30 page loads, 1,299 requests: 0 HTTP errors, 0 failed requests, 0 console errors, 0 page errors, 0 sideways scroll, 0 axe violations |
+| Numbers against Prometheus | 16:40–16:44 | Overview (6 tiles, 6h) and Usage (spend and tokens, 1h) equal Prometheus' own answer for the same query and time |
+| Back, forward and refresh | 16:42 | Back and Forward work; a refresh keeps the request-log filter and page. Back from a filtered log leaves the page (filters replace the history entry, by design) |
+| 404 page, development and production | 16:43 | Development logs one React warning about the theme script (BUG-10). Production logs only the browser's own 404 line |
+| Security checks (curl, lsof) | 16:37 | Loopback binding, cross-origin POST 403, bad bodies 400, no secrets in 9 API responses, headers: PASS, except **no CSP**, since fixed |
 
 ### 5.2 What used real backends, and what used mocks or fixtures
 
@@ -249,6 +268,7 @@ Each review ran read-only on the code and screenshots of the afternoon.
   - **Playground failover and Stop:** the real v1.0.0 gateway in front of its fake provider, the one the v1 tests use.
   - **Config parity test:** the gateway's own `parseConfig` against the console's reader, on every `config/*.json`.
 - **Mocked (MSW), and not evidence of backend integration:** the Vitest tests `prometheus.test.ts`, `http.test.ts` and `api-routes.test.ts`.
+- **Seeded, no network:** the Vitest component tests that render pages from a seeded query cache (`keys-view.test.tsx`, `plot-heights.test.tsx`). They check rendering, not integration.
 - **Fixtures (labelled on screen):**
   - `requests.spec.ts` (the request log);
   - the revoke test in `keys.spec.ts`.
@@ -284,7 +304,7 @@ All four were product bugs, and all four are covered by the palette test and 6 n
 | Real outages: stop Prometheus, stop the gateway | Not-connected and error states, checked against a real failure, not a unit test |
 | Real budget exhaustion (402) | The Budgets refusal charts with real data |
 | Circuit-breaker trip (≥10 calls, ≥50% failing, inside 30 s) | The Providers "breaker changes" panel with real data |
-| Firefox and WebKit | Only Chromium has run |
+| Real Safari and Firefox, on real devices | Firefox and WebKit have run, but as Playwright's own builds on this machine (QA report §16.8) |
 | Real phone or tablet | Only emulated viewports have run |
 | LCP and INP | Not measured. CLS was measured by the performance review |
 
@@ -292,14 +312,15 @@ All four were product bugs, and all four are covered by the palette test and 6 n
 
 ## 6. QA report status
 
-**`FAILOVERLM_E2E_QA_REPORT.md`: written**, at the repository root, in the same commit as this update. It has:
+**`FAILOVERLM_E2E_QA_REPORT.md`: written** at 5d1c344, and **updated** in the commit that adds this update. It has:
 - the brief's 15 sections;
-- 76 scenarios, each with expected, actual, status, evidence, and whether it rests on real, fixture or mocked data;
+- 79 scenarios, each with expected, actual, status, evidence, and whether it rests on real, fixture or mocked data;
 - the bugs, root causes and fixes;
 - the open review findings and backend dependencies;
-- a readiness assessment.
+- a readiness assessment;
+- **§16, the P1 remediation:** each finding's before and after numbers and regression test, the CSP, the CI job, the cross-browser runs and the stability record.
 
-**Counts:** 49 PASS, 10 FAIL, 6 BLOCKED, 11 NOT TESTED.
+**Counts:** 62 PASS, 0 FAIL, 6 BLOCKED, 11 NOT TESTED. At 5d1c344 they were 49, 10, 6 and 11 of 76: the 10 FAILs were the open P1s, and the 3 new scenarios are motion (I7), the production-build run (T11) and CI on GitHub (T12, NOT TESTED).
 
 ---
 
@@ -323,26 +344,28 @@ All four were product bugs, and all four are covered by the palette test and 6 n
 | F-03 | Request log table not keyboard-scrollable (WCAG 2.1.1) | P1 | **DONE** | §5.3 T-2, T-3; axe clean | — |
 | F-04 | Header controls under 44 px on touch | P1 | **DONE** | §5.3 T-5; test widened to every page | — |
 | F-05 | Stop in the playground unverified (test locator) | P1 | **DONE** | §5.3 T-6 | — |
-| F-06 | UX review: 3 P1 findings | P1 | PENDING | §4.3 items 1–3 | Fix the labels, hide fixture-row actions, rewrite the Budgets rate-limit panel |
-| F-07 | Visual review: 4 P1 findings | P1 | PENDING | §4.3 items 4–7 | Toggle on-state, empty-state chip, request table breakpoints, playground order |
+| F-06 | UX review: 3 P1 findings | P1 | **DONE** | QA report §16.1, P1-1 to P1-3 | — |
+| F-07 | Visual review: 4 P1 findings | P1 | **DONE** | QA report §16.1, P1-4 to P1-7 | — |
 | F-08 | Accessibility and performance review | P1 | **DONE** (received) | 9 P1, 11 P2, 5 P3 | Fixes tracked in F-23 |
-| F-23 | Accessibility and performance P1s still open: 6 (toggle contrast is counted under F-07) | P1 | PENDING | §4.3 items 8–13 | Sheet focus return, `aria:{enabled:false}` in ECharts, full-strength focus outlines, badge colour, a motion setting, skeletons shaped like the content |
+| F-23 | Accessibility and performance P1s: the last 6 | P1 | **DONE** | QA report §16.1, P1-8 to P1-13 | — |
 | F-09 | Test keys switched on, end to end (401/403/429, the playground key) | P1 | NOT STARTED | §5.4 | `npm run stack -- --with-stores --auth`, create keys against the local Postgres, run the console with fixtures off |
 | F-10 | Test real outages (Prometheus and gateway down) | P1 | NOT STARTED | §5.4 | Stop the local containers and processes, check the not-connected states, restore |
 | F-11 | Test real budget exhaustion (402) | P1 | NOT STARTED | §5.4 | Spend tenant `demo`'s `summarise` cap (5,000 µ$) through the playground |
-| F-12 | Run the console's checks in CI | P1 | NOT STARTED | `.github/workflows/ci.yml` runs only the root `npm run check` | Add a `web` job: typecheck, lint, Vitest, build. Playwright later |
+| F-12 | Run the console's checks in CI | P1 | **DONE locally; not yet run on GitHub** | `console` job in `.github/workflows/ci.yml`: typecheck, lint, Vitest, build, then Playwright against the production build with Prometheus (QA report §16.7) | It runs on the first push or PR. Check its first run |
 | F-13 | Decide ADR 0009 (console architecture) | P1 | PENDING (needs Harshan) | Status: Proposed | His review; Accept or change it |
 | F-14 | Backend endpoints for the gaps: request-log, key-admin, budget-balance, breaker-state, models, console-login | P1 | **BLOCKED** (needs gateway work and a scope decision) | `docs/console/integration-gaps.md` | Decide whether v1.1 adds operator endpoints to the gateway. Each needs an operator credential first |
-| F-15 | Write `FAILOVERLM_E2E_QA_REPORT.md` | P1 | **DONE** | §6 | Re-run and update it after F-06, F-07, F-23 and F-09 to F-11 |
+| F-15 | Write `FAILOVERLM_E2E_QA_REPORT.md` | P1 | **DONE** | §6; §16 added for the P1 pass | Re-run and update it after F-09 to F-11 |
 | F-16 | 404 page title in browsers | P2 | **DONE** | §5.3 T-4 | — |
-| F-17 | No Content-Security-Policy header | P2 | OPEN | `curl -I` | Add a CSP in `next.config.ts` and check that charts and fonts still load |
+| F-17 | No Content-Security-Policy header | P2 | **DONE** | Nonce-based policy in `proxy.ts`; 0 violations in development and production (QA report §16.4) | — |
 | F-18 | Review P2/P3 still open: UX 22, visual 21, accessibility and performance 15 | P2 | PENDING | §4.3 | Fix before merge, per the project's front-end standard |
 | F-19 | Circuit-breaker trip shown on Providers | P2 | NOT STARTED | §5.4 | Break `primary` before the first token on 10 calls inside 30 s |
-| F-20 | Firefox and WebKit runs | P2 | NOT STARTED | §5.4 | Add Playwright projects |
+| F-20 | Firefox and WebKit runs | P2 | **DONE** (Playwright's engines, not real browsers on devices) | `E2E_ENGINES=firefox,webkit`; results in QA report §16.8 | Real Safari and Firefox on devices stay NOT TESTED (T9) |
 | F-21 | Product-owner review and teach-back walkthrough of v1.1 | P2 | PENDING (Harshan's time) | Never held | Walk through the code and the screens with him |
 | F-22 | Handbook chapter for v1.1 | P2 | PENDING (deferred) | No v1.1 chapter | After the console is accepted, then `npm run handbook` |
-| F-24 | The 404 page logs a React warning about the theme script in development | P2 | OPEN (development only) | QA report BUG-10; the production build is clean | Watch for a `next-themes` release that avoids it; no change to production behaviour |
+| F-24 | The 404 page logs a React warning about the theme script in development | P3 | OPEN (development only); **root cause found** | QA report §16.5: React draws next-themes' script in the browser on the not-found path; it never runs; production is silent | Replace next-themes' script with the console's own, or wait for a fix upstream |
 | F-26 | Decide whether Back should step through request-log filters | P2 | PENDING (product decision) | Filters use `history: "replace"` | Keep, or switch paging to push |
+| F-27 | Decide the 12 open questions in `docs/console/gateway-endpoints.md` (request log, key admin and budget endpoints; operator credential; whether a tenant key may read its own rows) | P1 | PENDING (needs Harshan) | The proposal, marked Proposed; nothing built | His decisions; together with F-14 |
+| F-28 | Bento layout for the console's Overview | P2 | REQUESTED (22 Dec), not started | Asked for after the P1 pass | A separate change after the P1 commit, with the same checks (layout shift, axe, touch sizes, contrast) |
 | M-04 | Private vulnerability reporting and `SECURITY.md` | P2 | NOT STARTED | API: disabled | Turn it on and add a short `SECURITY.md`, on his approval |
 | M-05 | Delete the 39 merged branches on GitHub | P2 | PENDING (needs Harshan) | §2.1 | His call; no commits are lost |
 | M-06 | Bring Harshan's local `main` up to date (63 behind) | P2 | PENDING (needs Harshan) | §2.2 | `git fetch` then a fast-forward, on his word |
@@ -353,13 +376,13 @@ All four were product bugs, and all four are covered by the palette test and 6 n
 ## 8. Blockers and risks
 
 1. **A public repo without guards.** Without push protection or a branch rule, one wrong push to `main` (a secret, a force push) is possible and wouldn't be blocked.
-2. **The v1.1 branch can't be pushed as it is.** 36cb54b has to be reworded first (F-25). Until it's pushed, the four commits exist on this machine only.
-3. **Three of the ten console pages are capped by the backend.** The request log, key management and budget balance can't go live until the gateway has operator endpoints and an operator credential. That's gateway work outside the frontend, and a decision ADR 0009 leaves open.
-4. **13 open P1 review findings.** The project's front-end standard requires them fixed before merge.
-5. **The console isn't in CI.** A change could break `web/` and v1's CI would still be green.
+2. **The v1.1 branch can't be pushed as it is.** 36cb54b has to be reworded first (F-25). Until it's pushed, the branch's five commits exist on this machine only.
+3. **Three of the ten console pages are capped by the backend.** The request log, key management and budget balance can't go live until the gateway has operator endpoints and an operator credential. That's gateway work outside the frontend, and a decision ADR 0009 leaves open. A proposal is written (F-27); nothing is built.
+4. **P2 and P3 review findings are still open:** 58 across the three reviews (UX 22, visual 21, accessibility and performance 15), and none of the reviews has been held again on the fixed console. The project's front-end standard says they are fixed before merge too. **No P1 is open.**
+5. **The console's CI job has never run on GitHub.** Its steps pass on this machine, but the first real run happens only after a push (F-12).
 6. **Evidence level.**
    - Everything comes from one machine on loopback, with synthetic traffic and the fake provider: **Project** level, not production.
-   - Only Chromium has been tested, and only at emulated sizes.
+   - Chromium, plus Playwright's own builds of Firefox and WebKit. Not real browsers on real devices, and only emulated sizes.
 
 ---
 
@@ -369,24 +392,24 @@ All four were product bugs, and all four are covered by the palette test and 6 n
 |---|---|---|
 | v1.0.0 release closure | **98%** | `COMPLETION_CHECKLIST.md`: 48 of 49 complete. Only R6 (parked) is open |
 | v1.0.0 maintenance | **20%** | The 5 items in `docs/handover.md` "After the release", plus the closing PR: (1) closing PR ✔; (2) secret scanning and push protection ✘; (3) Dependabot ✘; (4) branch rule ✘; (5) old branches ✘. 1 of 5 |
-| v1.1 frontend | **47%** | 15 features (§4.2). COMPLETED = 1, IN PROGRESS = 0.5, BLOCKED = 0: (2 × 1 + 10 × 0.5 + 3 × 0) / 15 = 7 / 15. Unchanged since the audit. The fixes removed every test failure, but the status rule also counts open review P1s, and each IN PROGRESS feature still has one |
-| E2E testing | **61%** | 14 planned areas. **Run and green = 1** (8 areas): Playwright suite, re-run of fixed failures, Vitest, axe, console and network, responsive, real failover, production build. **Run with failures = 0.5** (1 area): security (no CSP). **Not run = 0** (5 areas): keys on, outages, budget exhaustion, breaker trip, other browsers. (8 + 0.5) / 14 = 61%. The audit's 43% counted Playwright, axe and responsive at half credit; they are green now |
-| Documentation and QA reporting | **64%** | 7 documents: `web/README.md` with the library table ✔; integration gaps ✔; this status report ✔; `FAILOVERLM_E2E_QA_REPORT.md` ✔; ADR 0009 written but Proposed (0.5); handbook chapter ✘; v1.1 release notes ✘. 4.5 / 7 |
+| v1.1 frontend | **67%** | 15 features (§4.2). COMPLETED = 1, IN PROGRESS = 0.5, BLOCKED = 0: (8 × 1 + 4 × 0.5 + 3 × 0) / 15 = 10 / 15. Was 47% (2 completed, 10 in progress): the P1 fixes closed the last finding on 6 features. The 4 still in progress have open real-backend tests or depend on gateway work |
+| E2E testing | **71%** | 14 planned areas. **Run and green = 1** (10 areas): Playwright suite, re-run of fixed failures, Vitest, axe, console and network, responsive, real failover, production build, security (the CSP is in), other browsers (Playwright's Firefox and WebKit; real devices are T9, not one of the 14). **Not run = 0** (4 areas): keys on, outages, budget exhaustion, breaker trip. 10 / 14 = 71%. Was 61% |
+| Documentation and QA reporting | **63%** | 8 documents: `web/README.md` with the library table ✔; integration gaps ✔; this status report ✔; `FAILOVERLM_E2E_QA_REPORT.md` ✔; ADR 0009 written but Proposed (0.5); the gateway endpoint proposal (`docs/console/gateway-endpoints.md`) written, 12 decisions open (0.5); handbook chapter ✘; v1.1 release notes ✘. 5 / 8. Was 4.5 / 7 (64%) before the proposal was added |
 
 ---
 
 ## 10. Recommended next steps
 
 1. **Turn on the repo guards** (M-01, M-02, M-03). *(Needs Harshan's OK.)*
-2. **Fix the 13 open review P1s** (F-06, F-07, F-23). Then the P2s, per the project's front-end standard. Re-run the suite and the sweep after each batch.
-3. **Run the remaining real-backend tests:** keys on, outages, budget exhaustion, breaker trip (F-09 to F-11, F-19). Then update the QA report from those runs.
-4. **Add the console to CI** (F-12) and a CSP (F-17).
-5. **Harshan decides four things:**
+2. **Harshan decides how to reword 36cb54b** (F-25). Until then the branch stays on this machine, and the console's CI job can't have its first run (F-12).
+3. **Fix the P2 and P3 review findings** (F-18), then hold the three reviews again on the fixed console. Re-run the suite on all four projects and the sweep after each batch.
+4. **Run the remaining real-backend tests:** keys on, outages, budget exhaustion, breaker trip (F-09 to F-11, F-19). Then update the QA report from those runs.
+5. **Harshan decides:**
    - ADR 0009 (F-13);
-   - whether v1.1 includes the gateway operator endpoints (F-14);
-   - how to reword 36cb54b before any push (F-25);
+   - whether v1.1 includes the gateway operator endpoints, and the 12 questions in the endpoint proposal (F-14, F-27);
    - whether Back should step through filters (F-26).
 
    After that come the walkthrough (F-21) and the handbook chapter (F-22).
+6. **The Overview bento layout** (F-28), as its own change, with the same checks.
 
 Nothing in this audit or its update was pushed, merged, tagged or deployed. No GitHub setting was changed, and no branch was deleted.

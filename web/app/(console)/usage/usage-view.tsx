@@ -1,15 +1,17 @@
 "use client";
 import Link from "next/link";
-import { Bars } from "@/components/charts/bars";
+import type { ReactNode } from "react";
+import { Bars, barsHeight, type Bar } from "@/components/charts/bars";
 import { ChartCard } from "@/components/charts/chart-card";
 import { BarsTable, SeriesTable } from "@/components/charts/tables";
 import { TimeSeries } from "@/components/charts/time-series";
-import { DataState } from "@/components/console/data-state";
+import { DataState, type OkMeta } from "@/components/console/data-state";
+import { EmptyPlot, PlotLoading } from "@/components/console/empty-plot";
 import { PageHeader } from "@/components/console/page-header";
 import { RangePicker, useRange } from "@/components/console/range-picker";
 import { StatTile } from "@/components/console/stat-tile";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ConfigView } from "@/lib/contracts";
+import type { ConfigView, Metrics, Range } from "@/lib/contracts";
 import { count, pricePerM, usd } from "@/lib/format";
 import { useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
@@ -49,74 +51,71 @@ export function UsageView() {
       </DataState>
       <section aria-labelledby="usage-window" className="mt-6">
         <h2 id="usage-window" className="sr-only">Usage in the window</h2>
-        <DataState
-          query={metrics}
-          skeleton={
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {Array.from({ length: 3 }, (_, i) => (
-                <Skeleton key={i} className="h-24" />
-              ))}
-            </div>
-          }
-        >
-          {(m, meta) => {
-            const spendLines = toLines(m.series.spendPerHourByModel, "model");
-            const tokenLines = toLines(m.series.tokensPerMinute, "gen_ai_token_type");
-            const spendByModel = toBars(m.breakdowns.spendByModel, ["provider", "model"]);
-            const spendByRoute = toBars(m.breakdowns.spendByRoute, ["route"]);
-            const tokensByModel = toBars(m.breakdowns.tokensByModel, ["model", "gen_ai_token_type"]);
-            return (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <StatTile label="Spend" value={usd(m.stats.spendUsd ?? 0)} hint={`on the budget's basis, last ${range}`} />
-                  <StatTile label="Input tokens" value={count(m.stats.inputTokens ?? 0)} hint="prompts sent to models" />
-                  <StatTile label="Output tokens" value={count(m.stats.outputTokens ?? 0)} hint="answers streamed back" />
-                </div>
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <ChartCard
-                    title="Spend an hour, by model"
-                    description="The rate over the window, in dollars an hour"
-                    source={meta.source}
-                    chart={hasPoints(spendLines) ? <TimeSeries lines={spendLines} format={perHour} label="Spend an hour by model" /> : <Quiet what="spend" />}
-                    table={<SeriesTable lines={spendLines} format={perHour} />}
-                  />
-                  <ChartCard
-                    title="Tokens a minute"
-                    description="Input and output"
-                    source={meta.source}
-                    chart={hasPoints(tokenLines) ? <TimeSeries lines={tokenLines} format={perMinute} label="Tokens a minute, input and output" /> : <Quiet what="tokens" />}
-                    table={<SeriesTable lines={tokenLines} format={perMinute} />}
-                  />
-                  <ChartCard
-                    title="Spend by model"
-                    source={meta.source}
-                    chart={spendByModel.length > 0 ? <Bars bars={spendByModel} format={usd} label="Spend by provider and model" /> : <Quiet what="spend" />}
-                    table={<BarsTable bars={spendByModel} format={usd} labelHeader="Provider · model" valueHeader="Spend" />}
-                  />
-                  <ChartCard
-                    title="Spend by route"
-                    source={meta.source}
-                    chart={spendByRoute.length > 0 ? <Bars bars={spendByRoute} format={usd} label="Spend by route" /> : <Quiet what="spend" />}
-                    table={<BarsTable bars={spendByRoute} format={usd} labelHeader="Route" valueHeader="Spend" />}
-                  />
-                  <ChartCard
-                    className="lg:col-span-2"
-                    title="Tokens by model"
-                    description="Model · input or output"
-                    source={meta.source}
-                    chart={tokensByModel.length > 0 ? <Bars bars={tokensByModel} format={count} label="Tokens by model and type" /> : <Quiet what="tokens" />}
-                    table={<BarsTable bars={tokensByModel} format={count} labelHeader="Model · type" valueHeader="Tokens" />}
-                  />
-                </div>
-              </div>
-            );
-          }}
+        <DataState query={metrics} skeleton={<Window range={range} />}>
+          {(m, meta) => <Window range={range} m={m} meta={meta} />}
         </DataState>
       </section>
     </>
   );
 }
 
-function Quiet({ what }: { what: string }) {
-  return <p className="flex h-32 items-center justify-center rounded-lg bg-tracks text-sm text-muted-foreground">No {what} in this window.</p>;
+/** The window's spend and tokens; without `m` (still loading) the same tiles and cards with placeholders. */
+function Window({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }) {
+  const spendLines = m ? toLines(m.series.spendPerHourByModel, "model") : [];
+  const tokenLines = m ? toLines(m.series.tokensPerMinute, "gen_ai_token_type") : [];
+  const spendByModel = m ? toBars(m.breakdowns.spendByModel, ["provider", "model"]) : [];
+  const spendByRoute = m ? toBars(m.breakdowns.spendByRoute, ["route"]) : [];
+  const tokensByModel = m ? toBars(m.breakdowns.tokensByModel, ["model", "gen_ai_token_type"]) : [];
+  const source = meta?.source ?? "pending";
+  const bars = (list: Bar[], chart: ReactNode, what: string, expect: number) =>
+    m === undefined ? <PlotLoading height={barsHeight(expect)} /> : list.length > 0 ? chart : <Quiet what={what} height={barsHeight(expect)} />;
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatTile label="Spend" value={m ? usd(m.stats.spendUsd ?? 0) : null} hint={`on the budget's basis, last ${range}`} />
+        <StatTile label="Input tokens" value={m ? count(m.stats.inputTokens ?? 0) : null} hint="prompts sent to models" />
+        <StatTile label="Output tokens" value={m ? count(m.stats.outputTokens ?? 0) : null} hint="answers streamed back" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard
+          title="Spend an hour, by model"
+          description="The rate over the window, in dollars an hour"
+          source={source}
+          chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(spendLines) ? <TimeSeries lines={spendLines} format={perHour} label="Spend an hour by model" /> : <Quiet what="spend" height={240} />}
+          table={<SeriesTable lines={spendLines} format={perHour} />}
+        />
+        <ChartCard
+          title="Tokens a minute"
+          description="Input and output"
+          source={source}
+          chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(tokenLines) ? <TimeSeries lines={tokenLines} format={perMinute} label="Tokens a minute, input and output" /> : <Quiet what="tokens" height={240} />}
+          table={<SeriesTable lines={tokenLines} format={perMinute} />}
+        />
+        <ChartCard
+          title="Spend by model"
+          source={source}
+          chart={bars(spendByModel, <Bars bars={spendByModel} format={usd} label="Spend by provider and model" />, "spend", 3)}
+          table={<BarsTable bars={spendByModel} format={usd} labelHeader="Provider · model" valueHeader="Spend" />}
+        />
+        <ChartCard
+          title="Spend by route"
+          source={source}
+          chart={bars(spendByRoute, <Bars bars={spendByRoute} format={usd} label="Spend by route" />, "spend", 2)}
+          table={<BarsTable bars={spendByRoute} format={usd} labelHeader="Route" valueHeader="Spend" />}
+        />
+        <ChartCard
+          className="lg:col-span-2"
+          title="Tokens by model"
+          description="Model · input or output"
+          source={source}
+          chart={bars(tokensByModel, <Bars bars={tokensByModel} format={count} label="Tokens by model and type" />, "tokens", 6)}
+          table={<BarsTable bars={tokensByModel} format={count} labelHeader="Model · type" valueHeader="Tokens" />}
+        />
+      </div>
+    </div>
+  );
+}
+
+function Quiet({ what, height }: { what: string; height: number }) {
+  return <EmptyPlot height={height}>No {what} in this window.</EmptyPlot>;
 }

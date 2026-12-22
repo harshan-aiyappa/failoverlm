@@ -15,8 +15,8 @@ function word(source: SourceStatus | undefined): string {
   return source.reachable ? "connected" : "unreachable";
 }
 
-/** Sidebar footer: what this console can read right now. */
-export function SourcesSummary() {
+/** Sidebar footer: what this console can read right now. `fixtures` comes from the server, not the status poll. */
+export function SourcesSummary({ fixtures }: { fixtures: boolean }) {
   const { data } = useStatus();
   const rows: [string, SourceStatus | undefined][] = [
     ["Gateway", data?.gateway],
@@ -36,7 +36,7 @@ export function SourcesSummary() {
             <StatusDot health={health(source)} label={word(source)} />
           </li>
         ))}
-        {data?.fixtures ? <li className="pt-1 font-medium text-warn">Fixtures on: some pages show synthetic data</li> : null}
+        {fixtures ? <li className="pt-1 font-medium text-warn">Fixtures on: some pages show synthetic data</li> : null}
       </ul>
     </div>
   );

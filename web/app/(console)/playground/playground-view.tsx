@@ -3,11 +3,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { cn } from "cn";
 import { ChevronDown, CircleStop, Send, Trash2, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { DataState, NotConnected } from "@/components/console/data-state";
+import { EmptyPlot } from "@/components/console/empty-plot";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { BREAK_MODES, KEY_PATTERN, PAYER_NAME, type ConfigView } from "@/lib/contracts";
 import { count } from "@/lib/format";
+import { motionReduced } from "@/lib/motion";
 import { humanReason } from "@/lib/playground";
 import { useConfig, useStatus } from "@/lib/queries";
 import { useConsoleStore, type PlaygroundEvent, type PlaygroundRun } from "@/lib/store";
@@ -52,6 +54,7 @@ export function PlaygroundView() {
   const { send, stop, activeId } = useRunner();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
+  const answerRef = useRef<HTMLDivElement>(null);
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
   const gatewayDown = status.data !== undefined && !status.data.gateway.reachable;
   const stackReady = status.data?.localStack.reachable === true;
@@ -67,41 +70,36 @@ export function PlaygroundView() {
           <NotConnected reason={`The gateway at ${status.data?.gateway.target ?? "its address"} isn't answering`} howToConnect="Start it (npm run gateway, or npm run stack in web/ for the local test stack), or set FAILOVERLM_GATEWAY_URL." />
         </div>
       ) : null}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-        <div className="space-y-4">
-          <Panel title="Request" description="Sent as one streaming chat completion">
-            <DataState query={config}>
-              {(c) =>
-                c.routes.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">The config has no routes to send to.</p>
-                ) : (
-                  <RunForm
-                    routes={c.routes.map((route) => route.name)}
-                    streaming={activeId !== null}
-                    onStop={stop}
-                    onSend={(input) => {
-                      setArmed(null);
-                      void send(input).then(setSelectedId);
-                    }}
-                  />
-                )
-              }
-            </DataState>
-          </Panel>
-          {stackReady ? (
-            <Panel title="Break the next answer" source="local-stack" description="The fake provider breaks one answer from one model, once">
-              <DataState query={config}>{(c) => <BreakForm models={fakeModels(c)} armed={armed} onArmed={setArmed} />}</DataState>
+      {/* One grid, in reading order: the request, then its answer, then the break controls. On a phone the
+          answer is right under Send; from lg the answer column sits beside the request and break panels. */}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+        <Panel title="Request" description="Sent as one streaming chat completion" className="lg:col-start-1 lg:row-start-1">
+          <DataState query={config}>
+            {(c) =>
+              c.routes.length === 0 ? (
+                <p className="text-sm text-muted-foreground">The config has no routes to send to.</p>
+              ) : (
+                <RunForm
+                  routes={c.routes.map((route) => route.name)}
+                  streaming={activeId !== null}
+                  onStop={stop}
+                  onSend={(input) => {
+                    setArmed(null);
+                    void send(input).then(setSelectedId);
+                    // On a phone the answer is below the form: bring it into view (a no-op when it already is).
+                    requestAnimationFrame(() => answerRef.current?.scrollIntoView({ block: "nearest", behavior: motionReduced() ? "auto" : "smooth" }));
+                  }}
+                />
+              )
+            }
+          </DataState>
+        </Panel>
+        <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <div ref={answerRef} className="scroll-mt-20">
+            <Panel title="Answer" description={selected ? `Route ${selected.route}` : "Nothing sent yet"} actions={selected ? <RunStatus run={selected} /> : undefined}>
+              {selected ? <Answer run={selected} /> : <EmptyAnswer />}
             </Panel>
-          ) : (
-            <p className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
-              To break answers on purpose, run the local test stack (npm run stack in web/) and set FAILOVERLM_LOCAL_STACK_URL. Real providers are never broken from here.
-            </p>
-          )}
-        </div>
-        <div className="min-w-0 space-y-4">
-          <Panel title="Answer" description={selected ? `Route ${selected.route}` : "Nothing sent yet"} actions={selected ? <RunStatus run={selected} /> : undefined}>
-            {selected ? <Answer run={selected} /> : <EmptyAnswer />}
-          </Panel>
+          </div>
           {selected ? (
             <Panel title="What happened" description="Times from the moment it was sent">
               <Timeline events={selected.events} />
@@ -121,6 +119,15 @@ export function PlaygroundView() {
             </Panel>
           ) : null}
         </div>
+        {stackReady ? (
+          <Panel title="Break the next answer" source="local-stack" description="The fake provider breaks one answer from one model, once" className="lg:col-start-1 lg:row-start-2">
+            <DataState query={config}>{(c) => <BreakForm models={fakeModels(c)} armed={armed} onArmed={setArmed} />}</DataState>
+          </Panel>
+        ) : (
+          <p className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground lg:col-start-1 lg:row-start-2">
+            To break answers on purpose, run the local test stack (npm run stack in web/) and set FAILOVERLM_LOCAL_STACK_URL. Real providers are never broken from here.
+          </p>
+        )}
       </div>
     </>
   );
@@ -323,7 +330,8 @@ function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string
 }
 
 const STATUS: Record<PlaygroundRun["status"], { label: string; className: string }> = {
-  streaming: { label: "streaming", className: "border-signal/40 text-signal" },
+  // Primary, not signal: signal is a decoration colour and, as text, under 4.5:1 on a light card.
+  streaming: { label: "streaming", className: "border-primary/40 text-primary" },
   done: { label: "answered", className: "border-good/40 text-good" },
   failed: { label: "failed", className: "border-bad/40 text-bad" },
   stopped: { label: "stopped", className: "" },
@@ -341,10 +349,10 @@ function RunStatus({ run }: { run: PlaygroundRun }) {
 
 function EmptyAnswer() {
   return (
-    <div className="flex h-40 flex-col items-center justify-center gap-1 rounded-lg bg-tracks text-center text-sm text-muted-foreground">
+    <EmptyPlot className="h-40">
       <p>Send a message to see the answer stream here.</p>
-      <p className="text-xs">A failover shows as a violet mark where the next model took over.</p>
-    </div>
+      <p className="mt-1 text-xs">A failover shows as a violet mark where the next model took over.</p>
+    </EmptyPlot>
   );
 }
 

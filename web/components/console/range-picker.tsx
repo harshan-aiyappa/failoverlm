@@ -18,6 +18,7 @@ export function RangePicker() {
       type="single"
       variant="outline"
       size="sm"
+      spacing={0}
       value={range}
       onValueChange={(value) => value && setRange(value as Range)}
       aria-label="Time window"

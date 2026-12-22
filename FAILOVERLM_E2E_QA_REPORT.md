@@ -1,6 +1,7 @@
 # FailoverLM v1.1 console: end-to-end QA report
 
 **Date:** 22 Dec 2026, 16:00–16:50 IST, after the command-palette fix and the browser-test pass.
+**Updated:** 22 Dec 2026, 17:00–18:57 IST, after the P1 remediation, its Firefox and WebKit runs and a run against the production build (§16).
 **Question this report answers:** is the v1.1 console genuinely usable, and what stands between it and a merge?
 
 Every result below comes from a run against the running console, gateway and stores on this machine,
@@ -12,24 +13,27 @@ test logs (not committed); their file names are given so a run can be matched to
 
 ## 1. Executive summary
 
-- **Usable as a local operator view, not ready to merge.**
+- **Usable as a local operator view. No P1 review finding is open. Not ready to merge.**
   - The live pages work end to end against the real v1.0.0 gateway and Prometheus. Their numbers match Prometheus exactly (§5, B2 and F1).
   - A real failover runs through the real gateway in the playground, and the page shows where the answer was handed over.
+  - **All 13 P1 review findings are fixed** (§16). Each was measured before and after, and each has a regression test. Layout shift is now under 0.1 on every page at 390 and 1280 px, and a nonce-based Content-Security-Policy reports 0 violations in development and production.
   - **What holds the merge:**
-    - 10 scenarios fail. Every one is an open finding from the UI role reviews: labels, contrast, chart text, layout shift, phone layout, CSP.
-    - 6 are blocked by missing gateway endpoints.
-    - 11 haven't been tested: keys switched on, real outages, real budget exhaustion, a breaker trip, other browsers, real devices.
+    - 58 P2 and P3 review findings are open (UX 22, visual 21, accessibility and performance 15). The front-end standard has them fixed before merge too;
+    - 6 scenarios are blocked by missing gateway endpoints;
+    - 11 haven't been tested: keys switched on, real outages, real budget exhaustion, a breaker trip, real devices, LCP and INP, the console's CI job on GitHub;
+    - 36cb54b has to be reworded before the branch leaves this machine.
 - **Automated suites:**
-  - Playwright: **32 of 32 passed**, 0 failed, 0 skipped (Chromium, desktop and mobile projects).
-  - Vitest: **63 of 63 passed**, 0 skipped.
-  - Typecheck and lint, web and repository root: 0 errors.
-  - Production build: passes.
-- **Scenarios:** 76 planned. **49 PASS, 10 FAIL, 6 BLOCKED, 11 NOT TESTED.**
-  - Pass rate of the scenarios that ran: **83%** (49 of 59).
-  - Of all planned: **64%** (49 of 76).
-- **Bugs fixed in this pass:** 9 product bugs and 3 test defects (§7, §9). One was high severity: the command palette took the whole console down.
-- **Open bugs from testing:** 1, low and development-only: a React console error on the 404 page (§7, BUG-10).
-- **Open review findings:** 13 distinct P1s (§14).
+  - Playwright, four projects (Chromium desktop, Chromium phone, Firefox, WebKit; 146 tests): **146 of 146** in each of the last three full runs: two on the development server (18:39, 18:45) and one on the production build with `CI=1` (18:51). 0 skipped, no retries. Earlier in the pass, one intermittent WebKit failure (§16.8).
+  - Vitest: **82 of 82** in 16 files, 0 skipped.
+  - Typecheck and lint, web and repository root: 0 errors. The root's own test suite, with the stores required: **653 of 653**, 0 skipped.
+  - Production build: passes, and the Playwright suite passes against it (T11).
+- **Scenarios:** 79 planned. **62 PASS, 0 FAIL, 6 BLOCKED, 11 NOT TESTED.**
+  - Every scenario that ran passes (62 of 62).
+  - Of all planned: **78%** (62 of 79).
+  - At 5d1c344 it was 49 PASS and 10 FAIL of 76. The 10 FAILs were the open P1s.
+- **Bugs fixed:** 9 product bugs and 3 test defects at 5d1c344 (§7, §9). In the P1 pass, the 13 findings plus 4 bugs and 3 test defects found on the way (§16.6).
+- **Open bugs from testing:** 1, low and development-only: a React console error on the 404 page (BUG-10). Its root cause is now known (§16.5).
+- **Intermittent failures:** 1. In one of the four full runs after the cross-browser fixes, WebKit's key-builder test timed out on its Copy click. It has passed in every logged run since: 24 times in WebKit, including 20 in a row on its own and the three later full runs. The root cause isn't determined, because that run's trace wasn't kept. The test is unchanged (§16.8).
 
 ## 2. Application version, branch and commit
 
@@ -38,7 +42,7 @@ test logs (not committed); their file names are given so a run can be matched to
 | Gateway (backend) | FailoverLM v1.0.0. Tag `v1.0.0` → 1720599, unchanged on `main` (deb7141) |
 | Console (frontend) | `web/`, package `failoverlm-console` 0.1.0, Next.js 16.5.3, React 19 |
 | Branch | `feature/v1.1-web`, local only, never pushed |
-| Commits tested | 1f92a0b, 36cb54b and c1394c4, plus the fixes in the commit that adds this report |
+| Commits tested | 1f92a0b, 36cb54b and c1394c4, plus the fixes in 5d1c344 (this report's first version). §16: the P1 remediation on top of 5d1c344, in the commit that adds it |
 | Remote checked | `main` deb7141 and tag object d1c4953 on GitHub, unchanged (`git ls-remote`) |
 
 ## 3. Testing environment and tools
@@ -49,7 +53,7 @@ test logs (not committed); their file names are given so a run can be matched to
 
   | Service | Port | What it is |
   |---|---|---|
-  | Console | 51300 | `next dev`. Production build checked separately on 51304 |
+  | Console | 51300 | `next dev`. Production build checked separately on 51304 at 5d1c344; in §16, `next start` on 51300, as CI runs it |
   | Gateway | 51301 | The v1.0.0 code, via `web/scripts/local-stack.ts --with-stores` |
   | Fake provider | 51302 | The same fake upstream model the v1 tests use |
   | Local-stack control | 51303 | Lets a test break the next answer |
@@ -64,7 +68,8 @@ test logs (not committed); their file names are given so a run can be matched to
   - Cost is the gateway's **shadow price** (config price × real token counts), not a bill.
   - `FAILOVERLM_CONSOLE_FIXTURES=1`: the request log and the key list show **labelled** synthetic rows, because v1.0.0 has no endpoint for them.
 - **Tools:**
-  - Playwright 1.x with Chromium; `@axe-core/playwright` with the WCAG 2.0/2.1/2.2 A and AA tags.
+  - Playwright 1.66.1 with Chromium; from §16, also Playwright's builds of Firefox (Gecko) and WebKit. They aren't Firefox or Safari on real devices.
+  - `@axe-core/playwright` with the WCAG 2.0/2.1/2.2 A and AA tags.
   - Vitest with React Testing Library and jsdom.
   - MSW: mocked HTTP in 3 unit-test files only.
   - `curl` and `lsof` for the security checks.
@@ -130,9 +135,9 @@ All 10 pages, plus the shell:
 | B1 | Overview loads with live data | Gateway health, Prometheus, config connected | All three "connected"; tiles and charts filled | PASS | `pages.spec.ts`; screenshot `palette-1280-dark-search.png` (background) | Real |
 | B2 | Numbers come from the backend | Each tile equals Prometheus for the same window and time | 6h window: requests 37 = 37, good ratio 1 = 1, failovers 13 = 13, spend $0.002445 = 0.002445, p95 7,768.7 ms = 7,768.7 ms. Fallbacks: no series in Prometheus, shown as "no data" | PASS | Console `/api/metrics/overview` vs `/api/v1/query` at the same `time` | Real |
 | B3 | Charts render, with a table view | Every chart draws, and its table view is readable | 16 chart tables switched on across 5 pages; axe 0 violations | PASS | sweep-2 (axe on table views) | Real |
-| B4 | Charts have a correct text alternative | Each chart's accessible name is its label | ECharts' aria component overwrites the container's `aria-label` with generated text full of raw millisecond timestamps | FAIL | Accessibility review P1 #3 | Real |
+| B4 | Charts have a correct text alternative | Each chart's accessible name is its label | **Was FAIL:** ECharts overwrote every name with generated text full of raw millisecond timestamps. **Now:** each name is a summary written from the chart's data; 0 of 4 generated by the library (§16, P1-9) | PASS | `review-fixes` › P1-9; `describe.test.ts` | Real |
 | B5 | Loading, empty, not-connected, missing-endpoint and error states | Each state explains itself; error has a retry | All five render as designed | PASS | `components.test.tsx` › DataState | Mock (jsdom, component level) |
-| B6 | Loading doesn't shift the layout (CLS < 0.1) | Skeletons the shape of the content | CLS 0.56 on Overview at 390 px (0.17 at 1280); Keys 0.42; Routing 0.31 | FAIL | Accessibility and performance review P1 #9 (measured in dev; the shifts are geometry) | Real |
+| B6 | Loading doesn't shift the layout (CLS < 0.1) | Skeletons the shape of the content | **Was FAIL:** CLS 0.56 on Overview at 390 px in the review; 0.428 on API keys in the baseline. **Now:** worst 0.044 (Settings, 390 px); every page under 0.1 at 390 and 1280 (§16, P1-13) | PASS | `review-fixes` › P1-13 (measured in development; the shifts are geometry) | Real |
 | B7 | A real outage (Prometheus or gateway down) | "Not connected" states, no crash | Not run | NOT TESTED | — | — |
 | B8 | API failures handled in the console's routes | Not connected without Prometheus; unknown views refused | Not-connected envelope returned; unknown view `nope` → 404 | PASS | `api-routes.test.ts`; `curl /api/metrics/nope` → 404 | Mock (MSW) plus Real |
 
@@ -154,7 +159,7 @@ All 10 pages, plus the shell:
 | D3 | Failover through the real gateway | Primary breaks, backup carries on, the page shows where | "→ fake/backup", "the connection dropped; carried on by prefill", hand-over mark, "Failovers 1" | PASS | `playground.spec.ts` › broken answer | Real gateway, fake provider |
 | D4 | A failed provider request is handled | Run continues on the backup; an error event ends a run as failed | Both | PASS | `playground.spec.ts`; `playground.test.ts` | Real plus unit |
 | D5 | Retry and circuit breaker | A breaker trip after ≥10 calls with ≥50% failing inside 30 s | Not run through the console. The gateway's own tests cover the breaker | NOT TESTED | — | — |
-| D6 | Failover counts read consistently | "Failovers" and "From a fallback" don't contradict | "Failovers 9" beside "From a fallback 0" reads as a contradiction | FAIL | UX review P1 | Real |
+| D6 | Failover counts read consistently | "Failovers" and "From a fallback" don't contradict | **Was FAIL:** "Failovers 9" beside "From a fallback 0" read as a contradiction. **Now:** "Mid-answer failovers" and "Fallbacks", each defined (§16, P1-1) | PASS | `review-fixes` › P1-1 | Real |
 
 ### E. Request logs
 
@@ -164,7 +169,7 @@ All 10 pages, plus the shell:
 | E2 | Search, filters and paging | Filtered and paged on the server, state in the URL | Outcome filter, next page and clear all work; every row matches the filter | PASS | `requests.spec.ts` | **Fixture** (labelled on screen) |
 | E3 | Request details are accurate | Details equal the ledger row | Can't be compared without real rows | BLOCKED | — | — |
 | E4 | The table can be scrolled by keyboard | Scrolling container is focusable and named | Focusable region "Attempts" with a focus ring; axe clean | PASS | `pages.spec.ts`; sweep-2 | Fixture |
-| E5 | All columns visible at 1280 | No cut-off columns on desktop | Cost and Took are past the edge; reachable only by scrolling | FAIL | Visual review P1 | Fixture |
+| E5 | All columns visible at 1280 | No cut-off columns on desktop | **Was FAIL:** 80 px past the edge, Cost and Took among them. **Now:** 0 px (§16, P1-6) | PASS | `review-fixes` › P1-6 | Fixture |
 
 ### F. Usage, cost and budgets
 
@@ -175,16 +180,16 @@ All 10 pages, plus the shell:
 | F3 | Remaining balance and a near-cap warning | Spent, held and left per tenant | No endpoint (`budget-balance`); the page explains the gap | BLOCKED | integration gaps | — |
 | F4 | Real budget exhaustion (402) | Refusals charted, page warns | Not run | NOT TESTED | — | — |
 | F5 | Missing data is handled safely | No NaN or invented zero | NaN and infinities become "no data"; Fallbacks shows "no data" when Prometheus has no series | PASS | `prometheus.test.ts` › toNumber; B2 | Mock plus Real |
-| F6 | Rate-limit panel | Points at real limits | Points at fixture numbers | FAIL | UX review P1 | Fixture |
+| F6 | Rate-limit panel | Points at real limits | **Was FAIL:** pointed at fixture numbers. **Now:** explains per-key limits and the missing endpoint, and gives v1.0.0's `npm run keys -- list` command (§16, P1-3) | PASS | `review-fixes` › P1-3 | Real (no fixture) |
 
 ### G. API key management
 
 | ID | Scenario | Expected | Actual | Status | Evidence | Data |
 |---|---|---|---|---|---|---|
 | G1 | Key builder: validation, a safe command, copy | Bad tenant refused; command shell-quoted; copied | "Acme" refused (lower case only); `--label 'it'\''s ours; rm -rf ~'` quoted; clipboard holds the command | PASS | `keys.spec.ts`; `key-command.test.ts` | Real (no fixture) |
-| G2 | Revoke from the table | Fills the revoke command with that key's prefix | Filled | PASS | `keys.spec.ts` › revoke | **Fixture** rows |
+| G2 | Revoke builder | **Changed requirement (§16.3):** a typed prefix builds the revoke command; fixture rows offer no Revoke; a gateway row's Revoke fills the form | All three | PASS | `keys.spec.ts`; `keys-view.test.tsx` | Real builder; component test for gateway rows |
 | G3 | Key list from the gateway | Real keys (prefix, tenant, state) | No endpoint (`key-admin`) | BLOCKED | integration gaps | — |
-| G4 | Fixture rows are clearly not real keys | Actions on fixture rows can't be mistaken for real ones | "Revoke…" on a fixture row builds a real-looking command for a key that doesn't exist | FAIL | UX review P1 | Fixture |
+| G4 | Fixture rows are clearly not real keys | Actions on fixture rows can't be mistaken for real ones | **Was FAIL:** "Revoke…" on a fixture row built a real-looking command for a key that doesn't exist. **Now:** fixture rows have no actions column (§16, P1-2) | PASS | `keys.spec.ts`; `keys-view.test.tsx` | Fixture |
 | G5 | Secrets are never exposed | No key, token, database or Valkey URL in any response, page or console | 0 matches in all 9 API responses for full keys, `postgres://`, `redis://`, `sk-…`, provider key names, `apiKey`, `password`; 0 console errors on any page | PASS | sec-check; sweep-2 | Real |
 | G6 | Keys switched on (401, 403, 429) | Clear errors through the console and the playground | Not run | NOT TESTED | — | — |
 
@@ -197,7 +202,7 @@ All 10 pages, plus the shell:
 | H3 | Stop a stream | Stops part way and says so | "Stopped here" | PASS | `playground.spec.ts` › stop | Real |
 | H4 | Errors described accurately | Gateway outcomes in plain words; 429 with its wait; no gateway → 502 | All three | PASS | `playground.test.ts`; `api-routes.test.ts` | Unit plus Mock |
 | H5 | Can't disturb other traffic | Talks only to the loopback gateway; refuses other sites; break controls only with a local stack | Loopback only; cross-origin POST 403; scenario refused without a local stack | PASS | sec-check; `api-routes.test.ts` | Real plus Mock |
-| H6 | The hand-over is visible on a phone | Failover note in view while streaming | Streams below the fold on phones and tablets | FAIL | Visual review P1 | Real |
+| H6 | The hand-over is visible on a phone | Failover note in view while streaming | **Was FAIL:** the answer started at 1,035 px on a 900 px screen. **Now:** on screen at 390 and 768 (§16, P1-7) | PASS | `review-fixes` › P1-7 | Real |
 | H7 | Playground with a key (auth on) | Key held in memory and forwarded | Not run | NOT TESTED | — | — |
 
 ### I. Settings and user experience
@@ -207,24 +212,27 @@ All 10 pages, plus the shell:
 | I1 | Forms and validation | Field errors shown; bad bodies refused | Key form errors shown; bad POST bodies → 400 | PASS | `keys.spec.ts`; sec-check | Real |
 | I2 | Toasts | Copy confirms | "Copied" shown | PASS | `keys.spec.ts` | Real |
 | I3 | Command palette | Opens by Ctrl+K and by the Search button; filters; arrow keys move; Enter selects; Escape closes; focus returns; no errors | All, plus navigation to Budgets and switching to dark | PASS | `navigation.spec.ts` › palette; screenshots `palette-1280-dark-search.png`, `palette-390.png` | Real |
-| I4 | Selected toggle state is visible | The chosen option stands out | On-state contrast 1.06–1.16:1 (range picker, chart/table, theme, routes) | FAIL | Visual P1 and accessibility P1 #4 | Real |
+| I4 | Selected toggle state is visible | The chosen option stands out | **Was FAIL:** 1.06–1.16:1. **Now:** 17.69:1 light, 15.18:1 dark (§16, P1-4) | PASS | `review-fixes` › P1-4 | Real |
 | I5 | Touch targets ≥ 44 × 44 px | Every visible control on every page, on touch | All pass at 360 px; palette box 44 px on touch | PASS | `mobile.spec.ts`; phone palette check | Real |
 | I6 | Mobile and tablet usable | No sideways scroll; navigation reachable | Yes at 360, 390 and 768 | PASS | `mobile.spec.ts`; sweep-2 | Real |
+| I7 | Motion can be stopped (WCAG 2.2.2) | A control that stops endless animation, and remembers the choice | "Reduce motion" in the header menu, the palette and Settings: 15 endless animations → 0; kept after a reload (§16, P1-12) | PASS | `review-fixes` › P1-12 | Real |
 
 ### T. Technical checks
 
 | ID | Check | Result | Status | Evidence |
 |---|---|---|---|---|
-| T1 | Playwright, full suite | 32 passed, 0 failed, 0 skipped, 1.2 min | PASS | e2e-run5, 16:36 |
-| T2 | Vitest | 12 files, 63 passed. **Mocked:** `prometheus.test.ts`, `http.test.ts`, `api-routes.test.ts` (MSW); components in jsdom | PASS | 16:34 |
-| T3 | TypeScript and ESLint | `web`: 0 and 0. Repository root (v1 code on this branch): 0 and 0 | PASS | 16:34, 16:36 |
-| T4 | Production build | Compiled, TypeScript clean, 21 routes | PASS | 16:36 |
-| T5 | Automated accessibility (axe, WCAG 2.2 AA) | 0 violations: 10 pages × 2 themes, plus 3 viewports with every chart table switched on | PASS | `pages.spec.ts`; sweep-2 |
-| T6 | Manual accessibility review (WCAG 2.2 AA) | 7 P1 findings open (§14) | FAIL | Accessibility and performance review |
-| T7 | Browser console and network | 30 loads, 1,299 requests: 0 HTTP ≥ 400, 0 failed, 0 console or page errors. 85 polls cancelled by leaving a page (expected). The 404 page logs one development-only React error (BUG-10) | PASS | sweep-2; 404 probe in dev and production |
-| T8 | Firefox and WebKit | Not run | NOT TESTED | — |
+| T1 | Playwright, full suite | **At 5d1c344:** 32 passed (Chromium). **Now:** 146 tests in four projects. **146 of 146** in each of the last three full runs (18:39 and 18:45 on the development server, 18:51 on the production build with `CI=1`). Earlier in the pass: 145 of 146 once (WebKit, intermittent, §16.8). | PASS | §16.8, §16.9 |
+| T2 | Vitest | **Now:** 16 files, 82 passed, 0 skipped (was 12 files, 63). **Mocked:** `prometheus.test.ts`, `http.test.ts`, `api-routes.test.ts` (MSW); components in jsdom, among them `plot-heights.test.tsx` (seeded query cache, no network) | PASS | vitest-final |
+| T3 | TypeScript and ESLint | `web`: 0 and 0. Repository root (v1 code on this branch): 0 and 0 | PASS | 18:56 (`web`); 18:46 (root) |
+| T4 | Production build | Compiled, TypeScript clean, 21 routes, with the CSP proxy | PASS | ci-build |
+| T5 | Automated accessibility (axe, WCAG 2.2 AA) | 0 violations: 10 pages × 2 themes in Chromium, Firefox and WebKit, plus 3 viewports with every chart table switched on, on the production build | PASS | `pages.spec.ts`; sweep-final |
+| T6 | Manual accessibility review (WCAG 2.2 AA): no P1 open | **Was FAIL** (7 P1s open). **Now:** all 7 fixed, each closed with a measured check (§16). Its 10 P2 and 5 P3 are still open, and the review hasn't been held again on the fixed console | PASS | §16 |
+| T7 | Browser console and network | Production build: 30 loads, 1,275 requests: 0 HTTP ≥ 400, 0 failed, 0 console or page errors. 7 polls cancelled by leaving a page (expected). The 404 page logs one development-only React error (BUG-10) | PASS | sweep-final; 404 probe in dev and production |
+| T8 | Firefox and WebKit | **Was NOT TESTED.** **Now:** Firefox 48 of 48 and WebKit 48 of 48 in each of the last three full runs, the production build included. Playwright's builds at 1280 × 900, not real browsers. The first run found BUG-12, BUG-13, TD-5 and TD-6, all fixed (§16.6) | PASS | §16.8 |
 | T9 | Real phone or tablet | Not run (emulated only) | NOT TESTED | — |
 | T10 | LCP and INP | Not measured (CLS is B6) | NOT TESTED | — |
+| T11 | Playwright against the production build, as CI runs it | `CI=1`: `next start`, the strict production policy, all four projects: **146 of 146** in 5.5 min. HTML report written | PASS | ci-e2e |
+| T12 | The console's CI job on GitHub Actions | Not run: the branch has never been pushed (§16.7) | NOT TESTED | — |
 
 ### S. Security and reliability
 
@@ -235,7 +243,7 @@ All 10 pages, plus the shell:
 | S3 | Bad input refused | Bad JSON bodies → 400; unknown metric view → 404; oversized bodies refused | PASS | sec-check; `http.test.ts` |
 | S4 | Unsafe user input | Shell quoting can't be broken out of; tenant names held to the gateway's pattern | PASS | `key-command.test.ts`; `keys.spec.ts` |
 | S5 | Security headers | `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy` present | PASS | `curl -I` |
-| S6 | Content-Security-Policy | No CSP header | FAIL | `curl -I` |
+| S6 | Content-Security-Policy | **Was FAIL** (no CSP). **Now:** a nonce-based policy on every page; 0 violations over 22 loads and 4 flows, in development and in the production build (§16.4) | PASS | `review-fixes` › CSP; `csp.test.ts`; CSP check |
 | S7 | Console sign-in | None; the console relies on loopback only (`console-login` gap, ADR 0009 Proposed) | BLOCKED | integration gaps |
 | S8 | Cross-tenant leakage through the console | Not run: keys were off, and no console page shows per-tenant data yet | NOT TESTED | — |
 | S9 | Failed or excessive requests | 0 failed requests in the sweep. Polling load is a review P2 | PASS | sweep-2 |
@@ -245,24 +253,25 @@ All 10 pages, plus the shell:
 | Group | Scenarios | PASS | FAIL | BLOCKED | NOT TESTED |
 |---|---|---|---|---|---|
 | A Access | 9 | 8 | 0 | 0 | 1 |
-| B Dashboard | 8 | 5 | 2 | 0 | 1 |
+| B Dashboard | 8 | 7 | 0 | 0 | 1 |
 | C Providers | 4 | 2 | 0 | 1 | 1 |
-| D Routing and failover | 6 | 4 | 1 | 0 | 1 |
-| E Request logs | 5 | 2 | 1 | 2 | 0 |
-| F Usage, cost, budgets | 6 | 3 | 1 | 1 | 1 |
-| G API keys | 6 | 3 | 1 | 1 | 1 |
-| H Playground | 7 | 5 | 1 | 0 | 1 |
-| I Settings and UX | 6 | 5 | 1 | 0 | 0 |
-| T Technical | 10 | 6 | 1 | 0 | 3 |
-| S Security | 9 | 6 | 1 | 1 | 1 |
-| **Total** | **76** | **49** | **10** | **6** | **11** |
+| D Routing and failover | 6 | 5 | 0 | 0 | 1 |
+| E Request logs | 5 | 3 | 0 | 2 | 0 |
+| F Usage, cost, budgets | 6 | 4 | 0 | 1 | 1 |
+| G API keys | 6 | 4 | 0 | 1 | 1 |
+| H Playground | 7 | 6 | 0 | 0 | 1 |
+| I Settings and UX | 7 | 7 | 0 | 0 | 0 |
+| T Technical | 12 | 9 | 0 | 0 | 3 |
+| S Security | 9 | 7 | 0 | 1 | 1 |
+| **Total** | **79** | **62** | **0** | **6** | **11** |
 
-- **Pass rate:** 83% of the scenarios that ran (49 of 59); 64% of all planned (49 of 76). That isn't coverage: untested and blocked areas are listed, not estimated.
+- **Pass rate:** 100% of the scenarios that ran (62 of 62); 78% of all planned (62 of 79). That isn't coverage: untested and blocked areas are listed, not estimated.
+- **Since 5d1c344** (76 scenarios: 49, 10, 6, 11): the 10 FAILs are PASS, T8 moved from NOT TESTED to PASS, and three scenarios are new: I7 and T11 (PASS) and T12 (NOT TESTED).
 - **Automated tests:**
-  - Playwright 32 passed, 0 failed, 0 skipped.
-  - Vitest 63 passed, 0 failed, 0 skipped.
-- **Fixture-based browser tests:** 2 of 32 (`requests.spec.ts`; the revoke test in `keys.spec.ts`).
-- **Playwright run history today:**
+  - Playwright: 146 per run, 0 skipped. Chromium 50 (desktop 48, phone 2), Firefox 48, WebKit 48. Results per run in §16.9.
+  - Vitest 82 passed, 0 failed, 0 skipped.
+- **Fixture-based browser tests:** `requests.spec.ts` and the second test in `keys.spec.ts`, in each project that runs them. Every other browser test reads the real gateway, Prometheus or config.
+- **Playwright run history:** at 5d1c344 in the table below; for the P1 pass in §16.9.
 
   | Run | Result | What changed |
   |---|---|---|
@@ -286,13 +295,20 @@ All 10 pages, plus the shell:
 | BUG-06 | Palette search ranks unrelated pages first: "dark" put "Routing and failover" on top | `command-palette.tsx` (cmdk fuzzy filter) | Medium | Fixed |
 | BUG-07 | While searching, a weaker match in an earlier group outranks a better one | cmdk group ordering | Low | Fixed |
 | BUG-08 | The palette's search box is 32 px tall on phones | `components/ui/command.tsx` | Medium | Fixed |
-| BUG-09 | Closing the palette drops focus to the page body (WCAG 2.4.3) | `components/ui/command.tsx` | Medium | Fixed (palette); the mobile sheet has the same bug, still open |
-| BUG-10 | The 404 page logs "Encountered a script tag while rendering React component" | `next-themes` 0.4.6 with React 19 on the 404 path | Low | Open: development only |
+| BUG-09 | Closing the palette drops focus to the page body (WCAG 2.4.3) | `components/ui/command.tsx` | Medium | Fixed (palette). The mobile sheet's half is fixed too (§16, P1-8) |
+| BUG-10 | The 404 page logs "Encountered a script tag while rendering React component" | `next-themes` 0.4.6 with React 19 on the 404 path | Low (P3) | Open: development only. Root cause found (§16.5) |
+| BUG-11 | With a strict CSP, every page of the production build reports a violation | zod 4's `Function("")` probe (`lib/contracts.ts`) | Medium | Fixed (§16.4). Found by the new policy, so no user saw it |
+| BUG-12 | In WebKit, Request logs, API keys and Settings fail to hydrate: the server writes "22 Dec, 17:26:07", WebKit "22 Dec at 17:26:07" | `lib/format.ts` `timestamp()`; key ages in `keys-view.tsx` | Medium | Fixed (§16.6). Introduced by this pass's server rendering, caught by the first WebKit run, before any commit |
+| BUG-13 | In Safari, closing the command palette after clicking Search drops focus to the page, not the button | `command-palette.tsx` (`CommandTrigger`) | Low | Fixed (§16.6). Found by the first WebKit run |
+| BUG-14 | On a quiet gateway, a chart's empty state is shorter or taller than its loading placeholder, so the page still shifts | `empty-plot.tsx` and the five chart pages | Low | Fixed (§16.6). Found reviewing the diff; the layout-shift test missed it because the local stack always has traffic |
 
 **Test defects:**
 - **TD-1:** the Stop test's locator also matched a history entry whose prompt contains "stop". Fixed; Stop is now verified.
 - **TD-2:** a new palette assertion looked for the page heading by role while the modal hid it from the accessibility tree. Fixed.
 - **TD-3:** a new palette assertion looked for the Search button in a `banner` landmark that doesn't exist. Fixed; the missing landmark is review P2 "landmarks and headings".
+- **TD-4:** two jsdom stubs added for the P1 tests broke the 5 Vitest files that run in Node. Caught by the full run and fixed (§16.6).
+- **TD-5:** the key-builder and playground tests typed into forms that are now in the server's HTML before React had taken the page over, so validation never saw the first value. WebKit, slower to hydrate in development, showed it. The tests now wait for the page to settle first, as the palette test already did (§16.6).
+- **TD-6:** Playwright can grant clipboard permissions only in Chromium. Chromium still reads the real clipboard back; Firefox and WebKit check what the page hands to `navigator.clipboard.writeText` (§16.6).
 
 **Environment failures:** none. Every failure reproduced and had a cause in code or in a test.
 
@@ -313,6 +329,11 @@ All 10 pages, plus the shell:
 - **BUG-10.**
   - `next-themes` renders an inline `<script>` to set the theme before paint. React 19 warns when it renders that element in the browser instead of hydrating it from server HTML, which happens on the 404 path in development.
   - The production build logs nothing but the browser's own note of the 404 status. The theme is still right, because the server HTML's script already ran.
+  - Under the new CSP, the browser-made copy carries no nonce, but it never runs, so no violation is reported (§16.5).
+- **BUG-11.** zod 4 checks once whether it may compile parsers, by calling `Function("")`. Without `'unsafe-eval'` the browser refuses and reports it. The console's payloads are small, so the plain parser is enough: `z.config({ jitless: true })`.
+- **BUG-12.** `Intl.DateTimeFormat` joins date and time with each engine's own locale data, and Node's and WebKit's differ. Once a page is rendered on the server, the browser's text must match it exactly. Key ages ("3 days ago") had the same weakness: each side measured from its own clock.
+- **BUG-13.** Safari doesn't focus a button when it is clicked, so when the palette opened, nothing had focus to return to.
+- **BUG-14.** Each page sized its loading placeholders to the charts, but the empty states kept one fixed height (128 or 160 px) against 240 px placeholders; Budgets had the reverse (a 128 px placeholder, a 240 px chart).
 
 ## 9. Fixes implemented
 
@@ -331,6 +352,8 @@ All 10 pages, plus the shell:
 | Tests: palette test rewritten end to end; 404 test checks the title after going back; touch test covers every page; Stop locator exact | `e2e/*.spec.ts` | e2e-run5 |
 
 **No assertion was weakened.** The touch test now covers every page instead of one. The palette test went from "opens" to the full journey. The 404 test checks one more thing.
+
+**The P1 remediation's fixes** are in §16: one row per finding, with the files, the regression test and the before and after numbers.
 
 ## 10. Screenshots and evidence
 
@@ -351,8 +374,20 @@ Kept with the local test logs (not committed):
 - history-check (JSON);
 - sec-check (the 9 API responses scanned).
 
+**Added for §16:**
+- `p1-before`, `p1-before-b` and `p1-after` (JSON): the P1 measurements on 5d1c344 and on the fixed console;
+- `csp-dev` and `csp-prod` (JSON): 22 loads each, with every CSP report;
+- the Playwright logs of every run in §16.9, with the traces of any failure;
+- `ci-build`, `ci-e2e`, `sweep-final` and `history-final`: the run against the production build.
+
 ## 11. Browser console and network findings
 
+**Now, on the production build (`sweep-final`, `history-final`):**
+- **Sweep:** 30 page loads (10 pages × 390 light touch, 768 dark touch, 1280 light), 1,275 requests. 0 responses ≥ 400, 0 failed requests, 0 console errors, 0 page errors, 0 sideways scroll. 7 polls were cancelled by moving to the next page (expected). At 1280, every chart's table view was switched on (16 tables over 10 pages) and axe found 0 violations.
+- **Back, forward and refresh:** Back and Forward between pages, a reload keeping the request-log filter and page, Back from a filtered log (it leaves the page, by design), and Back from a 404 all behave as expected (6 of 6). The only console line was the browser's own 404 status for the missing page. Production shows no React error there; BUG-10 is development-only.
+- **CSP:** 0 violations over 22 loads and 4 flows, in development and in production (§16.4).
+
+**At 5d1c344, on `next dev`:**
 - **Sweep:** 30 page loads (10 pages × 3 viewports), 1,299 requests.
   - 0 responses ≥ 400;
   - 0 failed requests;
@@ -373,9 +408,9 @@ Kept with the local test logs (not committed):
   - bad bodies and unknown views refused;
   - no secret-shaped strings in any API response;
   - shell-safe command building;
-  - security headers present.
+  - security headers present;
+  - **a nonce-based Content-Security-Policy** on every page, with no `'unsafe-inline'` or `'unsafe-eval'` for scripts in production (§16.4).
 - **Open:**
-  - **no Content-Security-Policy** (P2);
   - **no console sign-in.** By design while the console is loopback-only (ADR 0009, Proposed), but it has to exist before the console is reachable from anywhere else.
 - **Not tested:**
   - keys switched on (401, 403, 429), and the playground's key path;
@@ -386,22 +421,24 @@ Kept with the local test logs (not committed):
 
 ## 13. Responsive testing results
 
+Re-run on the production build for §16 (`sweep-final`, Playwright's phone project).
+
 | Viewport | Result |
 |---|---|
 | 360×780 touch | No page scrolls sideways; navigation sheet opens; every visible control is ≥ 44 × 44 px on every page |
-| 390 touch, light | 10 pages: no overflow, no errors; axe clean with table views on; palette rows and box 44 px |
-| 768 touch, dark | 10 pages: no overflow, no errors; axe clean |
-| 1280 light and dark | 10 pages: no errors; axe clean. The request log's last columns need a sideways scroll (E5) |
+| 390 touch, light | 10 pages: no sideways scroll, no errors. The palette's search box is 342 × 44 px, and focus returns to Search after Escape |
+| 768 touch, dark | 10 pages: no sideways scroll, no errors |
+| 1280 light and dark | 10 pages: no errors, no sideways scroll. axe clean with every chart table on, and in light and dark in Chromium, Firefox and WebKit (`pages.spec.ts`). The request log fits (P1-6: 0 px hidden) |
 
-**Open, from the reviews:**
-- the playground's hand-over is below the fold on phones and tablets (H6);
-- CLS 0.56 on Overview at 390 px (B6);
+**Fixed in the P1 pass (§16):** the playground's hand-over on phones and tablets (H6); layout shift (B6), now under 0.1 on every page at 390 and 1280; the request log at 1280 (E5).
+
+**Still open, from the reviews:**
 - at 768 the sidebar leaves 512 px for content (P2);
 - some text truncates at 320 px (P2).
 
 ## 14. Remaining issues and backend dependencies
 
-**Open P1 findings from the role reviews.** 13 distinct; the toggle contrast is in two reviews.
+**P1 findings from the role reviews: all 13 fixed and verified (§16).** 13 distinct; the toggle contrast is in two reviews.
 
 | # | Finding | Review |
 |---|---|---|
@@ -419,10 +456,10 @@ Kept with the local test logs (not committed):
 | 12 | Endless background animations with no in-page pause (2.2.2) | Accessibility |
 | 13 | Layout shift up to 0.56 while data loads | Performance |
 
-**Lower-priority findings:**
+**Lower-priority findings, still open** (not re-reviewed since the P1 pass):
 - UX: 16 P2 and 6 P3.
 - Visual: 12 P2 and 9 P3.
-- Accessibility and performance: 10 P2 and 5 P3 still open. Touch targets, the eleventh P2, is fixed.
+- Accessibility and performance: 10 P2 and 5 P3. Touch targets, the eleventh P2, is fixed.
 
 The project's front-end standard says findings are fixed before merge.
 
@@ -438,6 +475,8 @@ The project's front-end standard says findings are fixed before merge.
 | `console-login` | An operator identity |
 
 `settings-write` is not a gap: the console doesn't change config, by design.
+
+**A proposal for the first three** (request log, key admin, budget balances) is in `docs/console/gateway-endpoints.md`: the data each would read, from which store, and who may call it. It is marked **Proposed**, and lists 12 decisions for the owner, among them how an operator is identified and whether a tenant key may read its own rows. No endpoint was added, and the gateway's behaviour is unchanged.
 
 **Not yet tested:**
 - keys on;
@@ -456,14 +495,236 @@ The project's front-end standard says findings are fixed before merge.
 
 ## 15. Overall readiness assessment
 
-**Ready for local use as an operator view of the live parts.** Overview, Providers, Models, Routing, Usage, the Budgets caps and refusals, the key and revoke command builders, and the playground all work against the real v1.0.0 gateway. The numbers match Prometheus, the failover is real, and the browser shows no errors on any page.
+**Ready for local use as an operator view of the live parts.** Overview, Providers, Models, Routing, Usage, the Budgets caps and refusals, the key and revoke command builders, and the playground all work against the real v1.0.0 gateway. The numbers match Prometheus, the failover is real, and the browser shows no errors on any page, in Chromium, Firefox or WebKit, in development or in the production build.
 
 **Not ready to merge or ship as v1.1:**
-1. 13 distinct P1 review findings are open, and the front-end standard requires them fixed before merge.
-2. Three pages are capped by the backend. The request log, the key list and budget balances can't be live until the gateway has operator endpoints.
-3. The paths most likely to fail in real use haven't been exercised: keys on, outages, budget exhaustion, a breaker trip.
-4. Only Chromium, only emulated sizes.
-5. No CI for `web/`.
-6. 36cb54b has to be reworded before the branch leaves this machine.
+1. **58 P2 and P3 review findings are open**, and the front-end standard has them fixed before merge too. No P1 is open (§16).
+2. **Three pages are capped by the backend.** The request log, the key list and budget balances can't be live until the gateway has operator endpoints. The proposal (`docs/console/gateway-endpoints.md`) has 12 decisions open.
+3. **The paths most likely to fail in real use haven't been exercised:** keys on, outages, budget exhaustion, a breaker trip.
+4. **Browsers:** Chromium, plus Playwright's builds of Firefox and WebKit. No real browser on a real device, and only emulated sizes.
+5. **CI:** the console's job is written and its steps pass on this machine, but it has never run on GitHub.
+6. **36cb54b** has to be reworded before the branch leaves this machine.
 
 **Evidence level: Project.** One machine, loopback, synthetic traffic and a fake provider. None of it is production evidence.
+
+## 16. P1 remediation: before and after
+
+**Date:** 22 Dec 2026, evening, after the report above. All 13 P1 findings in §14 were reproduced, fixed and measured again. Each one has a regression test that fails on the old behaviour and passes now.
+
+- **Before:** a scripted Chromium measurement of the console at 5d1c344, taken before any change (`p1-before`, `p1-before-b`).
+- **After:** the same script on the fixed console (`p1-after`), plus the new tests in `e2e/review-fixes.spec.ts` (18 tests) and three new Vitest files.
+- Both were run against the same local stack, with real traffic in Prometheus.
+
+### 16.1 Tracker
+
+| # | Finding | Before | After | Regression test | Status |
+|---|---|---|---|---|---|
+| 1 | Failover and fallback labels contradict each other | "Failovers" beside "From a fallback", on Overview and Routing | "Mid-answer failovers" and "Fallbacks", each with a one-line definition (shown on hover, read by screen readers) | `review-fixes` › P1-1 | **FIXED** |
+| 2 | "Revoke…" on fixture key rows looks functional | 3 Revoke buttons on fixture rows | 0. The actions column appears only when the rows come from the gateway. The revoke builder takes a typed prefix | `keys-view.test.tsx` (2); `keys.spec.ts` › fixture rows offer no Revoke | **FIXED** |
+| 3 | The rate-limit panel points at fixture numbers | Sends the reader to the fixture key list | Says where limits come from and that no endpoint lists keys yet; gives v1.0.0's own command, `npm run keys -- list`, with a copy button | `review-fixes` › P1-3 | **FIXED** |
+| 4 | Selected toggle items nearly invisible | Pressed vs unpressed: 1.06–1.16:1 | 17.69:1 light, 15.18:1 dark (range picker, chart/table switch, theme) | `review-fixes` › P1-4, light and dark | **FIXED** |
+| 5 | Empty-state text on the backdrop's track lines | Text drawn over the tracks (Budgets, Playground) | On an opaque chip in the card colour; text at least 4.5:1 | `review-fixes` › P1-5, light and dark | **FIXED** |
+| 6 | Request log cut off at 1280 | 80 px of the table past the edge | 0 px | `review-fixes` › P1-6 | **FIXED** |
+| 7 | Playground hand-over off-screen on phones and tablets | Top of the answer at 1,035 px (390 wide) and 1,036 px (768) on a 900 px screen | 633 px and 661 px: on screen | `review-fixes` › P1-7 | **FIXED** |
+| 8 | Focus lost when the mobile navigation sheet closes | Focus on the page body after Escape, and after a link | Escape → the menu button; a link → the new page's main content | `review-fixes` › P1-8 | **FIXED** |
+| 9 | ECharts overwrites every chart's accessible name | 4 of 4 names generated by the library, e.g. "This is a chart… 1797936540000, 0, …" | 0 of 4. Each name is written from the data, e.g. "Requests a minute by SLI class: line chart, 2 lines. Latest: excluded 0.0/min; good 0.0/min. Peak: excluded 2.7/min. The table view lists every value." | `review-fixes` › P1-9; `describe.test.ts` (6) | **FIXED** |
+| 10 | Focus outlines at 50% alpha | Browser "auto" style, 1 px, alpha 0.5: 1.91:1 light, 2.67:1 dark | Solid, 2 px, full strength: 3.82:1 light, 7.03:1 dark | `review-fixes` › P1-10, light and dark | **FIXED** |
+| 11 | The "streaming" badge text | 3.76:1 light | 5.71:1 light, 9.37:1 dark | `review-fixes` › P1-11, light and dark | **FIXED** |
+| 12 | Endless background animations with no pause | 15 endless animations running; no control | A Motion setting. With "Reduce motion" on: 0 endless animations running, and the choice holds after a reload | `review-fixes` › P1-12 | **FIXED** |
+| 13 | Layout shift while data loads | Worst 0.428 (API keys, 390 px); Overview 0.174 at 1280. The review's own figure: 0.56 on Overview at 390 | Worst 0.044 (Settings, 390 px). Every page is under 0.1 at 390 and at 1280 | `review-fixes` › P1-13 at 1280 and 390 | **FIXED** |
+
+**13 of 13 fixed and verified. 0 open.** Layout shift per page, before → after (Chromium, development server):
+
+| Page | 390 px | 1280 px |
+|---|---|---|
+| Overview | 0.170 → 0 | 0.174 → 0 |
+| Providers | 0.058 → 0 | 0.051 → 0 |
+| Models | 0.081 → 0 | 0.024 → 0 |
+| Routing | 0.289 → 0 | 0.144 → 0.005 |
+| Request log | 0.109 → 0 | 0.067 → 0 |
+| Usage | 0.039 → 0 | 0.001 → 0.011 |
+| Budgets | 0.131 → 0 | 0.009 → 0 |
+| API keys | 0.428 → 0.019 | 0.169 → 0 |
+| Playground | 0.134 → 0 | 0.007 → 0 |
+| Settings | 0.105 → 0.044 | 0.038 → 0.017 |
+
+The 390 px figures use a 390 px touch window without Chromium's mobile emulation, because with mobile emulation on, Chromium reported no layout shifts at all, even where the page visibly jumped.
+
+**Measured again on the production build of the final code** (§16.9): all 13 hold with the same numbers. Layout shift differs only in the third decimal: Usage 0.011 → 0 and Settings 0.017 → 0 at 1280, Usage 0 → 0.001 at 390. The worst is still Settings at 390 px, 0.044.
+
+### 16.2 Each finding: where, impact, cause, fix
+
+1. **Failover and fallback labels.**
+   - **Where:** Overview's tiles and failover chart; Routing's facts and charts.
+   - **Impact:** "Failovers 9" next to "From a fallback 0" leaves an operator unsure whether the gateway failed over at all.
+   - **Cause:** the two tiles show two different gateway counters under names that read as the same event. `failoverlm_failovers_total` counts answers that broke after they started and were carried on by another target. `failoverlm_fallbacks_total` counts requests whose first target couldn't answer, so a later one answered from the start.
+   - **Fix:** names that say which is which, with a definition beside each, from one shared source (`lib/counters.ts`).
+2. **Revoke on fixture rows.**
+   - **Where:** the API keys table.
+   - **Impact:** a fixture row's Revoke built a real-looking command for a key that doesn't exist. Someone could run it and think a key was revoked.
+   - **Cause:** the actions column didn't check where its rows came from.
+   - **Fix:** no actions column while the rows are fixtures. The revoke builder stays, with a typed prefix. When the gateway can list keys, the row action comes back.
+3. **Rate-limit panel.**
+   - **Where:** Budgets › Rate limits.
+   - **Impact:** it sent the reader to synthetic rows as if they were the real limits.
+   - **Fix:** the panel says each tenant key can carry its own limit (set with `--rate` when the key is made), that a request over it gets a 429 with `Retry-After`, and that the gateway has no endpoint to list keys yet. It then gives the command that does list them, `npm run keys -- list`: v1.0.0's own key tool, which prints each key's rate.
+4. **Selected toggles.**
+   - **Where:** every toggle group: range picker, chart/table switch, theme and motion in Settings.
+   - **Impact:** you couldn't see which option was chosen (WCAG 1.4.11).
+   - **Cause:** the pressed state was a light grey on a near-identical grey.
+   - **Fix:** the pressed item is drawn in the text colour with the background colour for its text, and unpressed items get a border.
+5. **Empty-state text.**
+   - **Where:** empty charts on every chart page.
+   - **Impact:** the text looked struck through.
+   - **Cause:** it was drawn straight over the backdrop's track lines.
+   - **Fix:** one empty-state component for every chart. The tracks stay, and the text sits on an opaque chip.
+6. **Request log at 1280.**
+   - **Where:** the Request log table.
+   - **Impact:** Cost and Took, the columns an operator scans, were off the right edge on a laptop screen.
+   - **Cause:** the table was used from 640 px up, but its eight columns don't fit beside the sidebar until well past 1,280.
+   - **Fix:** the table is used from 1,280 px, with Tenant·feature from 1,536 px. Below 1,280 the log is a list of cards. Numbers are right-aligned.
+7. **Playground on phones and tablets.**
+   - **Impact:** the failover, the thing the page exists to show, happened below the fold.
+   - **Cause:** the break controls sat between the request and the answer in reading order.
+   - **Fix:** one grid in reading order: request, answer, then the break controls. Desktop keeps two columns. Send scrolls the answer into view (at once, not smoothly, when motion is reduced).
+8. **Mobile navigation focus.**
+   - **Impact:** keyboard and screen-reader users lost their place after closing the menu (WCAG 2.4.3).
+   - **Cause:** Radix returns focus to a sheet's own trigger, but this sheet is opened by a separate button, and following a link removes the link that had focus.
+   - **Fix:** after Escape, focus returns to the menu button. After a link, it goes to the new page's main content, without scrolling. The sheet's screen-reader title and description now say what it is ("Navigation") instead of the UI kit's placeholder text.
+9. **Chart names.**
+   - **Impact:** screen readers read out raw millisecond timestamps (WCAG 1.1.1).
+   - **Cause:** ECharts' aria component replaces the chart container's `aria-label` with its own generated text.
+   - **Fix:** the component is removed, and aria is switched off in each chart. Each chart's name is a short summary written from its data: the number of lines or bars, the latest values, the peak, and a pointer to the table view, which lists every value.
+10. **Focus outlines.**
+    - **Impact:** keyboard users couldn't see where they were (WCAG 2.4.7, 1.4.11).
+    - **Cause:** the focus colour was used at 50% alpha, with the browser's thin "auto" outline.
+    - **Fix:** full-strength colour, and a solid 2 px outline 2 px from the element, across the page and the 11 UI components that draw focus rings.
+11. **Streaming badge.**
+    - **Impact:** low-vision users can't read the answer's state (WCAG 1.4.3).
+    - **Fix:** the badge uses the primary colour for its text and border, on the card.
+12. **Motion.**
+    - **Impact:** WCAG 2.2.2 asks for a way to stop motion that runs longer than 5 seconds. The console honoured only the operating system's setting.
+    - **Fix:** a Motion setting, reachable in three places: the theme menu in the header ("Reduce motion"), the command palette, and Settings › Appearance. When on:
+      - every CSS animation and transition on the page is cut to a single near-instant run, and the moving backdrop is hidden;
+      - the animation library is told to reduce motion, and charts stop animating;
+      - the choice is kept in a cookie that the server reads, so the first paint after a reload is already still.
+
+      The default follows the operating system's setting.
+13. **Layout shift.**
+    - **Impact:** content jumped as data arrived, causing mis-clicks and lost reading place.
+    - **Cause:**
+      - loading placeholders far smaller than the content (Overview at 390: 312 px of placeholder for 1,957 px of content);
+      - whole sections that appeared only after the first fetch.
+    - **Fix:**
+      - each section draws its real frame at once, with placeholders the size of what replaces them (charts at their drawn height, tiles at their value's height);
+      - the config, the key list and the request log are fetched on the server, so they are in the first HTML.
+
+### 16.3 A test whose requirement changed
+
+`keys.spec.ts` › "revoke from the table" filled the revoke form from a fixture row's Revoke button. P1-2 removes that button, so the test now checks that fixture rows offer no Revoke, and that a typed prefix builds the same command. **The command assertions are unchanged.** The path from a row to the form is still tested, in `keys-view.test.tsx`, with rows marked as coming from the gateway. This is a change in what the product should do, not a weaker test.
+
+No other assertion was changed or removed.
+
+### 16.4 Content-Security-Policy
+
+- **How it's set:** per request, in `proxy.ts`, with a fresh 128-bit nonce (`lib/csp.ts`). Next.js puts the nonce on its own scripts, and the root layout passes it to next-themes for its inline theme script.
+- **Production policy:** `default-src 'self'; script-src 'self' 'nonce-…' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`.
+- **Decisions:**
+  - **No `'unsafe-inline'` for scripts,** and no `'unsafe-eval'` in a production build.
+  - **Styles allow `'unsafe-inline'`, on purpose.** The console sets style attributes (chart heights, the backdrop, toasts), which a nonce can't cover. An injected style can't run code.
+  - **No `upgrade-insecure-requests`:** the console serves plain http on loopback (the `console-login` gap).
+  - **Development only:** `'unsafe-eval'` (React's error overlays) and `ws:` (hot reload).
+- **What the policy found:** zod 4 probes for compiled parsers with `Function("")` on first use. A strict policy refuses that, and the browser reported a violation on every page of the production build. `z.config({ jitless: true })` turns the probe off; validation is unchanged.
+- **Verified,** in the development server and in the production build, 22 page loads each (10 pages and the 404 page, light and dark):
+  - the policy header on every page;
+  - 0 violations;
+  - 26 of 26 charts drawn;
+  - fonts loaded and the theme applied.
+
+  Four flows also ran with 0 violations: the palette, switching to dark from the palette, a toast, and a playground answer. Regression tests: `review-fixes` › CSP; `csp.test.ts` (5).
+
+### 16.5 BUG-10: root cause found
+
+On the not-found path, React draws next-themes' inline theme script in the browser instead of taking it over from the server HTML. React never runs a script it creates in the browser, and in development it warns about it.
+- The theme is still right, because the server HTML's own script, which carries the nonce, already ran.
+- The production build logs nothing for it, and the policy reports no violation, because the browser-made copy never runs.
+- Fixing it means replacing next-themes' script with the console's own. Recorded as **P3, development only, open**.
+
+### 16.6 Found during this pass, and fixed before the commit
+
+- **Hydration error:** a placeholder `<div>` inside a stat tile's `<p>` gave a hydration error on Overview, Usage and Budgets. The browser console check caught it; it's a `<span>` now.
+- **Test stubs:** two new test stubs (`scrollIntoView`, `matchMedia`) assumed a DOM, and broke the 5 Vitest files that run in Node. The full Vitest run caught it; the stubs are now guarded.
+- **BUG-12, WebKit hydration:** timestamps now use one fixed pattern built from `formatToParts` (`timestamp()`, with a unit test that holds in any time zone), and key ages are measured from the time the list was read (`fetchedAt`), so server and browser agree.
+- **BUG-13, Safari focus:** the Search button takes focus before it opens the palette, so closing the palette returns focus to it in every browser.
+- **BUG-14, empty windows:** every empty state takes the height of the chart it stands in for and of that chart's loading placeholder. Budgets' compact refusal charts draw at 128 px in all three states. A new component test (`plot-heights.test.tsx`) renders each chart page loading and then with an empty window, and compares every chart slot's height. It fails on the old code.
+- **TD-5, typing before hydration:** the server-rendered forms (API keys, playground) can be typed into before React takes the page over, and the form doesn't see that first value until the next keystroke. For a person this only matters on a slow first load in development. The two tests now wait for the page to settle, like the palette test.
+- **TD-6, clipboard in other engines:** Chromium's assertion is unchanged (it reads the clipboard back). In Firefox and WebKit, which Playwright can't grant clipboard access, the test records what the page writes.
+- **Documentation:** `integration-gaps.md` said every attempt is a ledger row. The ledger holds answered attempts and first-token timeouts only. Corrected, together with the request-log gap's text in the console.
+
+### 16.7 The console in CI
+
+`.github/workflows/ci.yml` has a second job, `console`, beside v1's `check`. It changes nothing in `check`.
+
+1. Valkey and Postgres as service containers, the same versions as `check`.
+2. `npm ci` at the root (the local test stack runs the gateway from `src/`) and in `web/`.
+3. `web/`: typecheck, lint, Vitest, production build.
+4. Playwright's Chromium, with its system libraries.
+5. Prometheus and an OTLP receiver: `docker-compose.yml`'s `observability` service.
+6. The local test stack, with both stores and telemetry on.
+7. A few requests through the gateway, then a wait until Prometheus has `failoverlm_requests_total`. The chart tests need data, and the job fails here rather than letting them pass on an empty window.
+8. `npx playwright test`, desktop and phone, against the **production build** (`CI` set: `npm run start` instead of `next dev`), so the strict production policy is what gets tested.
+9. The HTML report, the traces and the stack's log are uploaded as an artifact, whether the run passed or failed.
+
+**Status: written, not yet run on GitHub.** It runs on the first push or pull request. The same steps were run on this machine (§16.9), with the local ports in place of CI's.
+
+### 16.8 Firefox, WebKit and stability
+
+**How they run.** `E2E_ENGINES=firefox,webkit` adds two projects: Playwright's own builds of Gecko and WebKit, at 1280 × 900. They run every spec except the phone spec, which stays on Chromium. Without the variable the suite is Chromium only, as in CI. These are browser engines on this machine, not Firefox or Safari on real devices. `retries` is 0 in every project, so a failure is never hidden by a second attempt.
+
+**First run (18:04): 87 of 96.** All nine failures were real, in the product or in the test harness. None was fixed by loosening an assertion:
+
+| Failures | Engine | Cause | Fix |
+|---|---|---|---|
+| 6: Request logs, API keys and Settings, light and dark (`pages.spec`: no console errors) | WebKit | BUG-12: hydration mismatch. WebKit writes dates with " at "; key ages were measured from two clocks | `timestamp()` from `formatToParts`; ages from `fetchedAt` |
+| 1: the command palette (`navigation.spec`: focus returns to Search) | WebKit | BUG-13: Safari doesn't focus a clicked button | The Search button takes focus before it opens the palette |
+| 2: the key builder's Copy (`keys.spec`) | Firefox, WebKit | TD-6: Playwright grants clipboard permissions only in Chromium | The test records what the page writes; Chromium's check is unchanged |
+
+Re-running the key-builder test in WebKit then showed TD-5 (typing before hydration), fixed by waiting for the page to settle.
+
+**After the fixes** (times are when each run ended):
+
+| Run | Projects | Result |
+|---|---|---|
+| 18:20, development server | all four, 146 tests | **145 of 146.** WebKit's key builder: the Copy click timed out (below) |
+| 18:26, development server | Firefox and WebKit, 96 tests | 96 of 96 |
+| 18:28, development server | WebKit, the two key tests × 20 | 40 of 40 |
+| 18:39, development server, after the last code change | all four, 146 tests | **146 of 146** (6.6 min) |
+| 18:45, development server | all four, 146 tests | **146 of 146** (6.3 min) |
+| Production build, `CI=1` (§16.9) | all four, 146 tests | **146 of 146** (5.5 min); HTML report written |
+
+**The one intermittent failure.** In the 18:20 run, WebKit's key-builder test timed out clicking Copy.
+- **What happened:** for the whole 60 s, Playwright found the button visible, enabled and stable, scrolled it into view, and about 114 hit tests at its centre all landed on `<html>`. So the state was stuck, not a moment's race.
+- **Ruled out:**
+  - a modal layer: the test opens no dialog, menu or select, so nothing sets `pointer-events: none` on the body, and nothing else in the console sets pointer events on the body or the page;
+  - smooth scrolling: the CSS only ever sets `scroll-behavior: auto`;
+  - an overlay: the toast region or the development overlay would be named as the element in the way, not `<html>`;
+  - typing before hydration: the wait for the page to settle was already in that run;
+  - text drawn from the browser's clock on this page: there is none. Key ages use `fetchedAt`.
+- **Not seen again:** the test passed in every WebKit run after it: 18:26, 20 times in a row at 18:28, and the full runs at 18:39, 18:45 and 18:51 (production build). That is 1 failure in 25 logged WebKit runs of the test; three quick runs on its own, not logged, passed too. Firefox and Chromium never failed it.
+- **Root cause: not determined.** That run's trace wasn't kept, because Playwright clears its results folder at the start of every run. Every later run's failure traces are copied aside. The test is unchanged: no retry, no longer timeout, no skip. If it comes back, its trace is the next step.
+
+### 16.9 The CI job's steps on this machine
+
+The `console` job's steps, run in order against the production build (18:46–18:55). Local ports stand in for CI's (Prometheus on 51321, not 9095); the local test stack was already running with both stores and telemetry on.
+
+| Step | Result |
+|---|---|
+| `npm run build` | Compiled, TypeScript clean, 21 routes plus the proxy |
+| Three requests through the gateway, then wait for `failoverlm_requests_total` in Prometheus | 3 of 3 answered; `failoverlm_requests_total` appeared in Prometheus |
+| `npm run start` (production server, fixtures on) | Answered 200. The CSP header carries a per-request nonce and `'strict-dynamic'`, with no `'unsafe-inline'` or `'unsafe-eval'` for scripts |
+| `CI=1 npx playwright test`, all four projects | **146 of 146** (5.5 min); HTML report written |
+| The HTML report for the artifact | Written to `web/playwright-report/` (ignored by git) |
+| Browser sweep, then back, forward and refresh (§11, §13) | 0 problems in 30 loads and 1,275 requests; 0 axe violations with 16 chart tables on; history 6 of 6, with only the browser's 404 status line |
+| The P1 measurements again, on the final code | 13 of 13 still fixed, with the same numbers as the first measurement (QA report §16.1): toggles 17.69:1 light and 15.18:1 dark, focus outlines 3.82:1 and 7.03:1, 0 Revoke buttons on fixture rows, the playground answer at 633 and 661 px. Layout shift at most 0.044 (Settings, 390 px); at 1280 only Routing shifts, by 0.005 |
+
+Also on the final code: Vitest 16 files, **82 of 82**, 0 skipped; `web` typecheck and lint 0 errors / 0 problems; the repository root's `npm run check` with the stores required: typecheck 0, lint 0, **653 of 653** tests, 0 skipped (18:46).

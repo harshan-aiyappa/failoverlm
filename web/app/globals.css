@@ -182,7 +182,14 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
+  }
+  /* Keyboard focus, wherever a component doesn't draw its own ring: a solid 2 px outline in the ring
+     colour, at least 3:1 against the page and cards in both themes (WCAG 1.4.11). */
+  :focus-visible {
+    outline-style: solid;
+    outline-width: 2px;
+    outline-offset: 2px;
   }
   html {
     -webkit-text-size-adjust: 100%;
@@ -246,6 +253,17 @@
     scroll-behavior: auto !important;
   }
 }
+/* The console's own "Reduce motion" (the theme menu, Settings, ⌘K): the same, whatever the device says.
+   The server renders data-motion from a cookie, so nothing moves before the page has loaded. */
+html[data-motion="reduce"],
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] ::before,
+html[data-motion="reduce"] ::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
 
 /* A hairline grid for empty plots and the brand backdrop: quiet, never a gradient. */
 @utility bg-tracks {
@@ -277,7 +295,7 @@ html::-webkit-scrollbar {
 /* ---------- motion ----------
  * One curve for everything that arrives: fast out, soft landing. Content rises in once when it
  * mounts (a refetch doesn't replay it), cards in a row follow each other by 50 ms. All of it,
- * and the backdrop, stops under prefers-reduced-motion (the rule above). */
+ * and the backdrop, stops under prefers-reduced-motion or the console's Reduce motion (the rules above). */
 @theme {
   --ease-arrive: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
@@ -395,4 +413,7 @@ html::-webkit-scrollbar {
   .backdrop-signal {
     display: none;
   }
+}
+html[data-motion="reduce"] .backdrop-signal {
+  display: none;
 }

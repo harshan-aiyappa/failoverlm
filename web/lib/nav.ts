@@ -55,7 +55,7 @@ export const NAV: NavGroup[] = [
     label: "Tools",
     items: [
       { href: "/playground", title: "Failover playground", summary: "Send a message through the gateway and watch it fail over", icon: FlaskConical, keywords: ["chat", "test", "try", "stream"] },
-      { href: "/settings", title: "Settings", summary: "Theme, data sources and what's connected", icon: Settings, keywords: ["theme", "dark", "sources", "about"] },
+      { href: "/settings", title: "Settings", summary: "Theme, motion, data sources and what's connected", icon: Settings, keywords: ["theme", "dark", "motion", "animation", "sources", "about"] },
     ],
   },
 ];

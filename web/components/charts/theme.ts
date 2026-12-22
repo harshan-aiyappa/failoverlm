@@ -1,3 +1,5 @@
+import { motionReduced } from "@/lib/motion";
+
 /** Chart colours and inks, read from the design tokens so charts follow the theme. */
 export interface ChartTheme {
   series: string[];
@@ -13,7 +15,7 @@ export interface ChartTheme {
   popover: string;
   border: string;
   font: string;
-  /** False under prefers-reduced-motion: charts then draw without animating. */
+  /** False under prefers-reduced-motion or the console's Reduce motion: charts then draw without animating. */
   motion: boolean;
 }
 
@@ -34,7 +36,7 @@ export function readChartTheme(element: Element = document.documentElement): Cha
     popover: v("--popover"),
     border: v("--border"),
     font: getComputedStyle(document.body).fontFamily,
-    motion: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    motion: !motionReduced(),
   };
 }
 

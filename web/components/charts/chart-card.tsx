@@ -7,7 +7,23 @@ import { Panel } from "@/components/console/panel";
 import { useScrollable } from "@/lib/use-scrollable";
 
 /** Every chart has a table view: the values are never locked behind hover or colour. */
-export function ChartCard({ title, description, source, chart, table, className }: { title: string; description?: ReactNode; source?: Source; chart: ReactNode; table: ReactNode; className?: string }) {
+export function ChartCard({
+  title,
+  description,
+  source,
+  chart,
+  table,
+  className,
+}: {
+  title: string;
+  description?: ReactNode;
+  /** "pending" while the numbers load: the card keeps its shape and the switch waits. */
+  source?: Source | "pending";
+  chart: ReactNode;
+  table: ReactNode;
+  className?: string;
+}) {
+  const pending = source === "pending";
   const [view, setView] = useState<"chart" | "table">("chart");
   const [tableRef, tableScrolls] = useScrollable<HTMLDivElement>();
   return (
@@ -17,7 +33,7 @@ export function ChartCard({ title, description, source, chart, table, className 
       source={source}
       className={className}
       actions={
-        <ToggleGroup type="single" size="sm" variant="outline" value={view} onValueChange={(value) => value && setView(value as "chart" | "table")} aria-label={`${title}: show as`}>
+        <ToggleGroup type="single" size="sm" variant="outline" spacing={0} value={view} onValueChange={(value) => value && setView(value as "chart" | "table")} aria-label={`${title}: show as`} disabled={pending}>
           <ToggleGroupItem value="chart" aria-label="Chart">
             <ChartLine aria-hidden="true" />
           </ToggleGroupItem>
@@ -27,7 +43,7 @@ export function ChartCard({ title, description, source, chart, table, className 
         </ToggleGroup>
       }
     >
-      {view === "chart" ? (
+      {view === "chart" || pending ? (
         chart
       ) : (
         <div

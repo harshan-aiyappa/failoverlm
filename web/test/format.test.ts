@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, count, microsToUsd, ms, percent, pricePerM, usd } from "@/lib/format";
+import { ago, count, microsToUsd, ms, percent, pricePerM, timestamp, usd } from "@/lib/format";
 
 describe("format", () => {
   it("counts in full under 10,000 and compact above", () => {
@@ -29,5 +29,16 @@ describe("format", () => {
     const now = Date.parse("2026-12-22T12:00:00Z");
     expect(ago("2026-12-22T11:59:30Z", now)).toBe("30 seconds ago");
     expect(ago("2026-12-19T12:00:00Z", now)).toBe("3 days ago");
+  });
+
+  // The server renders timestamps into the HTML and the browser takes them over, so the pattern can't
+  // depend on an engine's locale data (WebKit joins date and time with " at ").
+  it("writes a timestamp in one fixed pattern, in the local time zone", () => {
+    const iso = "2026-12-22T11:56:07Z";
+    const local = new Date(iso);
+    const two = (n: number) => String(n).padStart(2, "0");
+    const month = new Intl.DateTimeFormat("en-GB", { month: "short" }).format(local);
+    expect(timestamp(iso)).toBe(`${two(local.getDate())} ${month}, ${two(local.getHours())}:${two(local.getMinutes())}:${two(local.getSeconds())}`);
+    expect(timestamp(iso)).toMatch(/^\d{2} [A-Z][a-z]{2,3}, \d{2}:\d{2}:\d{2}$/);
   });
 });

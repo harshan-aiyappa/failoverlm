@@ -1,13 +1,14 @@
 "use client";
-import { Copy, Monitor, Moon, Search, Sun } from "lucide-react";
+import { Copy, Monitor, Moon, Pause, Play, Search, Sun } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
 import { commandFilter } from "@/lib/command-filter";
+import { useMotion } from "@/lib/motion";
 import { NAV } from "@/lib/nav";
 import { useConsoleStore } from "@/lib/store";
 
@@ -17,12 +18,13 @@ const COMMANDS = [
   { label: "Copy: start the observability stack", text: "docker compose --profile observability up -d" },
 ];
 
-/** ⌘K / Ctrl+K: go anywhere, switch theme, copy the commands the console can't run for you. */
+/** ⌘K / Ctrl+K: go anywhere, switch theme or motion, copy the commands the console can't run for you. */
 export function CommandPalette() {
   const open = useConsoleStore((state) => state.paletteOpen);
   const setOpen = useConsoleStore((state) => state.setPaletteOpen);
   const router = useRouter();
   const { setTheme } = useTheme();
+  const [motion, setMotion] = useMotion();
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -58,11 +60,14 @@ export function CommandPalette() {
       })),
     })),
     {
-      heading: "Theme",
+      heading: "Theme and motion",
       entries: [
         { id: "theme-light", value: "theme light", select: () => setTheme("light"), content: <><Sun aria-hidden="true" /> Light theme</> },
         { id: "theme-dark", value: "theme dark", select: () => setTheme("dark"), content: <><Moon aria-hidden="true" /> Dark theme</> },
         { id: "theme-system", value: "theme system", select: () => setTheme("system"), content: <><Monitor aria-hidden="true" /> Match the system</> },
+        motion === "reduce"
+          ? { id: "motion-system", value: "allow motion", keywords: ["animation", "motion", "system"], select: () => setMotion("system"), content: <><Play aria-hidden="true" /> Allow motion (as the system sets it)</> }
+          : { id: "motion-reduce", value: "reduce motion", keywords: ["animation", "stop", "pause"], select: () => setMotion("reduce"), content: <><Pause aria-hidden="true" /> Reduce motion</> },
       ],
     },
     {
@@ -87,7 +92,7 @@ export function CommandPalette() {
   ];
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen} title="Command palette" description="Go to a page, change the theme or copy a command">
+    <CommandDialog open={open} onOpenChange={setOpen} title="Command palette" description="Go to a page, change the theme or motion, or copy a command">
       <PaletteBody sections={sections} run={run} />
     </CommandDialog>
   );
@@ -140,8 +145,14 @@ function PaletteBody({ sections, run }: { sections: Section[]; run: (action: () 
 
 export function CommandTrigger() {
   const setOpen = useConsoleStore((state) => state.setPaletteOpen);
+  // Safari doesn't focus a button that is clicked, so the palette wouldn't know where to give focus back
+  // on close. Take focus first, as every other browser already has.
+  const open = (event: MouseEvent<HTMLButtonElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
+    setOpen(true);
+  };
   return (
-    <Button variant="outline" size="sm" className="gap-2 text-muted-foreground" onClick={() => setOpen(true)} aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog">
+    <Button variant="outline" size="sm" className="gap-2 text-muted-foreground" onClick={open} aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog">
       <Search aria-hidden="true" />
       <span className="sr-only md:not-sr-only">Search</span>
       <Kbd className="hidden md:inline-flex">⌘K</Kbd>

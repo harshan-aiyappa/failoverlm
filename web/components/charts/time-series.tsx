@@ -1,6 +1,7 @@
 "use client";
 import type { EChartsCoreOption } from "echarts/core";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import { describeLines } from "./describe";
 import { EChart } from "./echart";
 import { esc, type ChartTheme } from "./theme";
 
@@ -41,11 +42,12 @@ export function TimeSeries({
       const multi = lines.length > 1;
       return {
         animation: theme.motion,
-      animationDuration: 700,
-      animationEasing: "cubicOut",
-      animationDurationUpdate: 400,
-      animationEasingUpdate: "cubicInOut",
-        aria: { enabled: true },
+        animationDuration: 700,
+        animationEasing: "cubicOut",
+        animationDurationUpdate: 400,
+        animationEasingUpdate: "cubicInOut",
+        // The text alternative is ours (describeLines), on the container; ECharts' own would replace it.
+        aria: { enabled: false },
         textStyle: { fontFamily: theme.font, color: theme.ink2 },
         grid: { left: 8, right: 16, top: multi ? 36 : 12, bottom: 8 },
         legend: multi
@@ -112,5 +114,6 @@ export function TimeSeries({
     },
     [lines, format, area, colorKeys],
   );
-  return <EChart build={build} height={height} label={label} />;
+  const description = useMemo(() => describeLines(label, lines, format), [label, lines, format]);
+  return <EChart build={build} height={height} label={description} />;
 }

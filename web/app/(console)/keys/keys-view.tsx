@@ -16,6 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { KeyRow } from "@/lib/contracts";
 import { ago, ms, timestamp } from "@/lib/format";
 import { createKeyCommand, createKeySchema, keyStatus, listKeysCommand, revokeKeyCommand, revokeTargetSchema, type CreateKeyInput } from "@/lib/key-command";
+import { motionReduced } from "@/lib/motion";
 import { useApiKeys, useConfig } from "@/lib/queries";
 
 export function KeysView() {
@@ -48,7 +49,8 @@ export function KeysView() {
                     {meta.note}
                   </p>
                 ) : null}
-                <KeyTable rows={rows} onRevoke={setRevoke} />
+                {/* Fixture rows aren't keys in the store: no Revoke button, which would build a command for a key that doesn't exist. */}
+                <KeyTable rows={rows} fetchedAt={meta.fetchedAt} onRevoke={meta.source === "fixture" ? undefined : setRevoke} />
                 <GapNotice gap="key-admin" compact />
               </div>
             )}
@@ -86,11 +88,13 @@ const STATUS_STYLE = {
   expired: "border-warn/40 text-warn",
 } as const;
 
-function KeyTable({ rows, onRevoke }: { rows: KeyRow[]; onRevoke: (prefix: string) => void }) {
+/** Ages are measured from when the list was read (fetchedAt), so the server's HTML and the browser agree on them. */
+function KeyTable({ rows, fetchedAt, onRevoke }: { rows: KeyRow[]; fetchedAt: string; onRevoke?: (prefix: string) => void }) {
+  const now = Date.parse(fetchedAt);
   const columns = useMemo(
     () => [
       col.accessor("prefix", { header: "Key", cell: (info) => <span className="font-mono text-[13px] whitespace-nowrap">{info.getValue()}…</span> }),
-      col.accessor((row) => keyStatus(row), {
+      col.accessor((row) => keyStatus(row, now), {
         id: "status",
         header: "Status",
         cell: (info) => (
@@ -111,22 +115,26 @@ function KeyTable({ rows, onRevoke }: { rows: KeyRow[]; onRevoke: (prefix: strin
       col.accessor((row) => row.label ?? "", { id: "label", header: "Label" }),
       col.accessor("createdAt", {
         header: "Made",
-        cell: (info) => <time dateTime={info.getValue()} title={timestamp(info.getValue())}>{ago(info.getValue())}</time>,
+        cell: (info) => <time dateTime={info.getValue()} title={timestamp(info.getValue())}>{ago(info.getValue(), now)}</time>,
         meta: { className: "whitespace-nowrap" },
         enableGlobalFilter: false,
       }),
-      col.display({
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        cell: (info) =>
-          info.row.original.revokedAt === null ? (
-            <Button variant="ghost" size="sm" onClick={() => onRevoke(info.row.original.prefix)} aria-label={`Revoke ${info.row.original.prefix}`}>
-              Revoke…
-            </Button>
-          ) : null,
-      }),
+      ...(onRevoke === undefined
+        ? []
+        : [
+            col.display({
+              id: "actions",
+              header: () => <span className="sr-only">Actions</span>,
+              cell: (info) =>
+                info.row.original.revokedAt === null ? (
+                  <Button variant="ghost" size="sm" onClick={() => onRevoke(info.row.original.prefix)} aria-label={`Revoke ${info.row.original.prefix}`}>
+                    Revoke…
+                  </Button>
+                ) : null,
+            }),
+          ]),
     ],
-    [onRevoke],
+    [now, onRevoke],
   );
   return <DataTable columns={columns} data={rows} label="Keys" searchLabel="Search keys" initialSort={[{ id: "createdAt", desc: true }]} />;
 }
@@ -206,7 +214,7 @@ function RevokeForm({ prefill }: { prefill: string }) {
   useEffect(() => {
     if (prefill === "") return;
     input.current?.focus();
-    input.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    input.current?.scrollIntoView({ block: "center", behavior: motionReduced() ? "auto" : "smooth" });
   }, [prefill]);
   const parsed = revokeTargetSchema.safeParse(value);
   const showError = value.trim() !== "" && !parsed.success;

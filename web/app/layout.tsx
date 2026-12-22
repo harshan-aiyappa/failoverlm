@@ -3,6 +3,8 @@ import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
+import { cookies, headers } from "next/headers";
+import { MOTION_COOKIE } from "@/lib/motion-cookie";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
@@ -19,13 +21,17 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // "Reduce motion", chosen in the console: rendered on the server, so nothing moves before load.
+  const reduce = (await cookies()).get(MOTION_COOKIE)?.value === "reduce";
+  // This request's CSP nonce (proxy.ts), for next-themes' inline theme script.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning data-motion={reduce ? "reduce" : undefined}>
       {/* Extensions such as ColorZilla add attributes to <body> before React loads (cz-shortcut-listen);
           this ignores attribute differences on this one element, not in anything inside it. */}
       <body className="min-h-dvh font-sans" suppressHydrationWarning>
-        <Providers>{children}</Providers>
+        <Providers nonce={nonce}>{children}</Providers>
       </body>
     </html>
   );
