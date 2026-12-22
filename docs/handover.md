@@ -51,8 +51,9 @@ Every limit, with its source: [limitations](limitations.md).
 
 ## Left on the checklist
 
-48 of 49. **R6, the ship post,** is Harshan's: one post, the same day as the tag and public (release gate
-item 7). When it's live, its link goes in the R6 row and the count becomes 49 of 49.
+48 of 49. **R6, the ship post,** is Harshan's, and he parked it on 22 Dec 2026 for later. Release gate item 7
+asked for it the same day as the tag and public; that part isn't met, and the checklist records it. When the
+post is live, its link goes in the R6 row and the count becomes 49 of 49.
 
 ## After the release
 

@@ -20,7 +20,7 @@ Gemini answered on `gemini-flash-lite-latest`, while `gemini-flash-latest` answe
 on the lite model, and the example config names it (Harshan, 22 Dec). The release notes, the limitations, the final architecture and the test results (R7) are
 merged (PR #39) and green on `main`. On release day (22 Dec) the history scan ran on the final history
 (1720599) and came back clean (R3), `main` was tagged `v1.0.0` with a GitHub Release (R7), and the repo went
-public (R5) ([record](docs/measurements/2026-12-22-release-day.md)). Left: 1 pending (R6, the ship post). v1 is COMPLETE only
+public (R5) ([record](docs/measurements/2026-12-22-release-day.md)). Left: 1 pending (R6, the ship post), parked by Harshan on 22 Dec 2026. v1 is COMPLETE only
 when every line below is Complete and the release gate at the bottom has passed.
 
 How a line is marked:
@@ -123,7 +123,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | R3 | Secret and attribution scan of the whole history | Complete | Run on the final history, 22 Dec, right before going public: `main` at 1720599 (PR #41 merged), 80 refs (39 branches, 41 pull-request refs), 153 commits: gitleaks 8.30 found no leaks (111 commits with changes; the other 42 are merges); every author and committer is Harshan (gmail, or GitHub's noreply on GitHub merges); no AI trailer or footer in any message, no coding-assistant or `.env` file in any of 293 paths, no employer name, work domain, local path or key shape in any of 870 file revisions; 41 pull requests, 0 comments, issues or releases; and all 86 Actions run logs clean. Nothing was committed between the scan and going public; the tag's message and the release text were checked by hand ([record](docs/measurements/2026-12-22-release-day.md)). Before: clean on 22 Dec to 4e304d8 ([record](docs/measurements/2026-12-22-history-scan.md)), 21 Dec to 580b12b ([record](docs/measurements/2026-12-21-history-scan.md)) and 14 Dec to d134c8d ([record](docs/measurements/2026-12-14-history-scan.md)) | Every later commit is checked before it's pushed |
 | R4 | End-to-end check from a fresh clone | Complete | Fresh clone of `main` at e061168, 21 Dec: `npm ci` (0 vulnerabilities), the check 653 of 653 with the stores required, 0 skipped; real requests through the gateway with budgets, the ledger and telemetry on: Ollama answered; OpenRouter answered (gemma-4-31b, free; usage exact on its ledger row, a trace, counted in Prometheus); a hosted 401 failed over to mistral, and the 401 was checked again straight at OpenRouter; **Gemini answered through the native adapter on `gemini-flash-lite-latest`** (usage exact on the ledger row and on the span, counted in Prometheus). `gemini-flash-latest`, then the example's model, answered none of 14 calls (503 ×13, no first token in 110 s ×1); the criterion names no model ([record](docs/measurements/2026-12-21-fresh-clone.md)). Counted on the lite model on Harshan's call, 22 Dec, and the example config now names it (DECISIONS.md). The first check, on d134c8d (14 Dec), met three of the four ([record](docs/measurements/2026-12-14-fresh-clone.md)) | — |
 | R5 | Repo public | Complete | Public since 22 Dec 2026, 07:44 UTC, on Harshan's word, after the R3 scan and the tag. Checked without signing in: the repo, the release and a file at the tag all open ([record](docs/measurements/2026-12-22-release-day.md)) | — |
-| R6 | Ship post (decided 14 Dec: one post, kickoff and midpoint folded in, public the same day) | Pending | — | Harshan writes it. The release gate asks for it the same day as the tag and public (22 Dec) |
+| R6 | Ship post (decided 14 Dec: one post, kickoff and midpoint folded in, public the same day) | Pending | — | **Parked by Harshan on 22 Dec 2026:** the post comes later, on his call, and he writes it. Release gate item 7 asked for it the same day as the tag and public (22 Dec); that part isn't met, and the gate is left as written |
 | R7 | v1 frozen: tag, release notes, final architecture, test results, limitations | Complete | Tagged 22 Dec, 07:20 UTC, on Harshan's approval: annotated `v1.0.0` on `main` at 1720599, after the R3 scan, with the GitHub Release "FailoverLM v1.0.0" from the release notes ([record](docs/measurements/2026-12-22-release-day.md)). The documents: 22 Dec, merged in PR #39 (4e304d8; CI on `main` 653 of 653 with the stores required): release notes ([`RELEASE_NOTES.md`](RELEASE_NOTES.md)); limitations, each with its source ([`docs/limitations.md`](docs/limitations.md)); the architecture's numbers moved to the release code ([`docs/architecture.md`](docs/architecture.md)); test results: 653 of 653 with the stores required, 0 skipped, and CI on `main` at 66946fc the same ([record](docs/measurements/2026-12-22-release-tests.md)); version 1.0.0 in `package.json`. Since fc352b6, where every number was measured, only the documents, the version field and the Gemini example's model name changed (no NUMBERS row uses Gemini) | — |
 
 ## Needs Harshan
@@ -131,7 +131,7 @@ row-level security isn't built; names and street addresses pass the redaction.
 | What | Unblocks |
 |---|---|
 | Approve each pull request, and say "push" | Every merge |
-| Write and post the ship post. The release gate asks for it the same day as the tag and public (22 Dec); a later day needs his call, recorded here | R6 |
+| Write and post the ship post. Parked by Harshan on 22 Dec 2026, for later; the gate's "same day" isn't met (see the R6 row) | R6 |
 
 ## The release gate (all must hold)
 
@@ -149,6 +149,11 @@ Decided 14 Dec 2026: study comes after completion. The explain-backs of exercise
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
 ## Changes to this checklist
+
+- **22 Dec 2026 (R6 parked):** Harshan parked the ship post (R6) for later; it stays Pending, and v1 isn't
+  COMPLETE until it's posted. Release gate item 7 asked for the post the same day as the tag and public; that
+  part isn't met, and the gate is left as written. R5 checked again the same day: the repo is public.
+  **No count changes: 48 of 49 (98%).**
 
 - **22 Dec 2026 (release day: the scan, the tag, public):** The history scan ran on the final history (`main` at
   1720599) right before going public, the Actions logs with it: clean (**R3 Complete**). Harshan approved the tag:
