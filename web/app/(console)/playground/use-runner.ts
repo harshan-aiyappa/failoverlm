@@ -54,8 +54,8 @@ export function useRunner() {
           const requestId = response.headers.get("x-request-id");
           updateRun(id, (run) => ({ ...run, requestId, httpStatus: response.status }));
           if (!response.ok || response.body === null) {
-            const payload = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-            const message = explainRefusal(response.status, payload?.error?.message ?? response.statusText, response.headers.get("retry-after"));
+            const payload = (await response.json().catch(() => null)) as { error?: { message?: string; code?: string } } | null;
+            const message = explainRefusal(response.status, payload?.error?.message ?? response.statusText, response.headers.get("retry-after"), payload?.error?.code);
             updateRun(id, (run) => failRun(run, at(), message, response.status));
             toast.error(`The gateway said ${response.status}`, { description: message });
             return;

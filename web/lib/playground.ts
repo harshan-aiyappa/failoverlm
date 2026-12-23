@@ -89,8 +89,58 @@ export function humanReason(reason: string): string {
   return REASONS[reason] ?? reason.replaceAll("_", " ");
 }
 
-/** What a non-200 answer means for the person at the keyboard, in one line. */
-export function explainRefusal(status: number, message: string, retryAfter: string | null): string {
+const resetStamp = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+/** "24 Dec, 05:30", in the machine's time zone, with the punctuation fixed for the same reason as timestamp(). */
+export function resetTime(iso: string): string {
+  const part = Object.fromEntries(resetStamp.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
+  return `${part.day} ${part.month}, ${part.hour}:${part.minute}`;
+}
+
+/**
+ * What a non-200 answer means for the person at the keyboard, in one line. The gateway's error code says
+ * which refusal it is, so the words can name the field to change; the gateway's own message is the
+ * fallback when the code is missing or new, and the text the sentences are built from.
+ */
+export function explainRefusal(status: number, message: string, retryAfter: string | null, code?: string): string {
+  switch (code) {
+    case "gateway_unreachable":
+      return `The console couldn't reach the gateway: ${message}. Send again once it's up.`;
+    case "missing_api_key":
+      return "This gateway asks for a tenant key. Paste one into Key, under More options.";
+    case "invalid_api_key":
+      return "The gateway didn't accept this key: it's wrong, revoked or expired. Check Key, or make a new one with npm run keys -- create.";
+    case "budget_exhausted": {
+      // "the budget for feature demo/summarise is used up; it resets at <ISO>: <one skip per target>"
+      const [, scope, name, resetsAt] = /^the budget for (tenant|feature) (\S+) is used up; it resets at (\d{4}-\d{2}-\d{2}T[\d:.]+Z)/.exec(message) ?? [];
+      if (scope && name && resetsAt && !Number.isNaN(Date.parse(resetsAt))) {
+        return `Over budget: ${scope} ${name} has used its daily cap. It resets ${resetTime(resetsAt)}. A smaller Max tokens may still fit: each request holds its largest possible cost.`;
+      }
+      break;
+    }
+    case "rate_limited": {
+      const perMinute = /may send (\d+) requests? a minute/.exec(message)?.[1];
+      if (perMinute !== undefined) {
+        const wait = retryAfter ? ` Try again in ${retryAfter} s.` : "";
+        return `Too many requests: this key may send ${perMinute} ${perMinute === "1" ? "request" : "requests"} a minute.${wait}`;
+      }
+      break;
+    }
+    case "tenant_mismatch": {
+      const owner = /tenant "([^"]+)"/.exec(message)?.[1];
+      if (owner !== undefined) return `Not allowed: this key belongs to tenant ${owner}, and Tenant can't change that. Clear Tenant, or use a key made for that tenant.`;
+      break;
+    }
+    case "route_not_allowed": {
+      const route = /route "([^"]*)"/.exec(message)?.[1];
+      if (route !== undefined) return `Not allowed: this key can't use route ${route}. Pick a route the key allows, or use another key.`;
+      break;
+    }
+    case "unknown_tenant": {
+      const tenant = /tenant "([^"]+)"/.exec(message)?.[1];
+      if (tenant !== undefined) return `Not allowed: tenant ${tenant} has no budget in the gateway's config. Use a tenant listed on Budgets.`;
+      break;
+    }
+  }
   switch (status) {
     case 400:
       return `The request wasn't accepted: ${message}`;

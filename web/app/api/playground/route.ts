@@ -8,8 +8,9 @@ export const dynamic = "force-dynamic";
 /** Headers of the gateway's answer that the playground shows; nothing else passes back. */
 const PASS_BACK = ["content-type", "x-request-id", "retry-after", "www-authenticate"];
 
-function consoleError(status: number, message: string): Response {
-  return json({ error: { message, type: "console_error" } }, status);
+/** The console's own refusals, shaped like the gateway's; a code lets the playground word them. */
+function consoleError(status: number, message: string, code?: string): Response {
+  return json({ error: { message, type: "console_error", ...(code ? { code } : {}) } }, status);
 }
 
 /**
@@ -44,7 +45,9 @@ export async function POST(request: Request): Promise<Response> {
     upstream = await forwardChat(env.FAILOVERLM_GATEWAY_URL, { request: parsed.data, authorization, signal: request.signal });
   } catch (error) {
     if (request.signal.aborted) return new Response(null, { status: 499 });
-    return consoleError(502, `the gateway is ${networkReason(error)}`);
+    // The gateway itself didn't answer, so no model was tried: a code of its own keeps the playground
+    // from saying "no model could answer".
+    return consoleError(502, networkReason(error), "gateway_unreachable");
   }
   const headers = new Headers({ "cache-control": "no-store" });
   for (const name of PASS_BACK) {

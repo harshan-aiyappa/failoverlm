@@ -51,6 +51,8 @@ describe("playground", () => {
     vi.stubEnv("FAILOVERLM_GATEWAY_URL", "http://127.0.0.1:9");
     const res = await playground(post("/api/playground", message));
     expect(res.status).toBe(502);
+    // Its own code, so the playground says the gateway is down rather than that no model could answer.
+    expect(await res.json()).toMatchObject({ error: { code: "gateway_unreachable", type: "console_error" } });
   });
 });
 

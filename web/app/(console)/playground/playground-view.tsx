@@ -35,7 +35,7 @@ const formSchema = z.object({
   maxTokens: z.number({ error: "A whole number, 1 to 4,096" }).int("A whole number, 1 to 4,096").min(1, "A whole number, 1 to 4,096").max(4_096, "A whole number, 1 to 4,096"),
   tenant: payer,
   feature: payer,
-  key: z.string().trim().refine((value) => value === "" || KEY_PATTERN.test(value), "A FailoverLM key: flm_live_ and 43 characters"),
+  key: z.string().trim().refine((value) => value === "" || KEY_PATTERN.test(value), "That isn't a whole key: a key is flm_live_ and 43 more characters"),
 });
 
 const MODE_LABEL: Record<(typeof BREAK_MODES)[number], string> = {

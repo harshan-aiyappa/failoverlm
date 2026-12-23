@@ -34,6 +34,8 @@ describe("DataState", () => {
   it("shows the source's error with a retry", () => {
     render(<DataState query={query<number>({ data: { state: "error", source: "prometheus", message: "query timed out" } })}>{() => <p>never</p>}</DataState>);
     expect(screen.getByText("query timed out")).toBeInTheDocument();
+    // A refused connection lands here too, so the title mustn't say Prometheus answered.
+    expect(screen.getByText("No numbers from Prometheus")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /try again|retry/i })).toBeInTheDocument();
   });
 

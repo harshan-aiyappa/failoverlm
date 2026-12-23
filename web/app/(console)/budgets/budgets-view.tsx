@@ -131,28 +131,38 @@ export function BudgetsView() {
   );
 }
 
-/** The window's budget refusals; without `m` (still loading) the same tile and cards with placeholders. */
+/**
+ * The window's budget refusals; without `m` (still loading) the same tile and cards with placeholders.
+ * The tile counts refused requests (402s). The charts count skipped attempts, the only count that names
+ * the cap: a refused request skips every target on its route, so it appears once per target there.
+ */
 function Refusals({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }) {
   const lines = m ? toLines(m.series.denialsPerMinute, "scope") : [];
   const bars = m ? toBars(m.breakdowns.denials, ["route", "scope"]) : [];
   const source = meta?.source ?? "pending";
+  const refused = m?.stats.refused ?? 0;
   const denials = m?.stats.denials ?? 0;
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,1fr)]">
-      <StatTile label="Requests refused" value={m ? count(denials) : null} hint={`over a cap, last ${range}`} tone={denials > 0 ? "warn" : undefined} />
+      <StatTile
+        label="Requests refused"
+        value={m ? count(refused) : null}
+        hint={m && denials > 0 ? `over a cap, last ${range} · ${count(denials)} attempts skipped` : `over a cap, last ${range}`}
+        tone={refused > 0 ? "warn" : undefined}
+      />
       <ChartCard
-        title="Refusals a minute"
-        description="By the cap that refused: tenant or feature"
+        title="Attempts skipped a minute"
+        description="By the cap that refused: tenant or feature. A refused request skips each target on its route"
         source={source}
-        chart={m === undefined ? <PlotLoading height={PLOT} /> : hasPoints(lines) ? <TimeSeries lines={lines} format={perMinute} height={PLOT} label="Budget refusals a minute by scope" /> : <Quiet />}
+        chart={m === undefined ? <PlotLoading height={PLOT} /> : hasPoints(lines) ? <TimeSeries lines={lines} format={perMinute} height={PLOT} label="Attempts skipped for budget a minute, by cap" /> : <Quiet />}
         table={<SeriesTable lines={lines} format={perMinute} />}
       />
       <ChartCard
-        title="Refusals by route"
+        title="Attempts skipped, by route"
         description="Route · cap"
         source={source}
-        chart={m === undefined ? <PlotLoading height={PLOT} /> : bars.length > 0 ? <Bars bars={bars} format={count} tone="warn" label="Budget refusals by route and scope" /> : <Quiet />}
-        table={<BarsTable bars={bars} format={count} labelHeader="Route · cap" valueHeader="Refused" />}
+        chart={m === undefined ? <PlotLoading height={PLOT} /> : bars.length > 0 ? <Bars bars={bars} format={count} tone="warn" label="Attempts skipped for budget, by route and cap" /> : <Quiet />}
+        table={<BarsTable bars={bars} format={count} labelHeader="Route · cap" valueHeader="Skipped" />}
       />
     </div>
   );

@@ -59,10 +59,12 @@ export function DataState<T>({
     case "not_connected":
       return <NotConnected reason={body.reason} howToConnect={body.howToConnect} />;
     case "error":
+      // The title doesn't say the source answered: a refused or silent connection lands here too, and the
+      // message underneath says which it was.
       return (
         <Alert variant="destructive">
           <AlertTriangle aria-hidden="true" />
-          <AlertTitle>{body.source === "prometheus" ? "Prometheus answered with an error" : "The source answered with an error"}</AlertTitle>
+          <AlertTitle>{body.source === "prometheus" ? "No numbers from Prometheus" : "This source couldn't be read"}</AlertTitle>
           <AlertDescription>
             <p className="break-words">{body.message}</p>
             <RetryButton onRetry={() => void query.refetch()} busy={query.isFetching} />

@@ -107,6 +107,9 @@ export const QUERIES: Record<MetricView, QuerySet> = {
   },
   budgets: {
     stats: {
+      // Requests the gateway answered with 402. A refused request skips every target on its route, and
+      // each skip is one budget denial (an attempt), so the two counts differ by the route's length.
+      refused: total("failoverlm_requests_total", undefined, '{outcome="budget_exhausted"}'),
       denials: total("failoverlm_budget_denials_total"),
     },
     breakdowns: {
