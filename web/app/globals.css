@@ -248,6 +248,8 @@
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    /* Without this a staggered card (fill: both) stays invisible for its delay, up to 300 ms. */
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
@@ -260,6 +262,7 @@ html[data-motion="reduce"] *,
 html[data-motion="reduce"] ::before,
 html[data-motion="reduce"] ::after {
   animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
@@ -287,6 +290,8 @@ html[data-motion="reduce"] ::after {
 }
 html {
   scrollbar-width: none;
+  /* The sticky header is 3.5 rem: an item focused by keyboard is never left under it (WCAG 2.4.11). */
+  scroll-padding-top: 4.5rem;
 }
 html::-webkit-scrollbar {
   display: none;

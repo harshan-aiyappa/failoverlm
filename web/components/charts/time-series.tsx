@@ -54,6 +54,9 @@ export function TimeSeries({
           ? {
               // One row, paged when the names don't fit, so it never runs into the plot.
               type: "scroll",
+              // A legend that hides a series on click is a mouse-only control (WCAG 2.1.1); the
+              // table view is the way to read one series.
+              selectedMode: false,
               top: 0,
               left: 0,
               right: 0,
@@ -69,6 +72,7 @@ export function TimeSeries({
           : { show: false },
         tooltip: {
           trigger: "axis",
+          confine: true,
           backgroundColor: theme.popover,
           borderColor: theme.border,
           textStyle: { color: theme.ink, fontSize: 12 },

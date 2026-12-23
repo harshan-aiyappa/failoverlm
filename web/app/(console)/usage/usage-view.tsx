@@ -78,6 +78,7 @@ function Window({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard
+          level={3}
           title="Spend an hour, by model"
           description="The rate over the window, in dollars an hour"
           source={source}
@@ -85,6 +86,7 @@ function Window({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }
           table={<SeriesTable lines={spendLines} format={perHour} />}
         />
         <ChartCard
+          level={3}
           title="Tokens a minute"
           description="Input and output"
           source={source}
@@ -92,18 +94,21 @@ function Window({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }
           table={<SeriesTable lines={tokenLines} format={perMinute} />}
         />
         <ChartCard
+          level={3}
           title="Spend by model"
           source={source}
           chart={bars(spendByModel, <Bars bars={spendByModel} format={usd} label="Spend by provider and model" />, "spend", 3)}
           table={<BarsTable bars={spendByModel} format={usd} labelHeader="Provider · model" valueHeader="Spend" />}
         />
         <ChartCard
+          level={3}
           title="Spend by route"
           source={source}
           chart={bars(spendByRoute, <Bars bars={spendByRoute} format={usd} label="Spend by route" />, "spend", 2)}
           table={<BarsTable bars={spendByRoute} format={usd} labelHeader="Route" valueHeader="Spend" />}
         />
         <ChartCard
+          level={3}
           className="lg:col-span-2"
           title="Tokens by model"
           description="Model · input or output"

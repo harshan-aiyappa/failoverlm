@@ -143,7 +143,7 @@ const EMPTY: CreateKeyInput = { tenant: "", routes: [], rate: "", label: "", exp
 
 function CreateKeyForm({ routes }: { routes: string[] }) {
   const schema = useMemo(() => createKeySchema(routes), [routes]);
-  const form = useForm<CreateKeyInput>({ resolver: zodResolver(schema), defaultValues: EMPTY, mode: "onChange" });
+  const form = useForm<CreateKeyInput>({ resolver: zodResolver(schema), defaultValues: EMPTY, mode: "onTouched" });
   const values = useWatch({ control: form.control });
   const parsed = schema.safeParse({ ...EMPTY, ...values });
   const errors = form.formState.errors;
@@ -192,13 +192,16 @@ function CreateKeyForm({ routes }: { routes: string[] }) {
           <FieldError errors={[errors.label]} />
         </Field>
       </FieldGroup>
-      <div aria-live="polite">
-        {parsed.success ? (
-          <CopyCommand command={createKeyCommand(parsed.data)} label="Command to make the key" />
-        ) : (
-          <p className="rounded-lg border border-dashed px-3 py-2.5 text-sm text-muted-foreground">Name a tenant (and fix anything marked) to get the command.</p>
-        )}
-      </div>
+      {/* Not a live region around the command, which re-read it on every keystroke: one short line
+          that changes only when the command appears or goes. */}
+      <p role="status" className="sr-only">
+        {parsed.success ? "The command is ready, below." : ""}
+      </p>
+      {parsed.success ? (
+        <CopyCommand command={createKeyCommand(parsed.data)} label="Command to make the key" />
+      ) : (
+        <p className="rounded-lg border border-dashed px-3 py-2.5 text-sm text-muted-foreground">Name a tenant (and fix anything marked) to get the command.</p>
+      )}
       <div className="flex justify-end">
         <Button type="button" variant="ghost" size="sm" onClick={() => form.reset(EMPTY)}>
           Clear

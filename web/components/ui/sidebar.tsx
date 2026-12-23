@@ -30,6 +30,8 @@ const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
+/** The id of the console's <nav>, which the menu button controls (aria-controls). */
+const SIDEBAR_NAV_ID = "console-nav"
 
 type SidebarContextProps = {
   state: "expanded" | "collapsed"
@@ -278,12 +280,14 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar()
+  const { toggleSidebar, isMobile, open, openMobile } = useSidebar()
 
   return (
     <Button
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
+      aria-expanded={isMobile ? openMobile : open}
+      aria-controls={SIDEBAR_NAV_ID}
       variant="ghost"
       size="icon-sm"
       className={cn(className)}
@@ -294,7 +298,7 @@ function SidebarTrigger({
       {...props}
     >
       <PanelLeftIcon />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">Navigation</span>
     </Button>
   )
 }
@@ -324,9 +328,11 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   )
 }
 
-function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+// A <div>, not the kit's <main>: the page's own <main id="main"> sits inside it, and two nested mains
+// leave the header without its banner role.
+function SidebarInset({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <main
+    <div
       data-slot="sidebar-inset"
       className={cn(
         "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
@@ -698,6 +704,7 @@ function SidebarMenuSubButton({
 }
 
 export {
+  SIDEBAR_NAV_ID,
   Sidebar,
   SidebarContent,
   SidebarFooter,

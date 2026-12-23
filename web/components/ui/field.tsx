@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo } from "react"
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useState } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
@@ -69,19 +69,57 @@ const fieldVariants = cva(
   }
 )
 
+/**
+ * Ties a field's hint and error to its control. FieldDescription and FieldError say when they are on
+ * screen; Input, Textarea and SelectTrigger read `describedBy` and set aria-describedby, so a screen
+ * reader hears the hint and the error when the control takes focus, not only when the error appears.
+ */
+type FieldPart = "description" | "error"
+const FieldContext = createContext<{
+  id: (part: FieldPart) => string
+  show: (part: FieldPart, shown: boolean) => void
+  describedBy: string | undefined
+} | null>(null)
+
+/** The ids of this field's hint and error, when they're shown; undefined outside a Field. */
+function useFieldDescribedBy(): string | undefined {
+  return useContext(FieldContext)?.describedBy
+}
+
+function useFieldPart(part: FieldPart, shown: boolean): string | undefined {
+  const field = useContext(FieldContext)
+  const show = field?.show
+  useLayoutEffect(() => {
+    if (!show || !shown) return
+    show(part, true)
+    return () => show(part, false)
+  }, [show, part, shown])
+  return field?.id(part)
+}
+
 function Field({
   className,
   orientation = "vertical",
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof fieldVariants>) {
+  const base = useId()
+  const [shown, setShown] = useState<Record<FieldPart, boolean>>({ description: false, error: false })
+  const show = useCallback((part: FieldPart, value: boolean) => setShown((now) => (now[part] === value ? now : { ...now, [part]: value })), [])
+  const context = useMemo(() => {
+    const id = (part: FieldPart) => `${base}-${part}`
+    const ids = (["description", "error"] as const).filter((part) => shown[part]).map(id)
+    return { id, show, describedBy: ids.length > 0 ? ids.join(" ") : undefined }
+  }, [base, show, shown])
   return (
-    <div
-      role="group"
-      data-slot="field"
-      data-orientation={orientation}
-      className={cn(fieldVariants({ orientation }), className)}
-      {...props}
-    />
+    <FieldContext.Provider value={context}>
+      <div
+        role="group"
+        data-slot="field"
+        data-orientation={orientation}
+        className={cn(fieldVariants({ orientation }), className)}
+        {...props}
+      />
+    </FieldContext.Provider>
   )
 }
 
@@ -129,8 +167,10 @@ function FieldTitle({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function FieldDescription({ className, ...props }: React.ComponentProps<"p">) {
+  const id = useFieldPart("description", true)
   return (
     <p
+      id={id}
       data-slot="field-description"
       className={cn(
         "text-left text-sm leading-normal font-normal text-muted-foreground group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-1.5",
@@ -207,6 +247,7 @@ function FieldError({
       </ul>
     )
   }, [children, errors])
+  const id = useFieldPart("error", Boolean(content))
 
   if (!content) {
     return null
@@ -214,6 +255,7 @@ function FieldError({
 
   return (
     <div
+      id={id}
       role="alert"
       data-slot="field-error"
       className={cn("text-sm font-normal text-destructive", className)}
@@ -235,4 +277,5 @@ export {
   FieldSet,
   FieldContent,
   FieldTitle,
+  useFieldDescribedBy,
 }

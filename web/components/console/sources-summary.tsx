@@ -24,7 +24,8 @@ export function SourcesSummary({ fixtures }: { fixtures: boolean }) {
     ["Config", data?.config],
   ];
   return (
-    <div className="relative rounded-md p-2 text-xs hover:bg-sidebar-accent has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-sidebar-ring">
+    // A named region: outside the nav, the sidebar's status would otherwise sit in no landmark at all.
+    <section aria-label="Data sources" className="relative rounded-md p-2 text-xs hover:bg-sidebar-accent has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-sidebar-ring">
       {/* The heading is the link; ::after stretches it over the card so the whole card is the target. */}
       <Link href="/settings#sources" className="mb-1.5 block font-medium text-sidebar-foreground outline-none after:absolute after:inset-0 after:rounded-md">
         Data sources
@@ -38,6 +39,6 @@ export function SourcesSummary({ fixtures }: { fixtures: boolean }) {
         ))}
         {fixtures ? <li className="pt-1 font-medium text-warn">Fixtures on: some pages show synthetic data</li> : null}
       </ul>
-    </div>
+    </section>
   );
 }

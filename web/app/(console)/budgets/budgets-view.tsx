@@ -151,6 +151,7 @@ function Refusals({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta
         tone={refused > 0 ? "warn" : undefined}
       />
       <ChartCard
+        level={3}
         title="Attempts skipped a minute"
         description="By the cap that refused: tenant or feature. A refused request skips each target on its route"
         source={source}
@@ -158,6 +159,7 @@ function Refusals({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta
         table={<SeriesTable lines={lines} format={perMinute} />}
       />
       <ChartCard
+        level={3}
         title="Attempts skipped, by route"
         description="Route · cap"
         source={source}

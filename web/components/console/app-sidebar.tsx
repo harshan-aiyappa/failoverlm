@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  SIDEBAR_NAV_ID,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -26,6 +27,8 @@ export function AppSidebar({ fixtures }: { fixtures: boolean }) {
   const { isMobile, closeMobileForNavigation } = useSidebar();
   return (
     <Sidebar collapsible="icon" variant="sidebar">
+      {/* The home link and the page links are one navigation landmark; the status card below is its own region. */}
+      <nav id={SIDEBAR_NAV_ID} aria-label="Console" className="flex min-h-0 flex-1 flex-col">
       <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-3">
         <Link href="/" className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:[&_[data-wordmark]]:sr-only">
           <Wordmark />
@@ -52,6 +55,7 @@ export function AppSidebar({ fixtures }: { fixtures: boolean }) {
           </SidebarGroup>
         ))}
       </SidebarContent>
+      </nav>
       <SidebarFooter className="border-t border-sidebar-border group-data-[collapsible=icon]:hidden">
         <SourcesSummary fixtures={fixtures} />
       </SidebarFooter>

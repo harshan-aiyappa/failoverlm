@@ -43,6 +43,7 @@ export function OverviewView() {
       <section aria-labelledby="routes" className="mt-6">
         <Panel
           title="Routes"
+          headingId="routes"
           description="The order each route tries its targets in"
           source={config.data?.state === "ok" ? "config" : undefined}
           actions={
@@ -51,7 +52,6 @@ export function OverviewView() {
             </Link>
           }
         >
-          <h2 id="routes" className="sr-only">Routes</h2>
           <DataState query={config} compactGap>
             {(c) => (
               <ul className="space-y-4">
@@ -77,6 +77,16 @@ const PLOT = 240;
  * The window's numbers. Without `m` (still loading) it draws the same tiles and cards with
  * placeholders where the numbers go, so nothing on the page moves when they arrive.
  */
+/**
+ * Says in words whether the window meets the SLO, so the colour isn't the only cue (WCAG 1.4.1), and
+ * that the SLO itself is judged over a longer window than the one on screen.
+ */
+export function sloHint(good: number | null | undefined): string {
+  if (good === undefined) return `The SLO is ${percent(SLO.goodRatio, 1)} of requests over ${SLO.window}.`;
+  if (good === null) return "No good or bad requests in this window.";
+  return `${good >= SLO.goodRatio ? "Meets" : "Below"} the ${percent(SLO.goodRatio, 1)} SLO in this window. The SLO is judged over ${SLO.window} (${SLO.source}).`;
+}
+
 function Traffic({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }) {
   const sliLines = m ? toLines(m.series.requestsBySli, "sli", { good: "good", bad: "bad" }) : [];
   const failoverLines = m ? toLines(m.series.failoversByReason, "reason") : [];
@@ -93,7 +103,7 @@ function Traffic({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta 
           label="Went well (SLI)"
           value={m ? percent(good, 2) : null}
           tone={good === null || good === undefined ? undefined : good >= SLO.goodRatio ? "good" : "bad"}
-          hint={`good ÷ (good + bad); the SLO (${SLO.source}) is ${percent(SLO.goodRatio, 1)} over ${SLO.window}`}
+          hint={sloHint(good)}
         />
         <StatTile label="Mid-answer failovers" value={m ? count(m.stats.failovers ?? 0) : null} tone="failover" hint={FAILOVER_HINT} />
         <StatTile label="Fallbacks" value={m ? count(m.stats.fallbacks ?? 0) : null} hint={FALLBACK_HINT} />
@@ -103,6 +113,7 @@ function Traffic({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta 
       {m ? <FailedQueries failed={m.failed} /> : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard
+          level={3}
           title="Requests a minute, by SLI class"
           description="Good, bad and excluded (refused by the gateway, or the caller left)"
           source={source}
@@ -110,6 +121,7 @@ function Traffic({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta 
           table={<SeriesTable lines={sliLines} format={perMinute} />}
         />
         <ChartCard
+          level={3}
           title="Mid-answer failovers a minute, by reason"
           description="Why the model that was answering stopped"
           source={source}
@@ -117,12 +129,14 @@ function Traffic({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta 
           table={<SeriesTable lines={failoverLines} format={perMinute} />}
         />
         <ChartCard
+          level={3}
           title="Time to first token, p95, by model"
           source={source}
           chart={plot(hasPoints(ttftLines), <TimeSeries lines={ttftLines} format={ms} label="Time to first token p95 by model" />, <NoData />)}
           table={<SeriesTable lines={ttftLines} format={ms} />}
         />
         <ChartCard
+          level={3}
           title="How requests ended"
           description="Chat and prompt runs, by outcome"
           source={source}

@@ -824,3 +824,33 @@ On the final code of this change, with the stack back to keys off:
 - Vitest: 17 files, **90 of 90**, 0 skipped (82 before: the new tests are in `playground.test.ts`, `api-routes.test.ts`, `components.test.tsx`, `prometheus.test.ts` and the new `budgets-view.test.tsx`).
 - `web` typecheck and lint: 0 errors, 0 problems. Production build: passes.
 - The gateway's code (`src/`) is unchanged, so the root suite wasn't re-run (653 of 653 on 22 Dec).
+
+## 18. P2 and P3 review findings
+
+**Started:** 23 Dec 2026. The 58 lower-priority findings of the three UI role reviews (§14), fixed in batches. Each batch ends with the four-project Playwright run, Vitest, typecheck and lint, and is its own local commit. Each fix has a regression test in `e2e/review-p2.spec.ts` or a Vitest file, named by its finding (a11y-N, ux-N, visual-N: the number in that review). Each new browser test was run against the code before the fix, and failed there.
+
+### 18.1 Tracker
+
+| Review | Open at the start | Fixed | Still open |
+|---|---|---|---|
+| Accessibility and performance | 15 | 10 | 5 |
+| UX | 22 | 1 | 21 |
+| Visual | 21 | 0 | 21 |
+| **Total** | **58** | **11** | **47** |
+
+### 18.2 Batch 1: structure and accessibility
+
+| Finding | Fix | Test |
+|---|---|---|
+| a11y-10 Landmarks and headings | The sidebar inset is a `div`, so the page has one `main` and the header is a banner. One `nav` ("Console") holds the home link and the page links; the sidebar's data-source card is a named region. Panel titles are `h2`, and `h3` inside a section with its own `h2`. The palette's hidden title is inside its dialog | axe structure rules on all 10 pages: one main, one banner, a named nav, headings in order |
+| a11y-11 The nav toggle hides its state | `aria-expanded` and `aria-controls` on the menu button; its name is "Navigation" | Toggles, and names the nav |
+| a11y-12 Field hints and errors not linked | The field kit links each hint and error to its control (`aria-describedby`); the prompt has `aria-keyshortcuts`; the break form's error is under its own field | Accessible descriptions in the browser; `fields.test.tsx` |
+| a11y-13 Live regions on every keystroke (Keys) | No live region around the command; one status line that changes only when the command appears; errors after a field is left (`onTouched`); copy commands named on a `figure` | No `aria-live` in the form; the status line; the figure |
+| a11y-14 Playground focus | Send is `aria-disabled` while streaming; focus moves to Stop and back; the shortcut doesn't start a second run | Keyboard run: focus on Stop, back on Send, one run |
+| a11y-15 Mouse-only chart controls | Legends don't hide series; tooltips stay inside the chart; Escape closes a tooltip | A legend click leaves every series drawn |
+| a11y-16 and ux-4 SLO pass or fail by colour only | The tile says "Meets" or "Below" the 99.5% SLO in this window, and that the SLO is judged over 30 days | Tile text; `fields.test.tsx` › sloHint |
+| a11y-17 Cut off at 320 px | The phone list's target line wraps | At 320 px, not cut off |
+| a11y-24 Reduced-motion gaps | Animation delays reset under reduced motion. The smooth scroll already checked the setting | — (CSS) |
+| a11y-25 Smaller announcement and focus issues | "Sending to <route>…" announced; a failure announced once; no toast repeating the armed line; the break form's failure inline; loading is a status with words; the pager's ends keep focus; the failover marker's details are in the text; `scroll-padding-top` under the sticky header | Pager focus at the last page; loading status; `fields.test.tsx` › Pager |
+
+**After batch 1:** Playwright, four projects, **179 of 179** (7.8 min; 146 before plus 11 new tests in three projects); Vitest **94 of 94** in 18 files; typecheck and lint clean.

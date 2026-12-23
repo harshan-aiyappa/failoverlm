@@ -3,9 +3,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { cn } from "cn";
 import { ChevronDown, CircleStop, Send, Trash2, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { toast } from "sonner";
 import { z } from "zod";
 import { DataState, NotConnected } from "@/components/console/data-state";
 import { EmptyPlot } from "@/components/console/empty-plot";
@@ -151,8 +150,32 @@ function RunForm({ routes, streaming, onSend, onStop }: { routes: string[]; stre
   const errors = form.formState.errors;
   const moreHasError = Boolean(errors.system || errors.maxTokens || errors.tenant || errors.feature || errors.key);
   const [more, setMore] = useState(false);
+  // Send stays focusable while a stream runs (aria-disabled, not disabled), so focus isn't dropped to the
+  // page. If Send had focus, it moves to Stop when the stream starts, and back to Send when Stop goes.
+  const sendRef = useRef<HTMLButtonElement>(null);
+  const stopRef = useRef<HTMLButtonElement>(null);
+  const stopHadFocus = useRef(false);
+  useEffect(() => {
+    if (streaming) {
+      if (document.activeElement === sendRef.current) stopRef.current?.focus();
+    } else if (stopHadFocus.current) {
+      stopHadFocus.current = false;
+      if (document.activeElement === null || document.activeElement === document.body) sendRef.current?.focus();
+    }
+  }, [streaming]);
+  const submit = form.handleSubmit((values) => onSend(values));
   return (
-    <form noValidate onSubmit={form.handleSubmit((values) => onSend(values))} className="space-y-4">
+    <form
+      noValidate
+      onSubmit={(event) => {
+        if (streaming) {
+          event.preventDefault();
+          return;
+        }
+        void submit(event);
+      }}
+      className="space-y-4"
+    >
       <FieldGroup className="gap-4">
         <Field data-invalid={errors.route !== undefined || undefined}>
           <FieldLabel htmlFor="pg-route">Route</FieldLabel>
@@ -183,10 +206,12 @@ function RunForm({ routes, streaming, onSend, onStop }: { routes: string[]; stre
             rows={4}
             className="min-h-24 resize-y"
             aria-invalid={errors.prompt !== undefined}
+            aria-keyshortcuts="Meta+Enter Control+Enter"
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
-                void form.handleSubmit((values) => onSend(values))();
+                // While a stream runs, a second send would abort it.
+                if (!streaming) void submit();
               }
             }}
             {...form.register("prompt")}
@@ -237,11 +262,18 @@ function RunForm({ routes, streaming, onSend, onStop }: { routes: string[]; stre
       </Collapsible>
       <div className="flex items-center justify-end gap-2">
         {streaming ? (
-          <Button type="button" variant="outline" onClick={onStop}>
+          <Button
+            ref={stopRef}
+            type="button"
+            variant="outline"
+            onClick={onStop}
+            onFocus={() => (stopHadFocus.current = true)}
+            onBlur={() => (stopHadFocus.current = false)}
+          >
             <CircleStop aria-hidden="true" /> Stop
           </Button>
         ) : null}
-        <Button type="submit" disabled={streaming}>
+        <Button ref={sendRef} type="submit" aria-disabled={streaming || undefined} className="aria-disabled:pointer-events-none aria-disabled:opacity-50">
           {streaming ? <Spinner aria-hidden="true" /> : <Send aria-hidden="true" />}
           {streaming ? "Streaming…" : "Send"}
         </Button>
@@ -255,11 +287,13 @@ function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string
   const [mode, setMode] = useState<(typeof BREAK_MODES)[number]>("stall");
   const [after, setAfter] = useState("12");
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const afterNumber = Number(after);
   const afterValid = /^\d+$/.test(after) && afterNumber >= 0 && afterNumber <= 200;
   if (models.length === 0) return <p className="text-sm text-muted-foreground">No route in the config uses a local model.</p>;
   async function arm() {
     setBusy(true);
+    setFailure(null);
     try {
       const response = await fetch("/api/local-stack/scenario", {
         method: "POST",
@@ -269,10 +303,11 @@ function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? `the console answered ${response.status}`);
       const label = mode === "none" ? `${model} answers normally next` : `${model}'s next answer: ${MODE_LABEL[mode].toLowerCase()} after ${afterNumber} tokens`;
+      // Said once, by the line next to the button; no toast repeating it.
       onArmed(label);
-      toast.success("Set for the next request", { description: label });
     } catch (error) {
-      toast.error("Couldn't set it", { description: error instanceof Error ? error.message : String(error) });
+      // Inline, not a toast that's gone in 4 s.
+      setFailure(`Couldn't arm the break: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setBusy(false);
     }
@@ -298,6 +333,7 @@ function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string
         <Field data-invalid={!afterValid || undefined}>
           <FieldLabel htmlFor="brk-after">After tokens</FieldLabel>
           <Input id="brk-after" inputMode="numeric" value={after} onChange={(event) => setAfter(event.target.value)} aria-invalid={!afterValid} disabled={mode === "none"} />
+          {!afterValid ? <FieldError>A whole number, 0 to 200</FieldError> : null}
         </Field>
       </div>
       <Field>
@@ -314,12 +350,16 @@ function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string
             ))}
           </SelectContent>
         </Select>
-        {!afterValid ? <FieldError>A whole number, 0 to 200</FieldError> : null}
       </Field>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p aria-live="polite" className="min-w-0 text-xs text-failover">
           {armed}
         </p>
+        {failure ? (
+          <p role="alert" className="w-full text-xs text-bad">
+            {failure}
+          </p>
+        ) : null}
         <Button type="button" variant="outline" onClick={() => void arm()} disabled={busy || !afterValid}>
           {busy ? <Spinner aria-hidden="true" /> : <Zap aria-hidden="true" />}
           {mode === "none" ? "Set" : "Break it"}
@@ -390,6 +430,9 @@ function Answer({ run }: { run: PlaygroundRun }) {
                       title={`${segment.handover.from} ${humanReason(segment.handover.reason)}; ${segment.handover.to} carried on (${segment.handover.method}) after ${segment.handover.seenChars} characters`}
                     >
                       ⇢ {segment.model}
+                      <span className="sr-only">
+                        : {segment.handover.from} {humanReason(segment.handover.reason)}, and {segment.handover.to} carried on from here.
+                      </span>
                     </motion.span>
                   ) : null}
                   {run.text.slice(segment.from, end)}
@@ -401,9 +444,8 @@ function Answer({ run }: { run: PlaygroundRun }) {
         )}
       </div>
       {run.error ? (
-        <p role="alert" className="rounded-md border border-bad/40 bg-bad-tint px-3 py-2 text-sm text-bad">
-          {run.error}
-        </p>
+        // Not role="alert": the status line below already announces the failure once.
+        <p className="rounded-md border border-bad/40 bg-bad-tint px-3 py-2 text-sm text-bad">{run.error}</p>
       ) : null}
       <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
         {run.usage ? (
@@ -433,7 +475,15 @@ function Answer({ run }: { run: PlaygroundRun }) {
       </dl>
       {/* One short line for screen readers when something worth hearing happens, not every word. */}
       <p className="sr-only" aria-live="polite">
-        {run.status === "done" ? "Answer complete." : run.status === "failed" ? `Failed. ${run.error ?? ""}` : run.status === "stopped" ? "Stopped." : lastFailover ? `${lastFailover.label}: another model took over.` : ""}
+        {run.status === "done"
+          ? "Answer complete."
+          : run.status === "failed"
+            ? `Failed. ${run.error ?? ""}`
+            : run.status === "stopped"
+              ? "Stopped."
+              : lastFailover
+                ? `${lastFailover.label}: another model took over.`
+                : `Sending to ${run.route}…`}
       </p>
     </div>
   );

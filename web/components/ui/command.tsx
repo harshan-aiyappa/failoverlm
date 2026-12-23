@@ -51,10 +51,6 @@ function CommandDialog({
   const returnTo = React.useRef<HTMLElement | null>(null)
   return (
     <Dialog {...props}>
-      <DialogHeader className="sr-only">
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
       <DialogContent
         className={cn(
           "top-1/3 translate-y-0 overflow-hidden rounded-xl! p-0",
@@ -72,6 +68,11 @@ function CommandDialog({
           }
         }}
       >
+        {/* Inside the dialog: outside it, the hidden title was a heading on every page. */}
+        <DialogHeader className="sr-only">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
         {children}
       </DialogContent>
     </Dialog>

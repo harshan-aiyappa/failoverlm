@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { cn } from "cn"
+import { useFieldDescribedBy } from "@/components/ui/field"
 import { Select as SelectPrimitive } from "radix-ui"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
@@ -38,8 +39,10 @@ function SelectTrigger({
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: "sm" | "default"
 }) {
+  const describedBy = useFieldDescribedBy()
   return (
     <SelectPrimitive.Trigger
+      aria-describedby={describedBy}
       data-slot="select-trigger"
       data-size={size}
       className={cn(

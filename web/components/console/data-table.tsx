@@ -161,16 +161,19 @@ export function DataTable<Row extends object>({ columns, data, label, searchLabe
   );
 }
 
+const PAGER_OFF = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+
 export function Pager({ page, pages, onPrevious, onNext, canPrevious, canNext }: { page: number; pages: number; onPrevious: () => void; onNext: () => void; canPrevious: boolean; canNext: boolean }) {
   return (
     <nav aria-label="Pages" className="flex items-center justify-end gap-2">
       <p className="text-xs text-muted-foreground tabular-nums">
         Page {page + 1} of {Math.max(1, pages)}
       </p>
-      <Button variant="outline" size="icon-sm" onClick={onPrevious} disabled={!canPrevious} aria-label="Previous page">
+      {/* aria-disabled, not disabled: on the last page a disabled Next would drop keyboard focus to the page. */}
+      <Button variant="outline" size="icon-sm" onClick={() => canPrevious && onPrevious()} aria-disabled={!canPrevious || undefined} className={PAGER_OFF} aria-label="Previous page">
         <ChevronLeft aria-hidden="true" />
       </Button>
-      <Button variant="outline" size="icon-sm" onClick={onNext} disabled={!canNext} aria-label="Next page">
+      <Button variant="outline" size="icon-sm" onClick={() => canNext && onNext()} aria-disabled={!canNext || undefined} className={PAGER_OFF} aria-label="Next page">
         <ChevronRight aria-hidden="true" />
       </Button>
     </nav>

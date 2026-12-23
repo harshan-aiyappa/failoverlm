@@ -33,7 +33,14 @@ export function DataState<T>({
   skeleton?: ReactNode;
   compactGap?: boolean;
 }) {
-  if (query.isPending) return <div aria-busy="true" aria-label="Loading">{skeleton}</div>;
+  // A status with words: an aria-label on a plain div is ignored by screen readers.
+  if (query.isPending)
+    return (
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Loading</span>
+        {skeleton}
+      </div>
+    );
   if (query.isError) {
     return (
       <Alert variant="destructive">

@@ -243,7 +243,8 @@ function AttemptList({ rows }: { rows: AttemptRow[] }) {
             <Outcome row={row} />
             <span className="text-xs text-muted-foreground tabular-nums">{timestamp(row.startedAt)}</span>
           </div>
-          <p className="truncate font-mono text-xs">
+          {/* Wraps instead of truncating: on a phone this line is the only place the target is shown. */}
+          <p className="font-mono text-xs [overflow-wrap:anywhere]">
             {row.route} <span className="text-muted-foreground">→ {row.provider} · {row.model}</span>
           </p>
           <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">

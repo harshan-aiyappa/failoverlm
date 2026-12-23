@@ -14,8 +14,11 @@ export function ChartCard({
   chart,
   table,
   className,
+  level,
 }: {
   title: string;
+  /** The title's heading level; see Panel. */
+  level?: 2 | 3;
   description?: ReactNode;
   /** "pending" while the numbers load: the card keeps its shape and the switch waits. */
   source?: Source | "pending";
@@ -32,6 +35,7 @@ export function ChartCard({
       description={description}
       source={source}
       className={className}
+      level={level}
       actions={
         <ToggleGroup type="single" size="sm" variant="outline" spacing={0} value={view} onValueChange={(value) => value && setView(value as "chart" | "table")} aria-label={`${title}: show as`} disabled={pending}>
           <ToggleGroupItem value="chart" aria-label="Chart">

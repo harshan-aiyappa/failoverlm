@@ -43,5 +43,15 @@ export function EChart({ build, height, label }: { build: (theme: ChartTheme) =>
     chart.current.setOption(build(readChartTheme()), fresh ? { notMerge: true } : { replaceMerge: ["series"] });
   }, [build, ready, resolvedTheme]);
 
+  // Escape dismisses a hover tooltip (WCAG 1.4.13): it can cover the plot, and nothing else closes it.
+  useEffect(() => {
+    if (!ready) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") chart.current?.dispatchAction({ type: "hideTip" });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [ready]);
+
   return <div ref={ref} role="img" aria-label={label} style={{ height }} className="w-full min-w-0" />;
 }

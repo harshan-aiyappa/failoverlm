@@ -41,7 +41,9 @@ describe("DataState", () => {
 
   it("is busy while loading", () => {
     render(<DataState query={query<number>({ isPending: true })}>{() => <p>never</p>}</DataState>);
-    expect(screen.getByLabelText("Loading")).toHaveAttribute("aria-busy", "true");
+    // A status with words, not an aria-label on a plain div (which screen readers ignore).
+    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
   });
 });
 

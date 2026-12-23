@@ -33,6 +33,7 @@ export function Bars({ bars, format, label, tone }: { bars: Bar[]; format: (valu
       grid: { left: 8, right: 56, top: 4, bottom: 4 },
       tooltip: {
         trigger: "item",
+        confine: true,
         backgroundColor: theme.popover,
         borderColor: theme.border,
         textStyle: { color: theme.ink, fontSize: 12 },
