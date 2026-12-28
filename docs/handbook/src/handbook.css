@@ -827,6 +827,13 @@ figcaption {
     0 1px 2px rgba(21, 19, 31, 0.04),
     0 10px 28px -14px rgba(81, 50, 209, 0.35);
 }
+/* In a PDF, a blurred shadow is drawn as an image that some viewers (Preview) paint as solid bands. */
+@media print {
+  .cover .stat {
+    background: #ffffff;
+    box-shadow: none;
+  }
+}
 .cover-author {
   display: grid;
   gap: 14px;

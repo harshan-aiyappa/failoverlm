@@ -22,6 +22,7 @@
     <div class="row"><span class="label">Measured against targets</span><span class="pct">100%</span><div class="bar" aria-hidden="true"><i style="width: 100%"></i></div><span class="note">9 of 9; every row rerun on the release code (main at fc352b6, 21 Dec): 26 of 26 met. Latency at 200 in flight still not verified (harness noise); redaction's worst case 32 ms against 40.</span></div>
     <div class="row"><span class="label">Documentation</span><span class="pct">100%</span><div class="bar" aria-hidden="true"><i style="width: 100%"></i></div><span class="note">8 of 8; every decision record accepted. D3 (the README): merged and checked claim by claim on main, 15 Dec.</span></div>
     <div class="row"><span class="label">Release</span><span class="pct">86%</span><div class="bar" aria-hidden="true"><i style="width: 86%"></i></div><span class="note">6 of 7: licence, secret checks per pull request, the fresh clone (21 Dec, on main at e061168: Ollama, OpenRouter, the fallback and Gemini all answered; Gemini on gemini-flash-lite-latest, after gemini-flash-latest answered none of 14 calls; counted on the lite model, which the example now names, your call 22 Dec). Release notes, limitations, final architecture and test results merged 22 Dec (PR #39; version 1.0.0). Release day, 22 Dec: the history scan on the final history (1720599) clean, the tag v1.0.0 with a GitHub Release, and public. Open: your ship post.</span></div>
+    <div class="row"><span class="label">v1.1 console (not merged)</span><span class="pct">73%</span><div class="bar" aria-hidden="true"><i style="width: 73%"></i></div><span class="note">15 features: 10 done, 2 in progress (backend wiring, sign-in), 3 blocked on gateway endpoints (request log, budget balance, key admin). 290 of 290 browser tests on 28 Dec; on a local branch, not pushed. See <a href="#console">The operator console</a>.</span></div>
   </div>
 
   <div class="stats">
@@ -34,6 +35,7 @@
   <h2>What's left, in order</h2>
   <div class="flow tight">
     <div class="step"><b>Your ship post</b><div>v1.0.0 is tagged, released and public (22 Dec). Left: your one post (R6), parked on 22 Dec for later (your call). When it's live, the checklist records it, 49 of 49.</div></div>
+    <div class="step"><b>The v1.1 console</b><div>Fix the second round of UI review findings, then your walkthrough, your four Overview choices and ADR 0009. It merges only after that, on your word.</div></div>
     <div class="step"><b>After v1: the study phase</b><div>Explain-backs of exercises 3 to 7, Lesson and Stop questions, interview answers.</div></div>
   </div>
 
@@ -56,6 +58,7 @@
     <li><span class="where">Part 3</span><a href="#security">Security</a></li>
     <li><span class="where">Part 3</span><a href="#observability">Observability and evaluation</a></li>
     <li><span class="where">Part 3</span><a href="#dialects">Two dialects</a></li>
+    <li><span class="where">Part 3</span><a href="#console">The operator console<span class="sub">v1.1, in progress: what it reads, and what it never does</span></a></li>
     <li><span class="where">Part 4</span><a href="#numbers">The numbers, and failure modes</a></li>
     <li><span class="where">Part 4</span><a href="#decisions">Decisions and your calls</a></li>
     <li><span class="where">Part 4</span><a href="#exercises">Your exercises</a></li>
