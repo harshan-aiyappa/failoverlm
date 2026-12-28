@@ -28,6 +28,11 @@ describe("queries", () => {
     expect(QUERIES.overview.stats?.failovers?.(w)).toBe("sum(increase(failoverlm_failovers_total[1h] anchored))");
   });
 
+  it("split the failovers count by reason for the Overview's summary, so the reasons add up to the count", () => {
+    const w = { range: "1h", rate: "2m", seconds: 3600, step: 30 };
+    expect(QUERIES.overview.breakdowns?.failoverReasons?.(w)).toBe("sum by (reason) (increase(failoverlm_failovers_total[1h] anchored))");
+  });
+
   // Found by the real budget test: 5 requests got a 402 while the attempt counter said 15 (3 targets each).
   it("count refused budget requests by outcome, apart from the skipped attempts", () => {
     const w = { range: "1h", rate: "2m", seconds: 3600, step: 30 };

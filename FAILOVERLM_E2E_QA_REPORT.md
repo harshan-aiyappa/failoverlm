@@ -4,6 +4,7 @@
 **Updated:** 22 Dec 2026, 17:00–18:57 IST, after the P1 remediation, its Firefox and WebKit runs and a run against the production build (§16).
 **Updated:** 23 Dec 2026, 11:40–12:10 IST, after the four real-backend tests: a breaker trip, budget exhaustion, keys switched on, and gateway and Prometheus outages (§17).
 **Updated:** 28 Dec 2026, after five batches of P2 and P3 fixes: structure and accessibility, words, layout, charts, motion and performance (§18).
+**Updated:** 28 Dec 2026, after the bento Overview (F-28) and its pre-ship review by the three UI roles (§19).
 **Question this report answers:** is the v1.1 console genuinely usable, and what stands between it and a merge?
 
 Every result below comes from a run against the running console, gateway and stores on this machine,
@@ -314,6 +315,9 @@ All 10 pages, plus the shell:
 | BUG-21 | The dots that mark a lone point on a line (visual-24, §18.5) never drew in a browser. They are a scatter series, and the scatter chart wasn't registered with ECharts, which drops an unregistered series type without an error in a production build. The batch 4 test checked only the option | `components/charts/echarts-setup.ts` | Low | Fixed (§18.6) |
 | BUG-22 | Providers: the cards grew 27.5 px when their attempt counts arrived, moving everything below (layout shift up to 0.022). The loading row had no hint under "Skipped"; the loaded one does, on two lines | `app/(console)/providers/providers-view.tsx` | Low | Fixed (§18.6) |
 | BUG-23 | Settings: the data sources table widens its columns when the status check answers ("checking" becomes "connected", "—" becomes the address), a layout shift of 0.017 in about half of loads. Not the fonts: the same with the mono files blocked. Under 0.1, so every page still passes | `app/(console)/settings/settings-view.tsx` | Low | Open |
+| BUG-24 | The outcome "abandoned" (a caller that gave up before any of its answer arrived, which counts as bad for the SLI) was shown as the machine word: it was missing from the plain names | `lib/labels.ts` | Low | Fixed (§19) |
+| BUG-25 | When a page's data arrived, `DataState` threw its content away and built it again (the loading state and the data put it at different places in the tree), so Overview's cells played their entrance twice and its charts started over | `components/console/data-state.tsx` | Low | Fixed (§19) |
+| BUG-26 | With wider text spacing at 320 px, a tile's value was cut off: "$0.0029" in a 104 px box, by `truncate` (WCAG 1.4.12) | `components/console/stat-tile.tsx` | Low | Fixed (§19) |
 
 **Test defects:**
 - **TD-1:** the Stop test's locator also matched a history entry whose prompt contains "stop". Fixed; Stop is now verified.
@@ -984,3 +988,116 @@ None still open. Next: the three reviews held again on the fixed console. BUG-23
 **Changed tests.** `playground.spec.ts` looked for "⇢ backup"; it now checks the hand-over chip (visual-8 above).
 
 **After batch 5:** Playwright, four projects, **269 of 269** (9.4 min, development server; 260 before plus 3 new tests in three projects). The first full run had one failure: ux-13 in Firefox timed out waiting for the network to go quiet, behind a status request the browser never reported as finished. It passed 5 of 5 on its own and in the second full run, like the WebKit one in §16.8. Vitest **158 of 158** in 27 files; typecheck and lint clean. Each new browser test failed on the code before batch 5 (run with Motion put back, then removed again). So did every test in `runner-batching`, `polling` and `handover` except the batcher's own, and the line-chart test in `echarts-setup.test.tsx`; the bar-chart test there is a guard and passes on both.
+
+## 19. The bento Overview (F-28)
+
+**Asked for:** 22 Dec 2026, after the P1 pass. **Built:** 28 Dec, as its own change after the five P2 and P3 batches. It got the same checks as the P1 pass (layout shift, axe, touch sizes, contrast), and the front-end standard's pre-ship review by the three UI roles. Every finding from that review is fixed before the commit, or listed in §19.4 with the reason it isn't.
+
+### 19.1 Design
+
+**Who and which tasks.** The operator opens Overview first. They want four answers, in this order: is the gateway all right in this window, did failover save answers, what did it cost, and where to look next. The old page answered them as a row of six equal tiles and four equal charts, so nothing came first.
+
+**The grid.** Container queries size it by the room the content has, so the sidebar can be open or shut. It is 2 columns on a phone, 6 from 42 rem of content and 12 from 56 rem. Cells only span; they never move. So the reading order is the visual order at every width, which a test checks at 360, 768, 1280 and 1680 px.
+
+| Width | Hero | Tiles | Mid-answer failovers | The two charts |
+|---|---|---|---|---|
+| Wide (12 columns; 1280 px with the sidebar open) | Half the width, two rows tall | 2 × 2 beside it, both rows the same height | Full width: the summary beside the chart | Side by side, plots bottom-aligned |
+| Middle (6; 768 px) | Full width: the share beside how requests ended | 2 × 2 under it | Full width: the summary beside the chart | One per row |
+| Phone (2; 360 px) | Full width, stacked | 2 to a row | The summary above the chart | One per row |
+
+**The cells.**
+- **The hero.** "Went well (SLI)", now a heading. The share is in the largest type on the page. Beside it, a chip gives the verdict in an icon and words: On target, Below target, Nothing to judge, or Couldn't judge. Under the share, a hint explains it in counts: "40 of 42 judged requests went well, and 17 requests were excluded. The target is 99.5% of judged requests over 30 days (docs/slo.md)." Below that is how the window's requests ended. That used to be a bar-chart card; it is now text rows with a thin bar under each (`MiniBars`), and each outcome carries its SLI class ("answered · good", "caller left · excluded"), so the rows add up to the share. A soft tint 14 rem wide sits behind the chip; on the full-strength tints every text is at least 5.3:1 in light and dark.
+- **Four tiles:** Requests, Spend, Duration p95, Fallbacks.
+- **Mid-answer failovers,** the product's one idea, across the whole width. Beside the chart (above it on a phone), a summary gives the count in the failover violet, what a failover is, why they happened (each reason in its colour from the chart), and a link to failovers by route.
+- **Requests a minute by SLI class,** and **time to first token p95 by model.**
+
+**One new query:** the failovers counter split by reason (`sum by (reason) (increase(failoverlm_failovers_total[…] anchored))`). It is the same counter as the count, so the reasons add up to it. It reads the same samples as the count, in 0.2–0.4 ms at 1 h and 3–4 ms at 7 d on this machine, in parallel with the page's other queries.
+
+### 19.2 The pre-ship review
+
+Three reviewers ran read-only. Each had the code, the screenshots and the running console, but not the builder's conclusions:
+- UX research and UX writing;
+- visual and motion design;
+- accessibility (WCAG 2.2 AA) and front-end performance.
+
+They simulated states in the browser (a failed query, zero traffic, seven outcomes, a slow answer, forced colours, 200% zoom, text spacing) and measured geometry, contrast and layout shift.
+
+| Review | P1 | P2 | P3 | Fixed | Partly fixed | Not done (§19.4) |
+|---|---|---|---|---|---|---|
+| UX research and writing | 1 | 7 | 3 | 6 | 4 | 1 |
+| Visual and motion | 0 | 6 | 3 | 8 | 0 | 1 |
+| Accessibility and performance | 0 | 4 | 6 | 10 | 0 | 0 (one note, no action) |
+
+Some findings were in two reviews: UX-1 = A11Y-1 and A11Y-2; UX-8 = A11Y-3; MOT-1 = PERF-1; MOT-2 = PERF-3. Counted once, that is 1 P1, 13 P2s and 11 P3s. Every P1 and P2 is fixed; three P2s (UX-4, UX-6, UX-7) only in part, and the parts not done are product choices (§19.4).
+
+### 19.3 Each finding and its fix
+
+| Finding | Fix | Test |
+|---|---|---|
+| **UX-1 (P1), A11Y-1, A11Y-2.** A failed query read as "nothing happened": the chip pulsed for ever when the share's query failed; "No requests in this window" sat beside "Requests 54"; a failed count showed 0; "None in this window" sat beside a chart full of failovers | A failed query is never a zero, a "none" or a verdict still loading. The chip says "Couldn't judge", the share and any failed count or tile show "—", and a failed breakdown says "Couldn't load: its query failed (the notice above says why)" | `overview-bento.test.tsx`, "a query that failed": the share, the breakdowns and the count, a tile |
+| UX-2 (P2), A11Y-4. The chip and the hint both gave the verdict, and "Below the SLO" read as a breach although the SLO is judged over 30 days | The chip says "On target" or "Below target". The hint gives the counts and the 30-day target, and doesn't repeat the verdict | `fields.test.tsx` sloHint; the chip words in `overview-bento` and a11y-16 (browser) |
+| UX-3 (P2). The outcome rows didn't add up to the share. "abandoned" showed as the machine word, and every row began "chat ·" | Each row carries its SLI class. "abandoned" reads "gave up waiting" (BUG-24). The kind shows only when the window has more than one | `overview-bento`: the rows, the kind, "gave up waiting" |
+| UX-4 (P2). Outcomes were cut to five, so a rare bad one went into "Other", and the table with the machine values was gone | Every outcome is listed, as the old chart did (up to 12). The machine value is in each row's title. **Partly fixed:** a value you can see without a pointer is a product decision (§19.4) | `overview-bento`: eight outcomes, none folded |
+| UX-5 (P2). On a phone the failover card's description sat right above the count and read as "16 a minute" | "How many, why, and when in this window" | — (words) |
+| UX-6 (P2). Failovers and fallbacks were apart, and the page's lead said they count saved answers, which they don't (one answer can fail over twice) | The lead says "mid-answer failovers and fallbacks". **Partly fixed:** Fallbacks stays a tile (§19.4) | — (words) |
+| UX-7 (P2). The page didn't say where to go next | The failover summary links to Routing ("Failovers by route"). **Partly fixed:** no Spend → Usage link (§19.4) | `overview-bento`: the link |
+| UX-8 (P2), A11Y-3. Heading navigation skipped the hero | "Went well (SLI)" is an h3 | `overview-bento`: the heading |
+| UX-9 (P3). With no traffic, nothing told a first-time operator what to do | The empty hero says "Send one from the Failover playground", with a link. **Partly fixed:** the failover card's three zeros stay (§19.4) | `overview-bento`: the empty state |
+| UX-10 (P3). The failed-query notice showed code names ("goodRatio") | Each query has a name in words ("the share that went well") | `overview-bento`: the notice's text |
+| VIS-1 (P2). Cells of awkward heights: in the middle layout two tiles beside the row-spanning hero were 42% empty; in the wide one the two tile rows were 140 and 156 px | In the middle layout the hero takes the whole width, with the share beside the outcomes, over a 2 × 2 block. In the wide one, the two rows beside the hero share its height equally | `bento.spec.ts`, at 768 px; visual-21 (changed, §19.5): the four tiles one height |
+| VIS-2 (P2). The hero's first line sat 10 px lower than the tiles', and its text edge 5 px inside the card below | The hero has the tiles' padding, and the chip's negative margin keeps it from making the label row taller | screenshots |
+| VIS-3 (P2). When one card's description wrapped, the two charts side by side didn't line up (20 px at 1280) | The plot sits at the bottom of its card (`ChartCard`), so the plots in a row line up | screenshots |
+| VIS-4 (P2). The reason bars were all violet beside a chart that draws the reasons orange, pink and teal | Each reason's bar takes its line's colour in the chart (the same slots, `colorSlots`). The rule and the count stay violet | `chart-colours.test.tsx`: each bar's colour equals its line's |
+| VIS-5 (P3). The tint grew with the cell (330 px at 1440) and read as a cloud in dark | A fixed 14 rem circle behind the chip | screenshots |
+| VIS-6 (P3). Two edges in one grid: the hero and tiles had a border inside the box, the cards a ring outside it | The hero and the tiles (`StatTile`, every page) use the cards' ring | screenshots |
+| MOT-1 (P2), PERF-1. The page moved when the numbers arrived: the hero grew 22 px at 1280 and 17 px at 390, and everything below it moved | The loading hint is an invisible sentence as long as a real one; the chip, reasons and badge placeholders are the final sizes (3 rows; a 26 px chip; the source badge 16 px, every chart card) | layout shift below; P1-13 on every page |
+| MOT-2 (P2), PERF-3. When the numbers arrived, the grid was thrown away and built again, so every cell played its entrance a second time and the charts started over (BUG-25) | `DataState` puts the loading state and the data at the same place in the tree; a skeleton that is the content's own component is updated | `components.test.tsx`: the same element before and after |
+| A11Y-4 (P3). The failover count was read as a bare number after the chart's toggles | A hidden "Mid-answer failovers:" before it | `overview-bento`: its text |
+| A11Y-5 (P3). Long reason labels were cut off in the 15 rem summary, with the full text only on hover | The labels wrap | `overview-bento`: no truncation |
+| A11Y-6 (P3). In forced colours the bars turned into the track's colour | The fill takes the text colour (`CanvasText`) | `overview-bento`: the class |
+| A11Y-7 (P3, before this change). With wider text spacing at 320 px a tile's value was cut off: "$0.0029" in a 104 px box (WCAG 1.4.12) | Tile values wrap instead of truncating (BUG-26) | — (every tile) |
+| PERF-2 (P3). Every poll rendered the whole grid again | `MiniBars` and `StatTile` are memoised; with the same breakdown and the same text they don't render again. The charts already didn't redraw | — |
+
+**Layout shift after the fixes,** Overview with its numbers held back 3 s (Chromium, real local traffic):
+
+| Width | Score | The hero, loading → loaded | Same element after? |
+|---|---|---|---|
+| 1280 | 0.004 | 304 → 292 px | yes |
+| 768 | 0.0004 | 196 → 196 px | yes |
+| 390 | 0.012 | 317 → 280 px | yes |
+| 390, a quiet window (one outcome, no failovers, like CI) | 0.009 | 317 → 248 px | yes |
+| 1280, a quiet window | 0.006 | 304 → 292 px | yes |
+
+The reviewers measured lower scores before the fixes (0.0004 to 0.004). The reason: the old page built new elements when the data came, and new elements don't count as a shift. Now the same elements stay, so their moves count. What still moves is the lists, whose length depends on the window (three placeholder rows; one to twelve real ones). All five cases are far under the 0.1 limit.
+
+### 19.4 Not done, and why: for the product owner
+
+These are design choices rather than defects, so they wait for Harshan.
+
+1. **The machine values in the outcome rows (UX-4).** Each row's raw value ("abandoned · bad") is in its title, which needs a pointer. Two options: a Words / Values toggle on the hero, like the charts' Chart / Table; or a small mono second line under each label, which makes the hero taller.
+2. **Fallbacks inside the failover card (UX-6).** Fallbacks stays a tile. It sits just before the failover card in reading order at every width, and the grid's balance depends on four tiles.
+3. **A Spend → Usage link (UX-7).** Not added: one link per card keeps the tiles quiet, and Usage is one step away in the sidebar.
+4. **Three zeros on a quiet window (UX-9).** "0", "None in this window" and the chart's "No mid-answer failovers in this window" are each true of their own element. Hiding the reasons block when there are none would move the chart on a phone.
+5. **"Went well (SLI)" or "Good requests (SLI)" (UX-11).** The label is kept. The hint now says "judged requests went well", which ties it to the chart's good, bad and excluded.
+6. **The placeholders' pulse (MOT-3).** It loops only while loading and stops under Reduce motion, like every skeleton in the console. No change.
+
+PERF-4 was a note: the new query is cheap, and the page draws one chart fewer (3, not 4). Overview's JS gains about 1 KB (`MiniBars`) and three icons.
+
+### 19.5 Changed tests
+
+| Test | Why it changed |
+|---|---|
+| visual-10 (browser) | It found the neutral bars in Overview's "Requests by outcome" chart, which is now text rows. It now checks Usage's "Spend by route" bars; the outcome rows' neutral is checked in `chart-colours.test.tsx` |
+| visual-21 (browser) | It counted tiles three to a row in the old grid. It now checks the finding itself in the new one: the four tiles in two rows of two, all the same height |
+| visual-14, the tooltip (browser) | The chart it hovers is below the fold at 1280 px now; it scrolls the chart into view first |
+| a11y-16 (browser) | The words that say whether the window meets the target moved from the hint to the chip |
+| `chart-colours.test.tsx`, Overview | There is no outcome chart to read colours from; it checks the rows' neutral and that each reason's bar matches its line |
+| `fields.test.tsx`, sloHint | The hint gives counts and the target, not the verdict |
+
+### 19.6 Results
+
+**Before commit:** Playwright, four projects, **290 of 290** (10.2 min, development server; 269 before, plus the 7 new bento tests in three projects). Vitest **179 of 179** in 28 files (158 before; 21 new); typecheck and lint clean. **Old-code check:** with the change stashed, 19 of the new and changed Vitest tests and 9 of the browser ones failed. The `MiniBars` tests passed, because the component is a new file the stash leaves in place.
+
+Axe (wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa) passes on Overview in light and dark. The reviewers ran it 12 times: light and dark, at 1280, 390 and 360 px, with real data and with the verdict forced to meets, below and none. Nothing scrolls sideways from 320 to 2200 px. Every control is at least 44 × 44 px on touch.
+
+Screenshots (local test logs): `bento-before-*`, `bento-v2-*` (before the review), and `bento-v3-*` (after), at 360, 768, 1280 and 1680 px, plus dark at 390 and 1280. The phone screenshots are full-page captures, and they catch the charts mid-redraw. Scrolled into view, the lines draw normally (`phone-sli-390.png`).

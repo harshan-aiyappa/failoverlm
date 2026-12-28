@@ -48,7 +48,7 @@ export function Panel({
           </Heading>
           {description || source ? (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              {source === "pending" ? <Skeleton aria-hidden="true" className="h-5 w-28 rounded-full" /> : source ? <SourceBadge source={source} /> : null}
+              {source === "pending" ? <Skeleton aria-hidden="true" className="h-4 w-28 rounded-full" /> : source ? <SourceBadge source={source} /> : null}
               {description ? <span>{description}</span> : null}
             </div>
           ) : null}

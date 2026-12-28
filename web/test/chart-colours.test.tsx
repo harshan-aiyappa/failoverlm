@@ -92,6 +92,7 @@ const METRICS: Metrics = {
   },
   breakdowns: {
     outcomes: rows([{ kind: "chat", outcome: "ok" }]),
+    failoverReasons: rows([{ reason: "upstream_stalled" }, { reason: "upstream_connection_lost" }]),
     ttftP95: rows([
       { provider: "fake", model: "backup" },
       { provider: "fake", model: "primary" },
@@ -131,7 +132,7 @@ function renderPage(view: MetricView, View: ComponentType) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(keys.config, { state: "ok", source: "config", fetchedAt: "2026-12-28T00:00:00Z", data: CONFIG });
   client.setQueryData(keys.metrics(view, "1h"), { state: "ok", source: "prometheus", fetchedAt: "2026-12-28T00:00:00Z", data: METRICS });
-  render(
+  return render(
     <NuqsTestingAdapter>
       <QueryClientProvider client={client}>
         <View />
@@ -163,13 +164,23 @@ describe("visual-9: one colour per model or route across a page", () => {
   });
 
   it("Overview: reasons don't take a model's colour, excluded requests and outcome bars are neutral", () => {
-    renderPage("overview", OverviewView);
+    const { container } = renderPage("overview", OverviewView);
     const models = colours("Time to first token p95 by model");
     const reasons = colours("Mid-answer failovers a minute by reason");
     expect(models).toEqual({ primary: "#s1", backup: "#s2" });
     expect(Object.values(reasons).filter((c) => Object.values(models).includes(c))).toEqual([]);
     expect(colours("Requests a minute by SLI class")).toEqual({ good: "#good", excluded: "#neutral" });
-    expect(colours("Requests by outcome")).toEqual({ "chat · answered": "#neutral" });
+    // How requests ended is no longer a chart (F-28): its rows in the hero take the neutral, never a model's colour.
+    expect(charts.some((c) => c.label.startsWith("Requests by outcome"))).toBe(false);
+    const outcomeBars = container.querySelectorAll<HTMLElement>('[aria-label^="How requests ended"] [data-mini-bar] [style]');
+    expect(outcomeBars).toHaveLength(1);
+    expect(outcomeBars[0]?.style.getPropertyValue("--bar")).toBe("var(--chart-neutral)");
+    // F-28's review (VIS-4): each reason's bar beside the chart takes that reason's colour in the chart.
+    const reasonBars = [...container.querySelectorAll<HTMLElement>('[aria-label^="Mid-answer failovers by reason"] [data-mini-bar]')].map((li) => [
+      li.querySelector("span")?.textContent ?? "",
+      li.querySelector<HTMLElement>("[style]")?.style.getPropertyValue("--bar").replace(/^var\(--chart-(\d)\)$/, "#s$1") ?? "",
+    ]);
+    expect(Object.fromEntries(reasonBars)).toEqual(reasons);
   });
 
   it("Routing: routes take their colours in config order", () => {

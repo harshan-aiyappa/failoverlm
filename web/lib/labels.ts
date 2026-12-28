@@ -12,6 +12,8 @@
 const OUTCOME: Record<string, string> = {
   ok: "answered",
   client_closed: "caller left",
+  // The caller left before any of its answer arrived (src/telemetry.ts sli): bad, unlike client_closed.
+  abandoned: "gave up waiting",
   first_token_timeout: "no first token",
   upstream_stalled: "stalled",
   upstream_error_event: "error mid-stream",

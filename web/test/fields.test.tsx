@@ -53,10 +53,19 @@ describe("Pager", () => {
 });
 
 describe("sloHint", () => {
-  // a11y-16 and ux-4: the tile's pass or fail is in words, and the 30-day window is named.
-  it("says whether the window meets the SLO, and over what the SLO is judged", () => {
-    expect(sloHint(0.999)).toBe("Meets the 99.5% SLO in this window. The SLO is judged over 30 days (docs/slo.md).");
-    expect(sloHint(0.98)).toBe("Below the 99.5% SLO in this window. The SLO is judged over 30 days (docs/slo.md).");
+  // ux-4, and F-28's review (UX-2): the 30-day window is named, and the share is explained by its counts.
+  // The pass or fail is in the hero's chip now (a11y-16), so the hint doesn't say it a second time.
+  it("says what the share is made of and what it is judged against", () => {
+    expect(sloHint(40 / 42, { good: 40, bad: 2, excluded: 17 })).toBe(
+      "40 of 42 judged requests went well, and 17 requests were excluded. The target is 99.5% of judged requests over 30 days (docs/slo.md).",
+    );
+    expect(sloHint(1, { good: 1, bad: 0, excluded: 0 })).toBe("1 of 1 judged request went well. The target is 99.5% of judged requests over 30 days (docs/slo.md).");
+    expect(sloHint(0.98)).toBe("The target is 99.5% of judged requests over 30 days (docs/slo.md).");
+  });
+
+  it("names the excluded requests when none were judged, and says when the share couldn't be read", () => {
+    expect(sloHint(null, { good: 0, bad: 0, excluded: 1 })).toBe("No good or bad requests in this window; 1 request was excluded.");
     expect(sloHint(null)).toBe("No good or bad requests in this window.");
+    expect(sloHint(undefined)).toBe("Couldn't read the share that went well: its query failed (the notice above says why).");
   });
 });

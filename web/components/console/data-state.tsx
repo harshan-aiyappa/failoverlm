@@ -33,14 +33,7 @@ export function DataState<T>({
   skeleton?: ReactNode;
   compactGap?: boolean;
 }) {
-  // A status with words: an aria-label on a plain div is ignored by screen readers.
-  if (query.isPending)
-    return (
-      <div role="status" aria-busy="true">
-        <span className="sr-only">Loading</span>
-        {skeleton}
-      </div>
-    );
+  if (query.isPending) return <Frame pending>{skeleton}</Frame>;
   if (query.isError) {
     return (
       <Alert variant="destructive">
@@ -56,11 +49,7 @@ export function DataState<T>({
   const body = query.data;
   switch (body.state) {
     case "ok":
-      return (
-        <div className={cn("transition-opacity duration-(--duration-fast)", query.isPlaceholderData && "opacity-60")} aria-busy={query.isPlaceholderData || undefined}>
-          {children(body.data, { source: body.source, fetchedAt: body.fetchedAt, note: body.note, stale: query.isPlaceholderData })}
-        </div>
-      );
+      return <Frame stale={query.isPlaceholderData}>{children(body.data, { source: body.source, fetchedAt: body.fetchedAt, note: body.note, stale: query.isPlaceholderData })}</Frame>;
     case "missing_endpoint":
       return <GapNotice gap={body.gap} compact={compactGap} />;
     case "not_connected":
@@ -79,6 +68,25 @@ export function DataState<T>({
         </Alert>
       );
   }
+}
+
+/**
+ * The loading state and the data in the same tree, the content at the same place in both: a skeleton
+ * that is the same component as the content (Overview's grid) is then updated when the numbers arrive,
+ * not thrown away and built again, so its cells don't rise in a second time. While loading it is a
+ * status with words: an aria-label on a plain div is ignored by screen readers.
+ */
+function Frame({ pending = false, stale = false, children }: { pending?: boolean; stale?: boolean; children: ReactNode }) {
+  return (
+    <div
+      role={pending ? "status" : undefined}
+      aria-busy={pending || stale || undefined}
+      className={cn(!pending && "transition-opacity duration-(--duration-fast)", stale && "opacity-60")}
+    >
+      {pending ? <span className="sr-only">Loading</span> : null}
+      {children}
+    </div>
+  );
 }
 
 export function NotConnected({ reason, howToConnect }: { reason: string; howToConnect?: string }) {

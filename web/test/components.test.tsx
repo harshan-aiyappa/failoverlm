@@ -39,6 +39,18 @@ describe("DataState", () => {
     expect(screen.getByRole("button", { name: /try again|retry/i })).toBeInTheDocument();
   });
 
+  // F-28's review (MOT-2): a skeleton that is the content's own component is updated when the data
+  // arrives, not built again, so its cells don't play their entrance twice.
+  it("keeps a skeleton of the same component when the data arrives, instead of building it again", () => {
+    const Cell = ({ n }: { n?: number }) => <p data-testid="cell">{n ?? "…"}</p>;
+    const { rerender } = render(<DataState query={query<number>({ isPending: true })} skeleton={<Cell />}>{(n) => <Cell n={n} />}</DataState>);
+    const before = screen.getByTestId("cell");
+    rerender(<DataState query={query<number>({ data: { state: "ok", source: "prometheus", fetchedAt: "", data: 7 } })} skeleton={<Cell />}>{(n) => <Cell n={n} />}</DataState>);
+    expect(screen.getByTestId("cell")).toBe(before);
+    expect(before).toHaveTextContent("7");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("is busy while loading", () => {
     render(<DataState query={query<number>({ isPending: true })}>{() => <p>never</p>}</DataState>);
     // A status with words, not an aria-label on a plain div (which screen readers ignore).

@@ -7,6 +7,7 @@
 **Updated:** 28 Dec 2026, after the first three batches of P2 and P3 fixes (QA report §18): the open findings, the feature table, the risks and the test counts.
 **Updated:** 28 Dec 2026, after the fourth batch (charts, QA report §18.5): the open findings, the risks and the test counts.
 **Updated:** 28 Dec 2026, after the fifth batch (motion and performance, QA report §18.6): the open findings, the risks, the test counts and the load numbers.
+**Updated:** 28 Dec 2026, after the bento Overview (F-28, QA report §19): the feature table, the pending tasks, the test counts and the next steps.
 
 **Method.** Every fact below was checked for the audit or for the update, not copied from an earlier report:
 - `git` on the repository and its worktrees;
@@ -60,6 +61,7 @@ Where something comes only from an earlier record, it says so.
   - After the third P2 and P3 batch (28 Dec): Playwright, four projects, **245 of 245** (8.9 min, development server); Vitest **123 of 123** in 21 files; typecheck and lint clean (QA report §18.4).
   - After the fourth (charts, 28 Dec): Playwright, four projects, **260 of 260** (9.8 min, development server); Vitest **145 of 145** in 23 files; typecheck and lint clean (QA report §18.5).
   - After the fifth (motion and performance, 28 Dec): Playwright, four projects, **269 of 269** (9.4 min, development server; one intermittent Firefox wait in the first run, QA report §18.6); Vitest **158 of 158** in 27 files; typecheck and lint clean. Load numbers on the production build: 3 to 9 KB less JS on every page but Budgets, 43 KB less on the Playground, the first chart sooner on the four chart pages, idle compositing on Overview 31% lower (QA report §18.6).
+  - After the bento Overview (F-28, 28 Dec): Playwright, four projects, **290 of 290** (10.2 min, development server); Vitest **179 of 179** in 28 files; typecheck and lint clean. Its pre-ship review by the three UI roles found 1 P1 and 13 distinct P2s; all are fixed, three P2s partly, with the rest left to the product owner (QA report §19).
 - **`FAILOVERLM_E2E_QA_REPORT.md`** is updated: §16 has the before and after of every P1, the cross-browser runs and the stability record; §17 has the real-backend tests; §18 has the P2 and P3 batches, with a tracker.
 
 | Area | Done | How it's counted (§9) |
@@ -190,7 +192,7 @@ Verified at the audit. At the update, `main` and the tag were re-checked with `g
 
 | Feature | Status | Evidence | What's missing |
 |---|---|---|---|
-| Overview | **COMPLETED** | Live: gateway `/health`, Prometheus SLI, request rate, failovers, TTFT, spend. All six tiles equal Prometheus at the same time. Axe passes in light and dark. P1s fixed: the two counters are now "Mid-answer failovers" and "Fallbacks", each defined; chart names written from the data; layout shift 0 at 390 and 1280 | Review P2s and P3s (not re-reviewed) |
+| Overview | **COMPLETED** | Live: gateway `/health`, Prometheus SLI, request rate, failovers, TTFT, spend. All six tiles equal Prometheus at the same time. Axe passes in light and dark. P1s fixed: the two counters are now "Mid-answer failovers" and "Fallbacks", each defined; chart names written from the data; layout shift 0 at 390 and 1280. **28 Dec: a bento layout** (F-28): the SLI hero with a verdict in words and how requests ended, four tiles, and mid-answer failovers across the width with their reasons. A failed query shows "—" or says so, never a zero. Its pre-ship role review is fixed (QA report §19) | Four product choices from that review (QA report §19.4) |
 | Providers | **COMPLETED** | Live per-provider attempts, TTFT, breaker transitions (Prometheus). Axe passes. Its P1s (toggles, chart names, empty state, layout shift) are fixed. **A real breaker trip shows:** closed → open, the skipped attempts, then half_open → closed (QA report §17.1) | Live breaker state is a gap (`breaker-state`) |
 | Models | **COMPLETED** | Targets and prices from the config, equal to the gateway's own parser. Axe passes, no console errors | `/v1/models` is a gap. (Its UX P2, the lead text and the 390 px columns, is fixed: QA report §18.3) |
 | Routing and failover | **COMPLETED** | Route chains from the config; failovers by reason and method (Prometheus). Axe passes. The label P1 and the chart and layout P1s are fixed (layout shift 0.289 → 0 at 390) | — (the chart P2s and P3s are fixed, §18.5; the stranded connector at 768 px is fixed: a chain is all in a row or all in a column, §18.4) |
@@ -218,6 +220,8 @@ Each review ran read-only on the code and screenshots of the afternoon. None has
 | UI / visual and motion designer | 4 | 12 | 9 | 4 (all P1s) | 21 (12 P2, 9 P3) |
 | Accessibility (WCAG 2.2 AA) and front-end performance | 9 | 11 | 5 | 9 P1s and 1 P2 | 15 (10 P2, 5 P3) |
 | Product owner (Harshan) | — | — | — | — | Hasn't reviewed the console yet |
+
+**The bento Overview (F-28) had its own pre-ship review** by the three roles on 28 Dec: 1 P1 (a failed query read as "nothing happened") and 13 distinct P2s. All are fixed, three P2s partly; the parts not done are product choices listed for Harshan (QA report §19.4).
 
 **The 13 distinct P1s are all fixed and verified** (toggle contrast was in two reviews). Each has a regression test and a before and after measurement; the tracker is `FAILOVERLM_E2E_QA_REPORT.md` §16.1. In short:
 1. **UX:** "Failovers" / "From a fallback" → "Mid-answer failovers" / "Fallbacks", each defined.
@@ -376,7 +380,7 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 | F-24 | The 404 page logs a React warning about the theme script in development | P3 | OPEN (development only); **root cause found** | QA report §16.5: React draws next-themes' script in the browser on the not-found path; it never runs; production is silent | Replace next-themes' script with the console's own, or wait for a fix upstream |
 | F-26 | Decide whether Back should step through request-log filters | P2 | PENDING (product decision) | Filters use `history: "replace"` | Keep, or switch paging to push |
 | F-27 | Decide the 12 open questions in `docs/console/gateway-endpoints.md` (request log, key admin and budget endpoints; operator credential; whether a tenant key may read its own rows) | P1 | PENDING (needs Harshan) | The proposal, marked Proposed; nothing built | His decisions; together with F-14 |
-| F-28 | Bento layout for the console's Overview | P2 | REQUESTED (22 Dec), not started | Asked for after the P1 pass | A separate change after the P1 commit, with the same checks (layout shift, axe, touch sizes, contrast) |
+| F-28 | Bento layout for the console's Overview | P2 | **DONE** (28 Dec, local commit) | QA report §19: the layout at four widths, the pre-ship role review and its fixes, layout shift 0.0004–0.012, axe in light and dark, touch sizes, contrast ≥ 5.3:1 on the tints | Harshan's four choices in QA report §19.4, and his look at the screens (F-21) |
 | M-04 | Private vulnerability reporting and `SECURITY.md` | P2 | NOT STARTED | API: disabled | Turn it on and add a short `SECURITY.md`, on his approval |
 | M-05 | Delete the 39 merged branches on GitHub | P2 | PENDING (needs Harshan) | §2.1 | His call; no commits are lost |
 | M-06 | Bring Harshan's local `main` up to date (63 behind) | P2 | PENDING (needs Harshan) | §2.2 | `git fetch` then a fast-forward, on his word |
@@ -387,7 +391,7 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 ## 8. Blockers and risks
 
 1. **A public repo without guards.** Without push protection or a branch rule, one wrong push to `main` (a secret, a force push) is possible and wouldn't be blocked.
-2. **The v1.1 branch can't be pushed as it is.** 36cb54b has to be reworded first (F-25). Until it's pushed, the branch's eleven commits exist on this machine only.
+2. **The v1.1 branch can't be pushed as it is.** 36cb54b has to be reworded first (F-25). Until it's pushed, the branch's twelve commits exist on this machine only.
 3. **Three of the ten console pages are capped by the backend.** The request log, key management and budget balance can't go live until the gateway has operator endpoints and an operator credential. That's gateway work outside the frontend, and a decision ADR 0009 leaves open. A proposal is written (F-27); nothing is built.
 4. **The fixes haven't been reviewed again.** All 58 P2 and P3 findings are fixed (QA report §18), but none of the three reviews has been held again on the fixed console, and BUG-23 (a 0.017 layout shift on Settings) is open. **No P1 is open.**
 5. **The console's CI job has never run on GitHub.** Its steps pass on this machine, but the first real run happens only after a push (F-12).
@@ -421,6 +425,6 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
    - whether Back should step through filters (F-26).
 
    After that come the walkthrough (F-21) and the handbook chapter (F-22).
-6. **The Overview bento layout** (F-28), as its own change, with the same checks.
+6. ~~**The Overview bento layout**~~ **Done 28 Dec** (F-28, QA report §19). Next: Harshan's four choices in §19.4.
 
 Nothing in this audit or its update was pushed, merged, tagged or deployed. No GitHub setting was changed, and no branch was deleted.

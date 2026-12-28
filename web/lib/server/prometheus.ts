@@ -64,6 +64,8 @@ export const QUERIES: Record<MetricView, QuerySet> = {
     },
     breakdowns: {
       outcomes: total("failoverlm_requests_total", "kind, outcome, sli"),
+      // The same counter as the failovers tile, split by why the answering model stopped.
+      failoverReasons: total("failoverlm_failovers_total", "reason"),
     },
     series: {
       requestsBySli: (w) => `sum by (sli) (rate(failoverlm_requests_total[${w.rate}])) * 60`,

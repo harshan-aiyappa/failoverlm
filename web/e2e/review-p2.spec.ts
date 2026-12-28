@@ -125,8 +125,9 @@ test("a11y-15: clicking a legend entry doesn't hide its series", async ({ page }
 test("a11y-16 and ux-4: the SLI tile says in words whether the window meets the SLO", async ({ page }) => {
   await settled(page, "/");
   const tile = page.locator("[data-rise]").filter({ hasText: "Went well (SLI)" });
-  await expect(tile).toContainText(/Meets the 99\.5% SLO in this window|Below the 99\.5% SLO in this window|No good or bad requests in this window/);
-  await expect(tile).toContainText(/judged over 30 days|No good or bad/);
+  // Since F-28 the verdict's words are the chip's (On target, Below target, Nothing to judge); the hint names the 30 days.
+  await expect(tile.locator("[data-verdict-chip]")).toHaveText(/^(On target|Below target|Nothing to judge)$/);
+  await expect(tile).toContainText(/judged requests over 30 days|No good or bad/);
 });
 
 test("a11y-25: at the last page, Next keeps focus and says it's unavailable", async ({ page }) => {
@@ -360,15 +361,22 @@ test("visual-17: one corner radius, 6 px", async ({ page }) => {
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--radius").trim())).toMatch(/^0?\.375rem$/);
 });
 
-test("visual-21: at 1280 px the overview tiles sit three to a row", async ({ page }) => {
+test("visual-21: at 1280 px the overview tiles sit in two even rows of two, beside the hero", async ({ page }) => {
+  // Since F-28 the four tiles are a 2 × 2 block beside the hero (the whole grid is in bento.spec.ts). The
+  // finding still holds: every tile the same height, so no row stretches around one long hint.
   await settled(page, "/");
-  const tops = await page.locator("main [data-rise]").filter({ has: page.locator("dt, p") }).evaluateAll((els) =>
-    els.filter((el) => el.parentElement?.className.includes("md:grid-cols-3")).map((el) => Math.round(el.getBoundingClientRect().top)),
+  const tiles = await page.locator("[data-slo-hero]").evaluate((hero) =>
+    [...(hero.parentElement?.children ?? [])].slice(1, 5).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: Math.round(r.top), height: Math.round(r.height) };
+    }),
   );
-  expect(tops.length).toBe(6);
+  expect(tiles).toHaveLength(4);
   // Rows, allowing a pixel of rounding between tiles in the same one.
-  const rows = tops.reduce<number[]>((found, top) => (found.some((row) => Math.abs(row - top) <= 2) ? found : [...found, top]), []);
-  expect(rows.length, tops.join(", ")).toBe(2);
+  const rows = tiles.reduce<number[]>((found, { top }) => (found.some((row) => Math.abs(row - top) <= 2) ? found : [...found, top]), []);
+  expect(rows.length, JSON.stringify(tiles)).toBe(2);
+  const heights = tiles.map((t) => t.height);
+  expect(Math.max(...heights) - Math.min(...heights), JSON.stringify(tiles)).toBeLessThanOrEqual(1);
 });
 
 test("visual-25: a section heading is an eyebrow, and a gap notice sits on the card colour", async ({ page }) => {
@@ -411,10 +419,11 @@ test("visual-9: on Usage, input and output tokens don't take a model's colour", 
 });
 
 test("visual-10: bars that name no model are drawn in the neutral, not the first category colour", async ({ page }) => {
-  await settled(page, "/");
+  // Usage's route bars: Overview's outcome bars became text rows in the hero (F-28), checked in test/overview-bento.
+  await settled(page, "/usage");
   const neutral = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--chart-neutral").trim());
   expect(neutral).toMatch(/^#[0-9a-f]{6}$/i);
-  const bars = page.locator('#main [role="img"][aria-label^="Requests by outcome"] svg path');
+  const bars = page.locator('#main [role="img"][aria-label^="Spend by route"] svg path');
   await expect(bars.and(page.locator(`[fill="${neutral}"]`)).first()).toBeAttached();
   const first = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--chart-1").trim());
   await expect(bars.and(page.locator(`[fill="${first}"]`))).toHaveCount(0);
@@ -460,6 +469,8 @@ test("visual-14: chart times are on a 24-hour clock and no axis label is cut off
 test("visual-14: a chart's tooltip says the time the point is from", async ({ page }) => {
   await settled(page, "/");
   const chart = page.locator('#main [role="img"][aria-label^="Requests a minute by SLI class"]');
+  // Below the fold at 1280 px since F-28: the pointer only reaches what is on screen.
+  await chart.scrollIntoViewIfNeeded();
   const box = await chart.boundingBox();
   expect(box).not.toBeNull();
   if (box === null) return;
