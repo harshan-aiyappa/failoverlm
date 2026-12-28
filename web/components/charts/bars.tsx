@@ -17,13 +17,18 @@ export interface Bar {
   value: number;
 }
 
+/** Room for bar labels: 210 px, or 40% of a narrower chart. 0 (not measured yet) counts as wide. */
+export function labelWidth(chartWidth: number): number {
+  return chartWidth <= 0 ? 210 : Math.min(210, Math.round(chartWidth * 0.4));
+}
+
 /**
  * Magnitude by category: horizontal bars (long labels read left to right), at most 24 px thick,
  * square at the baseline and rounded 4 px at the tip, one number at the tip. One series, one colour.
  */
 export function Bars({ bars, format, label, tone }: { bars: Bar[]; format: (value: number) => string; label: string; tone?: "failover" | "bad" | "warn" }) {
   const build = useCallback(
-    (theme: ChartTheme): EChartsCoreOption => ({
+    (theme: ChartTheme, width: number): EChartsCoreOption => ({
       animation: theme.motion,
       animationDuration: 700,
       animationEasing: "cubicOut",
@@ -51,7 +56,8 @@ export function Bars({ bars, format, label, tone }: { bars: Bar[]; format: (valu
         data: bars.map((bar) => bar.label),
         axisLine: { lineStyle: { color: theme.axis } },
         axisTick: { show: false },
-        axisLabel: { color: theme.ink2, fontSize: 11, width: 210, overflow: "truncate" },
+        // Labels get at most 40% of the chart: on a phone they took 270 of 326 px and the top bar lost its value.
+        axisLabel: { color: theme.ink2, fontSize: 11, width: labelWidth(width), overflow: "truncate" },
       },
       series: [
         {

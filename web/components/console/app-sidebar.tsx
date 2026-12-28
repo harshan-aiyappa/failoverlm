@@ -42,7 +42,13 @@ export function AppSidebar({ fixtures }: { fixtures: boolean }) {
               <SidebarMenu>
                 {group.items.map((item) => (
                   <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton asChild isActive={active?.href === item.href} tooltip={item.title} className="data-active:[&>svg]:text-signal">
+                    <SidebarMenuButton
+                      asChild
+                      isActive={active?.href === item.href}
+                      tooltip={item.title}
+                      // The track you're on: a signal-coloured rail at the left edge, beside the tinted row.
+                      className="relative data-active:before:absolute data-active:before:inset-y-1.5 data-active:before:left-0 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-signal data-active:[&>svg]:text-signal"
+                    >
                       <Link href={item.href} aria-current={active?.href === item.href ? "page" : undefined} onClick={() => isMobile && closeMobileForNavigation()}>
                         <item.icon aria-hidden="true" />
                         <span>{item.title}</span>

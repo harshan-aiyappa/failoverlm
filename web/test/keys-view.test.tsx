@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { KeysView } from "@/app/(console)/keys/keys-view";
@@ -34,7 +34,9 @@ describe("KeysView", () => {
     const user = userEvent.setup();
     renderKeys("gateway");
     expect(screen.queryByRole("button", { name: "Revoke flm_live_Zz98Yy76" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Revoke flm_live_Ab12Cd34" }));
+    // The phone list (shown below sm; jsdom draws both) carries the same action as the table.
+    expect(within(screen.getByRole("list", { name: "Keys" })).getByRole("button", { name: "Revoke flm_live_Ab12Cd34" })).toBeInTheDocument();
+    await user.click(within(screen.getByRole("table", { name: "Keys" })).getByRole("button", { name: "Revoke flm_live_Ab12Cd34" }));
     expect(screen.getByLabelText("Key prefix or id")).toHaveValue("flm_live_Ab12Cd34");
     expect(screen.getByLabelText("Command to revoke the key")).toHaveTextContent(/npm run keys -- revoke flm_live_Ab12Cd34$/);
   });

@@ -121,7 +121,28 @@ export function SettingsView() {
             ) : (
               // Drawn at once, each row "checking" until the status arrives, so the panel never changes size.
               <div className="space-y-3">
-                <div className="overflow-hidden rounded-lg border">
+                {/* Phones: one card per source, the detail (why it's down) in view instead of a cut-off column. */}
+                <ul aria-label="Data sources" className="divide-y rounded-lg border sm:hidden">
+                  {SOURCES.map(({ key, name, role }) => {
+                    const source = status.data?.[key];
+                    const h = source === undefined ? "off" : health(source);
+                    return (
+                      <li key={key} className="space-y-1 px-3 py-2.5 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-medium">{name}</p>
+                          <StatusDot health={h} label={source === undefined ? "checking" : h === "ok" ? "connected" : h === "off" ? "not set" : "unreachable"} />
+                        </div>
+                        <p className="text-xs text-muted-foreground">{role}</p>
+                        {source?.detail ? <p className="text-xs [overflow-wrap:anywhere]">{source.detail}</p> : null}
+                        <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                          <span className="font-mono [overflow-wrap:anywhere]">{source?.target ?? "—"}</span>
+                          {source?.latencyMs != null ? <span className="tabular-nums">answered in {ms(source.latencyMs)}</span> : null}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="hidden overflow-hidden rounded-lg border sm:block">
                   <Table aria-label="Data sources">
                     <TableHeader>
                       <TableRow>
@@ -159,9 +180,8 @@ export function SettingsView() {
                   {status.data === undefined ? (
                     <Badge variant="outline">checking</Badge>
                   ) : status.data.fixtures ? (
-                    <Badge variant="outline" className="border-warn/40 bg-warn-tint text-warn">
-                      on: the request log and keys show synthetic rows, each labelled
-                    </Badge>
+                    // Plain warning text, not a pill: it wraps on a phone instead of running off the side.
+                    <span className="min-w-0 text-warn">on: the request log and keys show synthetic rows, each labelled</span>
                   ) : (
                     <Badge variant="outline">off</Badge>
                   )}
@@ -178,7 +198,16 @@ export function SettingsView() {
         </Panel>
 
         <Panel title="Environment" description="Set where the console starts; values stay on its server">
-          <div className="overflow-hidden rounded-lg border">
+          <dl aria-label="Environment variables" className="divide-y rounded-lg border sm:hidden">
+            {ENV_VARS.map((row) => (
+              <div key={row.name} className="space-y-1 px-3 py-2.5 text-sm">
+                <dt className="font-mono text-xs [overflow-wrap:anywhere]">{row.name}</dt>
+                <dd>{row.what}</dd>
+                <dd className="text-xs text-muted-foreground">When unset: {row.unset}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="hidden overflow-hidden rounded-lg border sm:block">
             <Table aria-label="Environment variables">
               <TableHeader>
                 <TableRow>

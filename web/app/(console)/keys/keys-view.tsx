@@ -154,7 +154,49 @@ function KeyTable({ rows, fetchedAt, onRevoke }: { rows: KeyRow[]; fetchedAt: st
     ],
     [now, onRevoke],
   );
-  return <DataTable columns={columns} data={rows} label="Keys" searchLabel="Search keys" initialSort={[{ id: "createdAt", desc: true }]} empty="No keys yet. Make one below." />;
+  return (
+    <DataTable
+      columns={columns}
+      data={rows}
+      label="Keys"
+      searchLabel="Search keys"
+      initialSort={[{ id: "createdAt", desc: true }]}
+      empty="No keys yet. Make one below."
+      stacked={(row) => <KeyItem row={row} now={now} onRevoke={onRevoke} />}
+    />
+  );
+}
+
+/** One key on a phone: status and prefix first, then what it may do, with the action in view. */
+function KeyItem({ row, now, onRevoke }: { row: KeyRow; now: number; onRevoke?: (prefix: string) => void }) {
+  const status = keyStatus(row, now);
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <Badge variant="outline" className={STATUS_STYLE[status]}>
+            {status}
+          </Badge>
+          <span className="truncate font-mono text-[13px]">{row.prefix}…</span>
+        </span>
+        {onRevoke !== undefined && row.revokedAt === null ? (
+          <Button variant="ghost" size="sm" onClick={() => onRevoke(row.prefix)} aria-label={`Revoke ${row.prefix}`}>
+            Revoke…
+          </Button>
+        ) : null}
+      </div>
+      <p className="text-xs [overflow-wrap:anywhere]">
+        <span className="font-mono">{row.tenant}</span> <span className="text-muted-foreground">· {row.routes === null ? "every route" : row.routes.join(", ")}</span>
+      </p>
+      <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+        <span>{row.ratePerMinute === null ? "no limit" : `${row.ratePerMinute}/min`}</span>
+        {row.label ? <span>{row.label}</span> : null}
+        <span>
+          made <time dateTime={row.createdAt}>{ago(row.createdAt, now)}</time>
+        </span>
+      </p>
+    </div>
+  );
 }
 
 const EMPTY: CreateKeyInput = { tenant: "", routes: [], rate: "", label: "", expires: "" };

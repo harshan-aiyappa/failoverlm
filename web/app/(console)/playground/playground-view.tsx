@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { ChevronDown, CircleStop, Send, Trash2, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { DataState, NotConnected } from "@/components/console/data-state";
 import { EmptyPlot } from "@/components/console/empty-plot";
@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { BREAK_MODES, KEY_PATTERN, PAYER_NAME, type ConfigView } from "@/lib/contracts";
+import { BREAK_MODES, KEY_PATTERN, PAYER_NAME, type ConfigView, type RouteView } from "@/lib/contracts";
 import { count } from "@/lib/format";
 import { motionReduced } from "@/lib/motion";
 import { humanReason } from "@/lib/playground";
@@ -45,18 +45,21 @@ const MODE_LABEL: Record<(typeof BREAK_MODES)[number], string> = {
   reset: "Drop the connection",
 };
 
-export function PlaygroundView() {
+export function PlaygroundView({ stackSet = false }: { stackSet?: boolean }) {
   const config = useConfig();
   const status = useStatus();
   const runs = useConsoleStore((state) => state.runs);
   const clearRuns = useConsoleStore((state) => state.clearRuns);
   const { send, stop, activeId } = useRunner();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [armed, setArmed] = useState<string | null>(null);
+  const [armed, setArmed] = useState<Armed | null>(null);
+  // The route picked in the request form, so the break panel can aim at the target that answers first.
+  const [route, setRoute] = useState<string | null>(null);
   const answerRef = useRef<HTMLDivElement>(null);
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
   const gatewayDown = status.data !== undefined && !status.data.gateway.reachable;
-  const stackReady = status.data?.localStack.reachable === true;
+  // Until the first status check answers, go by whether a stack is set; after it, by whether it answers.
+  const stackReady = status.data === undefined ? stackSet : status.data.localStack.reachable;
 
   return (
     <>
@@ -69,10 +72,25 @@ export function PlaygroundView() {
           <NotConnected reason={`The gateway at ${status.data?.gateway.target ?? "its address"} isn't answering`} howToConnect="Start it (npm run gateway, or npm run stack in web/ for the local test stack), or set FAILOVERLM_GATEWAY_URL." />
         </div>
       ) : null}
-      {/* One grid, in reading order: the request, then its answer, then the break controls. On a phone the
-          answer is right under Send; from lg the answer column sits beside the request and break panels. */}
+      {/* One grid, in the order of the task: break the next answer, send, watch the answer. On a phone the
+          answer is right under Send; from lg the answer column sits beside the break and request panels. */}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-        <Panel title="Request" description="Sent as one streaming chat completion" className="lg:col-start-1 lg:row-start-1">
+        {stackReady ? (
+          <Panel title="Break the next answer" source="local-stack" description="The fake provider breaks one answer from one model, once" className="lg:col-start-1 lg:row-start-1">
+            <DataState query={config}>
+              {(c) => {
+                const name = route ?? c.routes[0]?.name ?? "";
+                // Keyed by route: a new route aims the break at its own first target again.
+                return <BreakForm key={name} models={fakeModels(c)} route={c.routes.find((r) => r.name === name)} onArmed={setArmed} />;
+              }}
+            </DataState>
+          </Panel>
+        ) : (
+          <p className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground lg:col-start-1 lg:row-start-1">
+            To break answers on purpose, run the local test stack (npm run stack in web/) and set FAILOVERLM_LOCAL_STACK_URL. Real providers are never broken from here.
+          </p>
+        )}
+        <Panel title="Request" description="Sent as one streaming chat completion" className="lg:col-start-1 lg:row-start-2">
           <DataState query={config}>
             {(c) =>
               c.routes.length === 0 ? (
@@ -82,9 +100,13 @@ export function PlaygroundView() {
                   routes={c.routes.map((route) => route.name)}
                   keysOn={c.auth !== null}
                   streaming={activeId !== null}
+                  armed={armed?.label ?? null}
+                  onRouteChange={setRoute}
                   onStop={stop}
                   onSend={(input) => {
-                    setArmed(null);
+                    // The break is used up only if the armed model is called: sure when it's the route's first
+                    // target. Otherwise it may still be waiting, so the armed line stays.
+                    if (armed !== null && c.routes.find((r) => r.name === input.route)?.targets[0]?.model === armed.model) setArmed(null);
                     void send(input).then(setSelectedId);
                     // On a phone the answer is below the form: bring it into view (a no-op when it already is).
                     requestAnimationFrame(() => answerRef.current?.scrollIntoView({ block: "nearest", behavior: motionReduced() ? "auto" : "smooth" }));
@@ -119,15 +141,6 @@ export function PlaygroundView() {
             </Panel>
           ) : null}
         </div>
-        {stackReady ? (
-          <Panel title="Break the next answer" source="local-stack" description="The fake provider breaks one answer from one model, once" className="lg:col-start-1 lg:row-start-2">
-            <DataState query={config}>{(c) => <BreakForm models={fakeModels(c)} armed={armed} onArmed={setArmed} />}</DataState>
-          </Panel>
-        ) : (
-          <p className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground lg:col-start-1 lg:row-start-2">
-            To break answers on purpose, run the local test stack (npm run stack in web/) and set FAILOVERLM_LOCAL_STACK_URL. Real providers are never broken from here.
-          </p>
-        )}
       </div>
     </>
   );
@@ -146,6 +159,8 @@ function RunForm({
   routes,
   keysOn,
   streaming,
+  armed,
+  onRouteChange,
   onSend,
   onStop,
 }: {
@@ -153,6 +168,9 @@ function RunForm({
   /** The config has an auth section: every request needs a key, so the Key field isn't tucked away. */
   keysOn: boolean;
   streaming: boolean;
+  /** What the break panel armed, said next to Send, where the request that meets it is sent. */
+  armed: string | null;
+  onRouteChange: (route: string) => void;
   onSend: (input: SendInput) => void;
   onStop: () => void;
 }) {
@@ -162,6 +180,8 @@ function RunForm({
   );
   const form = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: defaults, mode: "onTouched" });
   const errors = form.formState.errors;
+  const route = useWatch({ control: form.control, name: "route" });
+  useEffect(() => onRouteChange(route), [route, onRouteChange]);
   const moreHasError = Boolean(errors.system || errors.maxTokens || errors.tenant || errors.feature || (errors.key && !keysOn));
   const [more, setMore] = useState(false);
   // Send stays focusable while a stream runs (aria-disabled, not disabled), so focus isn't dropped to the
@@ -284,7 +304,11 @@ function RunForm({
           </FieldGroup>
         </CollapsibleContent>
       </Collapsible>
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {/* Always in the page, so a change is announced; empty until a break is armed. */}
+        <p aria-live="polite" className="mr-auto min-w-0 text-xs text-failover">
+          {armed}
+        </p>
         {streaming ? (
           <Button
             ref={stopRef}
@@ -306,8 +330,31 @@ function RunForm({
   );
 }
 
-function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string | null; onArmed: (label: string | null) => void }) {
-  const [model, setModel] = useState(models[0] ?? "");
+interface Armed {
+  model: string;
+  label: string;
+}
+
+/**
+ * Whether a break on `model` can fire on `route`: only the first target answers unless it breaks, so a
+ * break on a later one waits, and one on a model the route never calls doesn't fire there at all.
+ */
+export function breakWarning(route: RouteView | undefined, model: string): string | null {
+  if (route === undefined) return null;
+  const index = route.targets.findIndex((target) => target.model === model);
+  const first = route.targets[0]?.model;
+  if (index === 0 || first === undefined) return null;
+  if (index < 0) return `${route.name} doesn't send to ${model}, so this break won't fire on ${route.name}.`;
+  return index === 1
+    ? `${route.name} tries ${first} first; ${model} only answers if ${first} breaks.`
+    : `${route.name} tries ${first} first; ${model} only answers if the ${index} targets before it break.`;
+}
+
+function BreakForm({ models, route, onArmed }: { models: string[]; route: RouteView | undefined; onArmed: (armed: Armed | null) => void }) {
+  // Aimed at the target that answers first on the picked route, when the fake serves it.
+  const first = route?.targets[0]?.model;
+  const [model, setModel] = useState(first !== undefined && models.includes(first) ? first : (models[0] ?? ""));
+  const warning = breakWarning(route, model);
   const [mode, setMode] = useState<(typeof BREAK_MODES)[number]>("stall");
   const [after, setAfter] = useState("12");
   const [busy, setBusy] = useState(false);
@@ -327,8 +374,8 @@ function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? `the console answered ${response.status}`);
       const label = mode === "none" ? `Disarmed: ${model} answers normally next` : `Armed: ${model}'s next answer will ${MODE_LABEL[mode].toLowerCase()} after ${afterNumber} tokens`;
-      // Said once, by the line next to the button; no toast repeating it.
-      onArmed(label);
+      // Said once, by the line next to Send; no toast repeating it.
+      onArmed({ model, label });
     } catch (error) {
       // Inline, not a toast that's gone in 4 s.
       setFailure(`Couldn't arm the break: ${error instanceof Error ? error.message : String(error)}`);
@@ -375,10 +422,11 @@ function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string
           </SelectContent>
         </Select>
       </Field>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p aria-live="polite" className="min-w-0 text-xs text-failover">
-          {armed}
-        </p>
+      {/* Announced when the pick changes: the break would wait, or never fire on this route. */}
+      <p aria-live="polite" className="text-xs text-warn empty:sr-only">
+        {warning}
+      </p>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {failure ? (
           <p role="alert" className="w-full text-xs text-bad">
             {failure}

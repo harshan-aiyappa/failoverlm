@@ -4,6 +4,7 @@
 **Updated:** 22 Dec 2026, 16:20–16:55 IST, after the command-palette fix and the browser-test pass.
 **Updated again:** 22 Dec 2026, 17:00–18:57 IST, after the P1 remediation (`FAILOVERLM_E2E_QA_REPORT.md` §16) and its cross-browser and production-build checks.
 **Updated:** 23 Dec 2026, 11:40–12:30 IST, after the four real-backend tests (QA report §17).
+**Updated:** 28 Dec 2026, after the first three batches of P2 and P3 fixes (QA report §18): the open findings, the feature table, the risks and the test counts.
 
 **Method.** Every fact below was checked for the audit or for the update, not copied from an earlier report:
 - `git` on the repository and its worktrees;
@@ -38,9 +39,10 @@ Where something comes only from an earlier record, it says so.
     - the command-palette crash and the five other failing tests (5d1c344);
     - **all 13 P1 findings from the three UI role reviews**, each with before and after numbers and a regression test (QA report §16);
     - a nonce-based Content-Security-Policy;
-    - three bugs found by the first Firefox and WebKit runs and by reviewing the change (QA report §16.6).
+    - three bugs found by the first Firefox and WebKit runs and by reviewing the change (QA report §16.6);
+    - 44 of the 58 P2 and P3 findings, in three batches (structure and accessibility, words, layout), each with a regression test that failed on the code before it (QA report §18).
   - **Open:**
-    - **58 P2 and P3 review findings:** UX 22, visual 21, accessibility and performance 15. None of the reviews has been held again on the fixed console;
+    - **14 of the 58 P2 and P3 review findings:** the chart batch (visual 9, 10, 11, 12, 14, 20, 24) and the motion and performance batch (visual 8, 15; accessibility 19 to 23). All 22 UX findings are fixed. None of the reviews has been held again on the fixed console;
     - six data gaps that need gateway endpoints, and 12 decisions on the endpoint proposal (F-27);
     - the console's CI job has never run on GitHub.
   - All v1.1 work is committed on the local branch `feature/v1.1-web`. Nothing is uncommitted, and nothing is pushed.
@@ -50,7 +52,8 @@ Where something comes only from an earlier record, it says so.
   - Scenarios: 79 planned. **69 PASS, 0 FAIL, 6 BLOCKED, 4 NOT TESTED** (23 Dec; was 62 and 11). Every scenario that ran passes; 87% of all planned.
   - Real-backend tests (23 Dec): a breaker trip, budget exhaustion, keys on (12 cases) and three outages all pass through the console (QA report §17).
   - After the real-backend fixes (23 Dec): Playwright, four projects, **146 of 146**; Vitest **90 of 90** in 17 files; typecheck, lint and the production build clean (QA report §17.5).
-- **`FAILOVERLM_E2E_QA_REPORT.md`** is updated: §16 has the before and after of every P1, the cross-browser runs and the stability record; §17 has the real-backend tests.
+  - After the third P2 and P3 batch (28 Dec): Playwright, four projects, **245 of 245** (8.9 min, development server); Vitest **123 of 123** in 21 files; typecheck and lint clean (QA report §18.4).
+- **`FAILOVERLM_E2E_QA_REPORT.md`** is updated: §16 has the before and after of every P1, the cross-browser runs and the stability record; §17 has the real-backend tests; §18 has the P2 and P3 batches, with a tracker.
 
 | Area | Done | How it's counted (§9) |
 |---|---|---|
@@ -182,21 +185,21 @@ Verified at the audit. At the update, `main` and the tag were re-checked with `g
 |---|---|---|---|
 | Overview | **COMPLETED** | Live: gateway `/health`, Prometheus SLI, request rate, failovers, TTFT, spend. All six tiles equal Prometheus at the same time. Axe passes in light and dark. P1s fixed: the two counters are now "Mid-answer failovers" and "Fallbacks", each defined; chart names written from the data; layout shift 0 at 390 and 1280 | Review P2s and P3s (not re-reviewed) |
 | Providers | **COMPLETED** | Live per-provider attempts, TTFT, breaker transitions (Prometheus). Axe passes. Its P1s (toggles, chart names, empty state, layout shift) are fixed. **A real breaker trip shows:** closed → open, the skipped attempts, then half_open → closed (QA report §17.1) | Live breaker state is a gap (`breaker-state`) |
-| Models | **COMPLETED** | Targets and prices from the config, equal to the gateway's own parser. Axe passes, no console errors | `/v1/models` is a gap. UX P2: the lead text and 390 px columns |
-| Routing and failover | **COMPLETED** | Route chains from the config; failovers by reason and method (Prometheus). Axe passes. The label P1 and the chart and layout P1s are fixed (layout shift 0.289 → 0 at 390) | P2: at 768 px a chain connector is orphaned |
+| Models | **COMPLETED** | Targets and prices from the config, equal to the gateway's own parser. Axe passes, no console errors | `/v1/models` is a gap. (Its UX P2, the lead text and the 390 px columns, is fixed: QA report §18.3) |
+| Routing and failover | **COMPLETED** | Route chains from the config; failovers by reason and method (Prometheus). Axe passes. The label P1 and the chart and layout P1s are fixed (layout shift 0.289 → 0 at 390) | Chart P2s and P3s (batch 4). (The stranded connector at 768 px is fixed: a chain is all in a row or all in a column, §18.4) |
 | Request logs | **BLOCKED** | Table, server-side filters and paging, URL state and keyboard scrolling all work, **on fixtures only**. Now drawn in the server's HTML. At 1280 nothing is cut off (P1-6 fixed) | Backend: `GET /v1/admin/attempts` (proposal in `docs/console/gateway-endpoints.md`) |
-| Usage and costs | **COMPLETED** | Live spend and tokens by model and route, on the budget basis (shadow price). Spend and tokens equal Prometheus at the same time. Its P1s are fixed | UX P2: spend wording reads like a bill. Per-tenant spend is a gap |
+| Usage and costs | **COMPLETED** | Live spend and tokens by model and route, on the budget basis (shadow price). Spend and tokens equal Prometheus at the same time. Its P1s are fixed | Per-tenant spend is a gap. (The spend wording P2 is fixed: §18.3) |
 | Budgets and limits | **BLOCKED** | Caps from the config and refusals from Prometheus are live, checked against a real budget exhaustion: refused requests now equal the gateway's 402s (BUG-15 fixed, QA report §17.2). The rate-limit panel no longer points at fixtures: it explains per-key limits and gives `npm run keys -- list` (P1-3 fixed) | Remaining balance has no endpoint (`budget-balance`; proposal written) |
 | API key management | **BLOCKED** | The key, revoke and list command builders work and are tested. Fixture rows no longer offer Revoke (P1-2 fixed). Layout shift 0.428 → 0.019 at 390 | No key-admin endpoint (`key-admin`; proposal written) |
 | Failover Playground | **COMPLETED** | **A real failover through the real gateway passes E2E** in Chromium, Firefox and WebKit. On phones and tablets the answer is now on screen and Send scrolls to it (P1-7); the "streaming" badge is 5.71:1 (P1-11). **With keys on**, 12 cases answer or refuse correctly, and each refusal names what to change (QA report §17.3) | Review P2s and P3s |
-| Settings | **COMPLETED** | Theme, **motion** (new), data sources (live status), config summary, environment variable names. Selected options now stand out (P1-4) | UX P2: at 390 px the "why it's down" column is hidden. Writing settings is out of scope by design |
-| App shell (sidebar, header, breadcrumbs, palette) | **COMPLETED** | Sidebar, mobile sheet, breadcrumbs, skip link, palette, error pages. P1s fixed: focus returns when the mobile sheet closes (P1-8); full-strength focus outlines (P1-10); a Motion setting that stops every endless animation (P1-12). Safari's focus return after clicking Search fixed | P2: the header sits inside a nested `<main>` |
-| Responsive design | **COMPLETED** | No sideways scroll at 360, 390, 768 or 1280. Every visible control ≥ 44 px on touch. Layout shift under 0.1 on every page at 390 and 1280 (P1-13) | Emulated sizes only; no real device (T9). P2: at 768 the sidebar leaves 512 px for content |
+| Settings | **COMPLETED** | Theme, **motion** (new), data sources (live status), config summary, environment variable names. Selected options now stand out (P1-4) | Writing settings is out of scope by design. (At 390 px the sources are now cards with the reason in view: §18.4) |
+| App shell (sidebar, header, breadcrumbs, palette) | **COMPLETED** | Sidebar, mobile sheet, breadcrumbs, skip link, palette, error pages. P1s fixed: focus returns when the mobile sheet closes (P1-8); full-strength focus outlines (P1-10); a Motion setting that stops every endless animation (P1-12). Safari's focus return after clicking Search fixed | — (the nested `<main>` is fixed: one `main`, a banner and a named nav, §18.2) |
+| Responsive design | **COMPLETED** | No sideways scroll at 360, 390, 768 or 1280. Every visible control ≥ 44 px on touch. Layout shift under 0.1 on every page at 390 and 1280 (P1-13) | Emulated sizes only; no real device (T9). (Below 1024 px the sidebar is now a sheet, and phone tables are cards: §18.4) |
 | Dark and light | **COMPLETED** | The switch persists across reloads. Axe passes on all 10 pages in each theme | — |
 | Backend integration | IN PROGRESS | Gateway, Prometheus and config are wired and live; numbers equal Prometheus exactly. The config, the key list and the request log are now fetched on the server and are in the first HTML. Keys on, outages, budget exhaustion and a breaker trip pass against the real backend (QA report §17) | 6 data gaps need gateway endpoints |
 | Authentication and security | IN PROGRESS | Loopback only; cross-origin POSTs refused; no secrets in any API response; security headers. **New: a nonce-based Content-Security-Policy** on every page, 0 violations in development and production | **No sign-in** (`console-login` gap; ADR 0009 Proposed). The playground's key path is now tested with keys on: no key string in any log, nothing in browser storage (QA report §17.3) |
 
-**Count:** 10 COMPLETED, 2 IN PROGRESS, 3 BLOCKED, 0 NOT STARTED (22 Dec: 8, 4, 3; at the audit: 2, 10, 3). The status rule counts open P1s, and none is open. P2 and P3 findings are still open on most features, and the project's front-end standard says they are fixed before merge too (F-18).
+**Count:** 10 COMPLETED, 2 IN PROGRESS, 3 BLOCKED, 0 NOT STARTED (22 Dec: 8, 4, 3; at the audit: 2, 10, 3). The status rule counts open P1s, and none is open. 14 P2 and P3 findings are still open (charts, motion and performance; QA report §18.1), and the project's front-end standard says they are fixed before merge too (F-18).
 
 ### 4.3 UI role reviews (the project's front-end standard)
 
@@ -358,7 +361,7 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 | F-15 | Write `FAILOVERLM_E2E_QA_REPORT.md` | P1 | **DONE** | §6; §16 added for the P1 pass; §17 for the real-backend tests | — |
 | F-16 | 404 page title in browsers | P2 | **DONE** | §5.3 T-4 | — |
 | F-17 | No Content-Security-Policy header | P2 | **DONE** | Nonce-based policy in `proxy.ts`; 0 violations in development and production (QA report §16.4) | — |
-| F-18 | Review P2/P3 still open: UX 22, visual 21, accessibility and performance 15 | P2 | PENDING | §4.3 | Fix before merge, per the project's front-end standard |
+| F-18 | Review P2/P3: 58 at the start (UX 22, visual 21, accessibility and performance 15); 14 still open after three batches | P2 | IN PROGRESS | QA report §18 | Batches 4 (charts) and 5 (motion and performance), then hold the reviews again |
 | F-19 | Circuit-breaker trip shown on Providers | P2 | **DONE** (23 Dec) | QA report §17.1: 12 resets, closed → open, 4 skips, half_open → closed, all shown on Providers | — |
 | F-20 | Firefox and WebKit runs | P2 | **DONE** (Playwright's engines, not real browsers on devices) | `E2E_ENGINES=firefox,webkit`; results in QA report §16.8 | Real Safari and Firefox on devices stay NOT TESTED (T9) |
 | F-21 | Product-owner review and teach-back walkthrough of v1.1 | P2 | PENDING (Harshan's time) | Never held | Walk through the code and the screens with him |
@@ -377,9 +380,9 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 ## 8. Blockers and risks
 
 1. **A public repo without guards.** Without push protection or a branch rule, one wrong push to `main` (a secret, a force push) is possible and wouldn't be blocked.
-2. **The v1.1 branch can't be pushed as it is.** 36cb54b has to be reworded first (F-25). Until it's pushed, the branch's five commits exist on this machine only.
+2. **The v1.1 branch can't be pushed as it is.** 36cb54b has to be reworded first (F-25). Until it's pushed, the branch's nine commits exist on this machine only.
 3. **Three of the ten console pages are capped by the backend.** The request log, key management and budget balance can't go live until the gateway has operator endpoints and an operator credential. That's gateway work outside the frontend, and a decision ADR 0009 leaves open. A proposal is written (F-27); nothing is built.
-4. **P2 and P3 review findings are still open:** 58 across the three reviews (UX 22, visual 21, accessibility and performance 15), and none of the reviews has been held again on the fixed console. The project's front-end standard says they are fixed before merge too. **No P1 is open.**
+4. **P2 and P3 review findings are still open:** 14 of the 58 (the chart batch, and the motion and performance batch), and none of the reviews has been held again on the fixed console. The project's front-end standard says they are fixed before merge too. **No P1 is open.**
 5. **The console's CI job has never run on GitHub.** Its steps pass on this machine, but the first real run happens only after a push (F-12).
 6. **Evidence level.**
    - Everything comes from one machine on loopback, with synthetic traffic and the fake provider: **Project** level, not production.
@@ -403,7 +406,7 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 
 1. **Turn on the repo guards** (M-01, M-02, M-03). *(Needs Harshan's OK.)*
 2. **Harshan decides how to reword 36cb54b** (F-25). Until then the branch stays on this machine, and the console's CI job can't have its first run (F-12).
-3. **Fix the P2 and P3 review findings** (F-18), then hold the three reviews again on the fixed console. Re-run the suite on all four projects and the sweep after each batch.
+3. **Fix the last 14 P2 and P3 review findings** (F-18; batches 4 and 5: charts, then motion and performance), then hold the three reviews again on the fixed console. Re-run the suite on all four projects and the sweep after each batch.
 4. ~~**Run the remaining real-backend tests**~~ **Done 23 Dec** (F-09 to F-11, F-19; QA report §17).
 5. **Harshan decides:**
    - ADR 0009 (F-13);

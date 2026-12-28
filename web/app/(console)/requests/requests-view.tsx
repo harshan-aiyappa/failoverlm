@@ -6,6 +6,7 @@ import { Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DataState } from "@/components/console/data-state";
 import { Pager } from "@/components/console/data-table";
+import { GapNotice } from "@/components/console/gap-notice";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
 import { Badge } from "@/components/ui/badge";
@@ -33,13 +34,13 @@ const columns = col.columns([
       </span>
     ),
   }),
-  col.accessor("route", { header: "Route", cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span> }),
-  col.accessor("model", {
-    header: "Provider · model",
+  // One cell, as the phone list writes it (relay → fake · primary), so Cost and Took fit at 1280.
+  col.accessor("route", {
+    header: "Route → target",
     cell: (info) => (
-      <span className="block max-w-56 truncate text-xs" title={`${info.row.original.provider} · ${info.getValue()}`}>
-        <span className="text-muted-foreground">{info.row.original.provider} · </span>
-        <span className="font-mono">{info.getValue()}</span>
+      <span className="block max-w-64 truncate font-mono text-xs" title={`${info.getValue()} → ${info.row.original.provider} · ${info.row.original.model}`}>
+        {info.getValue()} <span className="text-muted-foreground">→ {info.row.original.provider} · </span>
+        {info.row.original.model}
       </span>
     ),
   }),
@@ -183,6 +184,8 @@ export function RequestsView() {
                   canNext={(page.page + 1) * page.pageSize < page.total}
                 />
               </div>
+              {/* Synthetic rows stand in for an endpoint the gateway doesn't have: say so under them, as Keys does. */}
+              {meta.source === "fixture" ? <GapNotice gap="request-log" compact /> : null}
             </div>
           )}
         </DataState>

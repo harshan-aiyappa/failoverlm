@@ -57,9 +57,14 @@ export interface DataTableProps<Row extends object> {
   pageSize?: number;
   empty?: ReactNode;
   toolbar?: ReactNode;
+  /**
+   * Below sm, one stacked item per row instead of a table to scroll sideways: the same rows, search,
+   * sort and pages, laid out so the columns a phone would cut off (and any action) stay in view.
+   */
+  stacked?: (row: Row) => ReactNode;
 }
 
-export function DataTable<Row extends object>({ columns, data, label, searchLabel = "Search", initialSort = [], pageSize = 10, empty, toolbar }: DataTableProps<Row>) {
+export function DataTable<Row extends object>({ columns, data, label, searchLabel = "Search", initialSort = [], pageSize = 10, empty, toolbar, stacked }: DataTableProps<Row>) {
   const [globalFilter, setGlobalFilter] = useState("");
   const [sorting, setSorting] = useState<SortingState>(initialSort);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize });
@@ -98,7 +103,20 @@ export function DataTable<Row extends object>({ columns, data, label, searchLabe
           {filteredCount === data.length ? `${data.length} rows` : `${filteredCount} of ${data.length} rows`}
         </p>
       </div>
-      <div className="overflow-hidden rounded-lg border">
+      {stacked ? (
+        rows.length === 0 ? (
+          <p className="rounded-lg border py-8 text-center text-sm text-muted-foreground sm:hidden">{globalFilter ? `Nothing matches “${globalFilter}”.` : (empty ?? "No rows.")}</p>
+        ) : (
+          <ul aria-label={label} className="divide-y rounded-lg border sm:hidden">
+            {rows.map((row) => (
+              <li key={row.id} className="px-3 py-2.5 text-sm">
+                {stacked(row.original)}
+              </li>
+            ))}
+          </ul>
+        )
+      ) : null}
+      <div className={cn("overflow-hidden rounded-lg border", stacked && "hidden sm:block")}>
         <Table aria-label={label}>
           <TableHeader>
             {table.getHeaderGroups().map((group) => (

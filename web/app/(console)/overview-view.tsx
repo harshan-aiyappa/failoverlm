@@ -105,7 +105,8 @@ function Traffic({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: 
   const good = m?.stats.goodRatio;
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {/* Three to a row until 2xl: at six, a 150 px tile wrapped its hint to five lines and stretched the row. */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
         <StatTile label="Requests" value={m ? count(m.stats.requests ?? 0) : null} hint={`in ${windowWords(range)}`} />
         <StatTile
           label="Went well (SLI)"

@@ -1,6 +1,7 @@
 import * as React from "react";
 
-const MOBILE_BREAKPOINT = 768;
+/** Below lg (1024 px) the sidebar is a sheet: at 768 an open sidebar left 512 px for the page. */
+const MOBILE_BREAKPOINT = 1024;
 const QUERY = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`;
 
 function subscribe(onChange: () => void): () => void {
@@ -9,7 +10,7 @@ function subscribe(onChange: () => void): () => void {
   return () => mql.removeEventListener("change", onChange);
 }
 
-/** True below 768 px. Reads the media query as an external store: no state set inside an effect. */
+/** True below 1024 px. Reads the media query as an external store: no state set inside an effect. */
 export function useIsMobile(): boolean {
   return React.useSyncExternalStore(
     subscribe,

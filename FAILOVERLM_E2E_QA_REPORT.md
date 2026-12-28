@@ -834,11 +834,11 @@ On the final code of this change, with the stack back to keys off:
 | Review | Open at the start | Fixed | Still open |
 |---|---|---|---|
 | Accessibility and performance | 15 | 10 | 5 |
-| UX | 22 | 18 | 4 |
-| Visual | 21 | 4 | 17 |
-| **Total** | **58** | **32** | **26** |
+| UX | 22 | 22 | 0 |
+| Visual | 21 | 12 | 9 |
+| **Total** | **58** | **44** | **14** |
 
-Still open, by the batch that takes them: layout (ux-11, 13, 18, 19; visual 5, 6, 7, 16, 17, 21, 22, 25), charts (visual 9, 10, 11, 12, 14, 20, 24), and motion and performance (visual 8, 15; a11y 19 to 23).
+Still open, by the batch that takes them: charts (visual 9, 10, 11, 12, 14, 20, 24), and motion and performance (visual 8, 15; a11y 19 to 23).
 
 ### 18.2 Batch 1: structure and accessibility
 
@@ -886,3 +886,24 @@ Still open, by the batch that takes them: layout (ux-11, 13, 18, 19; visual 5, 6
 **Changed requirements.** Three earlier tests asserted the old words and now assert the new ones: the log's outcome filter and badge ("Failed", "failed ·" for "broke"), the playground's failover detail ("the next model continued the text" for "carried on by prefill") and its armed line ("Armed: … will …"). The nav and page title are "Request log".
 
 **After batch 2:** Playwright, four projects, **209 of 209** (8.1 min; 179 before plus 10 new tests in three projects); Vitest **114 of 114** in 20 files; typecheck and lint clean. Each new browser test failed on the code before batch 2; the Key-field test failed on the playground before it.
+
+### 18.4 Batch 3: layout
+
+| Finding | Fix | Test |
+|---|---|---|
+| visual-5 The backdrop competes with content | The backdrop is in the page, not fixed: it scrolls away with the header area, 16 rem tall, and fades out before the first card. Two tracks instead of four. The signals move in container units, so they meet the switch at every width. Below `md` only the glow is left, so no track crosses a control | Not fixed, and moves up on scroll; at 390 px no signal is drawn |
+| visual-6 Squeezed between 768 and 1023 px | The sidebar is a sheet below 1024 px (it was 768). The page header stacks title, lead and controls until `xl` | At 960 px the nav opens from its button, the freshness line sits under the title, no sideways scroll; at 1280 the nav is in view |
+| visual-7 Route chains wrap and strand a connector | A chain is all in a row or all in a column, chosen by its own width (container queries); the width a row needs grows with the number of targets. "Local only" is a line under the chain, not a step in it | At 768 px each chain's targets share one top or one left; `layout.test.tsx` › rowFrom |
+| ux-11 The request log scrolls sideways at 1280 px | Route and target share one column ("Route → target": "relay → fake · primary"). With fixture rows, the request-log gap notice (short form) sits under the pager | The Took header is inside 1280 px; the merged cell; the notice |
+| ux-13 The break panel comes after the request | The break panel comes first, in the order of the task. It aims at the first target of the route picked in the form, and says when a pick would wait ("relay tries primary first; backup only answers if primary breaks.") or never fire. The armed line sits beside Send, and clears only when the armed model is the one called first. The page knows on the server whether a local stack is set, so the panel (or the note) is in place on the first paint | Panel order, default model, the warning, the armed line in the Send row (the scenario call is answered by a stub, so no break is left armed); `layout.test.tsx` › breakWarning; the P1-13 layout-shift test at 390 px |
+| ux-18 The Keys table scrolls sideways on a phone | Below `sm`, one card per key: status and prefix, tenant and routes, limit, label and age, with Revoke… in view. `DataTable` takes a `stacked` view and keeps its search, sort and pages | At 390 px the list, status and prefix first, no sideways scroll; `layout.test.tsx` › DataTable; `keys-view.test.tsx` |
+| ux-19 Settings tables cut off on a phone | Below `sm`, Data sources and Environment are cards, with the detail (why a source is down) in view. The fixtures line is plain warning text that wraps, not a pill | At 390 px four source cards with detail; the fixtures line inside the screen; no sideways scroll |
+| visual-16 Source badges shout | A source is a quiet mono label, with a dot that pulses when live; a fixture stays an amber pill. The open page is marked in the nav with a 2 px signal rule and a signal-coloured icon | The label has no border and is upper case; the fixture pill; the active item's 2 px rule |
+| visual-17 Corners and dark fields | One radius, 6 px (`--radius: 0.375rem`). Dark-mode fields sit on the page background, not a see-through tint | `--radius` |
+| visual-21 Uneven stat tiles | The Overview tiles are 2 to a row, 3 from `md` and 6 from `2xl`, so each hint has room and a row doesn't stretch around one long hint | At 1280 px, two rows of three |
+| visual-22 Bar labels crowd out bars on a phone | Labels get at most 40% of the chart's width (and never more than 210 px). The chart passes its width to the option it builds, in 16 px steps | `layout.test.tsx` › labelWidth, and the label width Bars builds for a 326 px chart. No browser test: the local model names are short, so the old 210 px never crowded a bar there, and a browser check passed on the old code too |
+| visual-25 Section heading and the gap notice | The Budgets refusals heading is an eyebrow (mono, 11 px, upper case). The gap notice sits on the card colour. The "Needs:" endpoint is a block under its label, not chips that wrap | The heading's style; the notice's background matches a card's |
+
+**Changed tests.** Two tests now look for the copy in view: the phone cards on Settings repeat the config line and the gateway line, hidden at desktop width (`review-p2.spec.ts` › ux-22). In `keys-view.test.tsx`, jsdom draws both the phone list and the table, so Revoke is clicked in the table, and the list is checked for the same button. The first full run caught a layout shift of 0.171 on the playground at 390 px (P1-13), caused by the break panel moving to the top and appearing only after the status check. The fix is the server-side "stack set" flag above.
+
+**After batch 3:** Playwright, four projects, **245 of 245** (8.9 min, development server; 209 before plus 12 new tests in three projects); Vitest **123 of 123** in 21 files; typecheck and lint clean. Each new browser test failed on the code before batch 3. So did the unit tests for `rowFrom`, `breakWarning`, the bar label width and the stacked list; the two that check a table without a stacked view are guards and pass on both.

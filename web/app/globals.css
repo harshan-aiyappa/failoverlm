@@ -14,7 +14,8 @@
  * under 3:1, so every chart ships a table view).
  */
 :root {
-  --radius: 0.5rem;
+  /* 6 px: cards at rounded-xl come out 10 px, more precise than the kit default of 12. */
+  --radius: 0.375rem;
 
   --background: oklch(0.975 0.004 85);
   --foreground: oklch(0.21 0.008 70);
@@ -342,17 +343,11 @@ html::-webkit-scrollbar {
 }
 
 /* ---------- the backdrop: a switchyard ----------
- * Four hairline tracks across the top of every page. Signals run along them; on the second track
- * one signal stops at the switch and a violet one carries on from the next track — the product's
- * one idea, a failover, drawn in the background. Transforms and opacity only (no layout, no paint). */
-@keyframes signal-run {
-  from {
-    transform: translateX(-12rem);
-  }
-  to {
-    transform: translateX(100vw);
-  }
-}
+ * Two hairline tracks at the top of every page. On the upper one a signal stops at the switch and a
+ * violet one carries on from the lower one: the product's one idea, a failover, drawn in the
+ * background. Container units (cqw) keep the signals on the drawn switch at any width: the head of
+ * the 9rem signal stops at 76% (where the switch leaves) and the violet one starts at 82% (where it
+ * lands). Transforms and opacity only (no layout, no paint). */
 @keyframes signal-handed {
   0% {
     transform: translateX(-12rem);
@@ -363,21 +358,21 @@ html::-webkit-scrollbar {
   }
   56%,
   100% {
-    transform: translateX(calc(78vw - 9rem));
+    transform: translateX(calc(76cqw - 9rem));
     opacity: 0;
   }
 }
 @keyframes signal-takes-over {
   0%,
   55% {
-    transform: translateX(calc(82vw - 9rem));
+    transform: translateX(calc(82cqw - 9rem));
     opacity: 0;
   }
   58% {
     opacity: 1;
   }
   100% {
-    transform: translateX(100vw);
+    transform: translateX(100cqw);
     opacity: 1;
   }
 }

@@ -169,9 +169,10 @@ test.describe("at 320 px", () => {
 
 test("ux-22 and ux-23: the config line counts in words, and Settings says when it last checked", async ({ page }) => {
   await settled(page, "/settings");
-  await expect(page.locator("main").getByText("2 routes, 1 provider", { exact: true }).first()).toBeVisible();
+  // The phone card says it too, hidden at this width: take the one in view.
+  await expect(page.locator("main").getByText("2 routes, 1 provider", { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText(/^Checked (just now|\d+ seconds ago) · every 15 s$/)).toBeVisible();
-  await expect(page.getByText("The gateway the playground sends to; its /health is checked every 15 s.")).toBeVisible();
+  await expect(page.getByText("The gateway the playground sends to; its /health is checked every 15 s.").filter({ visible: true })).toBeVisible();
 });
 
 test("ux-23: a metrics page says when its numbers were read", async ({ page }) => {
@@ -246,4 +247,163 @@ test("ux-24: the break panel arms and disarms in those words", async ({ page }) 
   await expect(page.getByRole("button", { name: "Disarm" })).toBeVisible();
   await page.getByRole("button", { name: /More options/ }).click();
   await expect(page.getByPlaceholder("default (if empty)")).toBeVisible();
+});
+
+// ---------- batch 3: layout ----------
+
+/** Pixels the page scrolls sideways: 0 when nothing runs off the side. */
+async function sideways(page: Page) {
+  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+}
+
+test("visual-5: the backdrop scrolls away with the header instead of sitting fixed behind the content", async ({ page }) => {
+  await settled(page, "/routing");
+  const backdrop = page.locator("[data-backdrop]");
+  await expect(backdrop).toHaveCSS("position", "absolute");
+  const before = (await backdrop.boundingBox())?.y ?? 0;
+  await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(300);
+  const after = (await backdrop.boundingBox())?.y ?? 0;
+  expect(after).toBeLessThan(before);
+});
+
+test("visual-5: on a phone the backdrop draws no tracks", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settled(page, "/");
+  // The signals are in the old backdrop and the new one; on a phone they're no longer drawn.
+  const signals = page.locator(".backdrop-signal");
+  expect(await signals.count()).toBeGreaterThan(0);
+  for (const signal of await signals.all()) await expect(signal).toBeHidden();
+});
+
+test("visual-6: below 1024 px the navigation is a sheet and the page header stacks; at 1280 the navigation is in view", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 800 });
+  await settled(page, "/routing");
+  const nav = page.getByRole("navigation", { name: "Console" });
+  await expect(nav).toBeHidden();
+  await page.locator('[data-slot="sidebar-trigger"]').click();
+  await expect(nav).toBeVisible();
+  await page.keyboard.press("Escape");
+  const title = page.getByRole("heading", { level: 1 });
+  const lead = title.locator("xpath=following-sibling::p[1]");
+  const freshness = page.locator("main").getByText(/^as of \d{2}:\d{2}:\d{2}$/);
+  const titleBox = await title.boundingBox();
+  const freshBox = await freshness.boundingBox();
+  expect(titleBox && freshBox && freshBox.y > titleBox.y + titleBox.height - 1, `${JSON.stringify(titleBox)} ${JSON.stringify(freshBox)} ${await lead.count()}`).toBe(true);
+  expect(await sideways(page)).toBe(0);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(nav).toBeVisible();
+});
+
+test("visual-7: at 768 px each route chain is all in a row or all in a column, never wrapped", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1000 });
+  await settled(page, "/routing");
+  const chains = page.locator("ol[data-row-from]");
+  expect(await chains.count()).toBeGreaterThan(0);
+  for (const chain of await chains.all()) {
+    const boxes = await chain.locator("[data-target]").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ top: Math.round(r.top), left: Math.round(r.left) })));
+    const oneRow = new Set(boxes.map((b) => b.top)).size === 1;
+    const oneColumn = new Set(boxes.map((b) => b.left)).size === 1;
+    expect(oneRow || oneColumn, JSON.stringify(boxes)).toBe(true);
+  }
+  expect(await sideways(page)).toBe(0);
+});
+
+test("ux-11: the request log fits at 1280 px, with route and target in one column and the gap said under the table", async ({ page }) => {
+  await settled(page, "/requests");
+  await expect(page.getByRole("columnheader", { name: "Route → target" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Provider · model" })).toHaveCount(0);
+  const took = await page.getByRole("columnheader", { name: /^Took/ }).boundingBox();
+  expect(took && took.x + took.width <= 1280, JSON.stringify(took)).toBe(true);
+  await expect(page.getByRole("cell", { name: /^relay(-instruction)? → fake · \S+$/ }).first()).toBeVisible();
+  await expect(page.getByRole("note", { name: /Not available yet: .*request log/i })).toBeVisible();
+  expect(await sideways(page)).toBe(0);
+});
+
+test("ux-13: the break panel comes first, aims at the route's first target, and says when a pick would wait", async ({ page }) => {
+  // The break is answered here, not by the local stack, so this test leaves no break armed.
+  await page.route("**/api/local-stack/scenario", (route) => route.fulfill({ status: 200, json: { ok: true } }));
+  await settled(page, "/playground");
+  const breakPanel = page.getByRole("heading", { name: "Break the next answer" });
+  const requestPanel = page.getByRole("heading", { name: "Request", exact: true });
+  const breakBox = await breakPanel.boundingBox();
+  const requestBox = await requestPanel.boundingBox();
+  expect(breakBox && requestBox && breakBox.y < requestBox.y).toBe(true);
+
+  const model = page.locator("#brk-model");
+  await expect(model).toHaveText("primary");
+  await model.click();
+  await page.getByRole("option", { name: "backup" }).click();
+  await expect(page.getByText("relay tries primary first; backup only answers if primary breaks.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Break it" }).click();
+  const sendRow = page.getByRole("button", { name: "Send", exact: true }).locator("xpath=..");
+  await expect(sendRow.getByText(/^Armed: backup's next answer will/)).toBeVisible();
+});
+
+test("visual-16: a source is a quiet label, a fixture stays a pill, and the open page is marked in the navigation", async ({ page }) => {
+  await settled(page, "/routing");
+  const live = page.locator('[data-source]:not([data-source="fixture"])').first();
+  await expect(live).toBeVisible();
+  await expect(live).toHaveCSS("border-top-width", "0px");
+  await expect(live).toHaveCSS("text-transform", "uppercase");
+  const active = page.getByRole("navigation", { name: "Console" }).locator('[data-active="true"]').first();
+  expect(await active.evaluate((el) => getComputedStyle(el, "::before").width)).toBe("2px");
+
+  await settled(page, "/requests");
+  await expect(page.locator('[data-slot="badge"]').filter({ hasText: /fixture/i }).first()).toBeVisible();
+});
+
+test("visual-17: one corner radius, 6 px", async ({ page }) => {
+  await settled(page, "/");
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--radius").trim())).toMatch(/^0?\.375rem$/);
+});
+
+test("visual-21: at 1280 px the overview tiles sit three to a row", async ({ page }) => {
+  await settled(page, "/");
+  const tops = await page.locator("main [data-rise]").filter({ has: page.locator("dt, p") }).evaluateAll((els) =>
+    els.filter((el) => el.parentElement?.className.includes("md:grid-cols-3")).map((el) => Math.round(el.getBoundingClientRect().top)),
+  );
+  expect(tops.length).toBe(6);
+  // Rows, allowing a pixel of rounding between tiles in the same one.
+  const rows = tops.reduce<number[]>((found, top) => (found.some((row) => Math.abs(row - top) <= 2) ? found : [...found, top]), []);
+  expect(rows.length, tops.join(", ")).toBe(2);
+});
+
+test("visual-25: a section heading is an eyebrow, and a gap notice sits on the card colour", async ({ page }) => {
+  await settled(page, "/budgets");
+  const heading = page.getByRole("heading", { name: "Refused for budget, in the window" });
+  await expect(heading).toHaveCSS("text-transform", "uppercase");
+  await expect(heading).toHaveCSS("font-size", "11px");
+  const card = await page.locator('[data-slot="card"]').first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(page.getByRole("note").first()).toHaveCSS("background-color", card);
+});
+
+test.describe("at 390 px", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("ux-18: Keys lists each key as a card, status and prefix first", async ({ page }) => {
+    await settled(page, "/keys");
+    const list = page.getByRole("list", { name: "Keys" });
+    await expect(list).toBeVisible();
+    await expect(page.getByRole("table", { name: "Keys" })).toBeHidden();
+    const first = list.getByRole("listitem").first();
+    await expect(first).toContainText(/^(active|revoked|expired)/);
+    await expect(first.locator(".font-mono").first()).toHaveText(/^flm_\w+…$/);
+    expect(await sideways(page)).toBe(0);
+  });
+
+  test("ux-19: Settings shows each source as a card with its detail, and the fixtures line wraps", async ({ page }) => {
+    await settled(page, "/settings");
+    const sources = page.getByRole("list", { name: "Data sources" });
+    await expect(sources).toBeVisible();
+    await expect(sources.getByRole("listitem")).toHaveCount(4);
+    await expect(sources.getByText("answered in", { exact: false }).first()).toBeVisible();
+    await expect(page.getByRole("table", { name: "Data sources" })).toBeHidden();
+    const fixtures = page.getByText("on: the request log and keys show synthetic rows, each labelled");
+    const box = await fixtures.boundingBox();
+    expect(box && box.x + box.width <= 390, JSON.stringify(box)).toBe(true);
+    expect(await sideways(page)).toBe(0);
+  });
 });

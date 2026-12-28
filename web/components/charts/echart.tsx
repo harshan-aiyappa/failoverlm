@@ -4,16 +4,20 @@ import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import { readChartTheme, type ChartTheme } from "./theme";
 
+/** Widths are passed on in 16 px steps: enough for a layout choice, without a rebuild per pixel of a drag. */
+const step = (width: number) => Math.round(width / 16) * 16;
+
 /**
  * Renders an ECharts option built from the current theme. The option is rebuilt when the theme
  * changes (dark is its own validated palette, not an automatic flip), and the chart follows its
- * container's width.
+ * container's width. `build` also gets that width, for choices that depend on it (bar label room).
  */
-export function EChart({ build, height, label }: { build: (theme: ChartTheme) => EChartsCoreOption; height: number; label: string }) {
+export function EChart({ build, height, label }: { build: (theme: ChartTheme, width: number) => EChartsCoreOption; height: number; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
   const { resolvedTheme } = useTheme();
   const [ready, setReady] = useState(false);
+  const [width, setWidth] = useState(0);
 
   useEffect(() => {
     let disposed = false;
@@ -21,8 +25,13 @@ export function EChart({ build, height, label }: { build: (theme: ChartTheme) =>
     void import("./echarts-setup").then(({ echarts }) => {
       if (disposed || ref.current === null) return;
       chart.current = echarts.init(ref.current, null, { renderer: "svg" });
-      observer = new ResizeObserver(() => chart.current?.resize());
-      observer.observe(ref.current);
+      const host = ref.current;
+      observer = new ResizeObserver(() => {
+        chart.current?.resize();
+        setWidth(step(host.clientWidth));
+      });
+      observer.observe(host);
+      setWidth(step(host.clientWidth));
       setReady(true);
     });
     return () => {
@@ -40,8 +49,8 @@ export function EChart({ build, height, label }: { build: (theme: ChartTheme) =>
     if (!ready || chart.current === null || ref.current === null) return;
     const fresh = drawnTheme.current !== resolvedTheme;
     drawnTheme.current = resolvedTheme;
-    chart.current.setOption(build(readChartTheme()), fresh ? { notMerge: true } : { replaceMerge: ["series"] });
-  }, [build, ready, resolvedTheme]);
+    chart.current.setOption(build(readChartTheme(), width), fresh ? { notMerge: true } : { replaceMerge: ["series"] });
+  }, [build, ready, resolvedTheme, width]);
 
   // Escape dismisses a hover tooltip (WCAG 1.4.13): it can cover the plot, and nothing else closes it.
   useEffect(() => {

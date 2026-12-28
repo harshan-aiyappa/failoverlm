@@ -144,7 +144,7 @@ export function BudgetsView() {
         </div>
       </div>
       <section aria-labelledby="refusals" className="mt-6">
-        <h2 id="refusals" className="mb-3 text-sm font-medium">
+        <h2 id="refusals" className="mb-3 font-mono text-[11px] tracking-[0.08em] text-muted-foreground uppercase">
           Refused for budget, in the window
         </h2>
         <DataState query={metrics} skeleton={<Refusals range={range} />}>

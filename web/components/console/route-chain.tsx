@@ -3,36 +3,64 @@ import { Lock } from "lucide-react";
 import type { RouteView } from "@/lib/contracts";
 import { METHOD } from "@/lib/labels";
 
+/**
+ * Container-query layouts, so a chain is either all in a row or all in a column, never a row that
+ * wraps and leaves a connector alone on the next line. Which one depends on the chain's own width
+ * (the card it's in), and the width a row needs grows with the number of targets. Full class names
+ * only: Tailwind finds classes by reading the source.
+ */
+const ROW = {
+  sm: { ol: "@sm:flex-row @sm:items-stretch", li: "@sm:flex-row @sm:items-center", link: "@sm:flex-col @sm:justify-center @sm:px-2 @sm:py-0", svg: "@sm:rotate-0", text: "@sm:max-w-28 @sm:text-center" },
+  lg: { ol: "@lg:flex-row @lg:items-stretch", li: "@lg:flex-row @lg:items-center", link: "@lg:flex-col @lg:justify-center @lg:px-2 @lg:py-0", svg: "@lg:rotate-0", text: "@lg:max-w-28 @lg:text-center" },
+  "3xl": { ol: "@3xl:flex-row @3xl:items-stretch", li: "@3xl:flex-row @3xl:items-center", link: "@3xl:flex-col @3xl:justify-center @3xl:px-2 @3xl:py-0", svg: "@3xl:rotate-0", text: "@3xl:max-w-28 @3xl:text-center" },
+  "5xl": { ol: "@5xl:flex-row @5xl:items-stretch", li: "@5xl:flex-row @5xl:items-center", link: "@5xl:flex-col @5xl:justify-center @5xl:px-2 @5xl:py-0", svg: "@5xl:rotate-0", text: "@5xl:max-w-28 @5xl:text-center" },
+} as const;
+
+/** The narrowest container a chain of `count` targets fits in as a row: a target card is about 8 rem, a labelled link about 8 rem, a bare one 3 rem. */
+export function rowFrom(count: number, compact: boolean): keyof typeof ROW {
+  if (compact) return count <= 2 ? "sm" : count === 3 ? "lg" : "3xl";
+  return count <= 2 ? "lg" : count === 3 ? "3xl" : "5xl";
+}
 
 /**
  * A route as a track: the first target, then each one that takes over when the one before breaks,
- * with how it carries on. Vertical on a phone, horizontal from md up.
+ * with how it carries on.
  */
 export function RouteChain({ route, compact = false }: { route: RouteView; compact?: boolean }) {
+  const row = ROW[rowFrom(route.targets.length, compact)];
   return (
-    <ol aria-label={`Route ${route.name}: ${route.targets.length} targets in order`} className="flex flex-col gap-0 md:flex-row md:flex-wrap md:items-stretch">
-      {route.targets.map((target, index) => (
-        <li key={`${target.provider}/${target.model}/${index}`} className="flex flex-col md:flex-row md:items-center">
-          {index > 0 ? (
-            <div className="flex items-center gap-2 py-1.5 pl-4 md:flex-col md:justify-center md:px-2 md:py-0" aria-hidden={compact || undefined}>
-              <svg viewBox="0 0 32 20" className="h-5 w-8 shrink-0 rotate-90 text-failover md:rotate-0" aria-hidden="true">
-                <path d="M1 6h9l7 8h14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M14 6h4" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.75" strokeLinecap="round" />
-              </svg>
-              {compact ? null : <span className="text-[11px] text-muted-foreground md:max-w-28 md:text-center">on a break, {METHOD[target.continuation]?.does ?? target.continuation} ({target.continuation})</span>}
+    <div className="@container space-y-2">
+      <ol aria-label={`Route ${route.name}: ${route.targets.length} targets in order`} data-row-from={rowFrom(route.targets.length, compact)} className={cn("flex flex-col gap-0", row.ol)}>
+        {route.targets.map((target, index) => (
+          <li key={`${target.provider}/${target.model}/${index}`} className={cn("flex min-w-0 flex-col", row.li)}>
+            {index > 0 ? (
+              <div className={cn("flex items-center gap-2 py-1.5 pl-4", row.link)} aria-hidden={compact || undefined}>
+                <svg viewBox="0 0 32 20" className={cn("h-5 w-8 shrink-0 rotate-90 text-failover", row.svg)} aria-hidden="true">
+                  <path d="M1 6h9l7 8h14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M14 6h4" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.75" strokeLinecap="round" />
+                </svg>
+                {compact ? null : (
+                  <span className={cn("text-[11px] text-muted-foreground", row.text)}>
+                    on a break, {METHOD[target.continuation]?.does ?? target.continuation} ({target.continuation})
+                  </span>
+                )}
+              </div>
+            ) : null}
+            <div data-target className={cn("min-w-0 rounded-lg border bg-card px-3 py-2", index === 0 && "border-primary/40")}>
+              <p className="text-[11px] text-muted-foreground">
+                {index === 0 ? "First" : `Then ${index + 1}`} · {target.provider}
+              </p>
+              <p className="truncate font-mono text-sm">{target.model}</p>
             </div>
-          ) : null}
-          <div className={cn("min-w-0 rounded-lg border bg-card px-3 py-2", index === 0 && "border-primary/40")}>
-            <p className="text-[11px] text-muted-foreground">{index === 0 ? "First" : `Then ${index + 1}`} · {target.provider}</p>
-            <p className="truncate font-mono text-sm">{target.model}</p>
-          </div>
-        </li>
-      ))}
+          </li>
+        ))}
+      </ol>
+      {/* A fact about the route, not a step in it: its own line under the chain. */}
       {route.localOnly && !compact ? (
-        <li className="flex items-center gap-1.5 pt-2 text-xs text-muted-foreground md:pt-0 md:pl-3">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Lock aria-hidden="true" className="size-3.5" /> Local only: data stays on this machine
-        </li>
+        </p>
       ) : null}
-    </ol>
+    </div>
   );
 }
