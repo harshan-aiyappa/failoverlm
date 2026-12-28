@@ -22,8 +22,11 @@ export function Panel({
   contentClassName,
   level = 2,
   headingId,
+  titleClassName,
 }: {
   title: string;
+  /** For a title that is a name from the config (a route), set in mono like everywhere else. */
+  titleClassName?: string;
   level?: 2 | 3;
   /** For a section labelled by this panel's title (aria-labelledby). */
   headingId?: string;
@@ -40,7 +43,7 @@ export function Panel({
     <Card className={cn("min-w-0 gap-4", className)}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-(--card-spacing)">
         <div className="min-w-[min(100%,14rem)] flex-1 space-y-1">
-          <Heading id={headingId} className="text-sm leading-snug font-medium">
+          <Heading id={headingId} className={cn("text-sm leading-snug font-medium", titleClassName)}>
             {title}
           </Heading>
           {description || source ? (

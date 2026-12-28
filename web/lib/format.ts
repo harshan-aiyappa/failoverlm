@@ -11,15 +11,21 @@ export function count(value: number | null | undefined): string {
 }
 
 /** Micro-USD (the gateway's money unit) as dollars, with enough digits to show small amounts. */
-export function microsToUsd(micros: number | null | undefined): string {
+export function microsToUsd(micros: number | null | undefined, digits?: number): string {
   if (micros === null || micros === undefined) return "—";
-  return usd(micros / 1_000_000);
+  return usd(micros / 1_000_000, digits);
 }
 
-export function usd(dollars: number | null | undefined): string {
-  if (dollars === null || dollars === undefined) return "—";
+/** Decimals that show a dollar amount: 2 from $1, 3 under $1, 4 under a cent. */
+export function usdDigits(dollars: number): number {
   const abs = Math.abs(dollars);
-  const digits = abs === 0 ? 2 : abs < 0.01 ? 4 : abs < 1 ? 3 : 2;
+  return abs === 0 ? 2 : abs < 0.01 ? 4 : abs < 1 ? 3 : 2;
+}
+
+/** `digits` fixes the decimals, so a column of amounts lines up ($0.1000, $0.0200, $0.0050). */
+export function usd(dollars: number | null | undefined, digits?: number): string {
+  if (dollars === null || dollars === undefined) return "—";
+  digits ??= usdDigits(dollars);
   return new Intl.NumberFormat("en", { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(dollars);
 }
 
@@ -57,6 +63,17 @@ const stamp = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short",
  * timestamp the server renders must read the same once the browser takes the page over. Server and
  * browser share a time zone because the console runs on loopback (ADR 0009).
  */
+/** "10:33:11", in the machine's time zone, 24-hour, for "as of" lines. */
+export function clock(iso: string): string {
+  const part = Object.fromEntries(stamp.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
+  return `${part.hour}:${part.minute}:${part.second}`;
+}
+
+/** "1 route", "2 routes": the noun follows the count. `many` for irregular plurals. */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 export function timestamp(iso: string): string {
   const part = Object.fromEntries(stamp.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
   return `${part.day} ${part.month}, ${part.hour}:${part.minute}:${part.second}`;

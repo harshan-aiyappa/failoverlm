@@ -1,6 +1,7 @@
 import type { Line } from "@/components/charts/time-series";
 import type { Bar } from "@/components/charts/bars";
 import type { Breakdown, Series } from "./contracts";
+import { shortLabel } from "./labels";
 
 const MAX_LINES = 8;
 
@@ -17,7 +18,11 @@ export function toLines(series: Series | undefined, label: string, tones: Record
     .sort((a, b) => a.key.localeCompare(b.key));
   const kept = named.slice(0, MAX_LINES - (named.length > MAX_LINES ? 1 : 0));
   const rest = named.slice(kept.length);
-  const lines: Line[] = kept.map((s) => ({ key: s.key, name: s.key, points: s.points, tone: tones[s.key] }));
+  // Named in plain words (labels.ts); the key, and so the colour, stays the raw value.
+  const lines: Line[] = kept.map((s) => {
+    const name = shortLabel(label, s.key);
+    return { key: s.key, name, ...(name !== s.key ? { raw: s.key } : {}), points: s.points, tone: tones[s.key] };
+  });
   if (rest.length > 0) {
     const points = (rest[0]?.points ?? []).map(([t], i) => {
       const values = rest.map((s) => s.points[i]?.[1]).filter((v): v is number => typeof v === "number");
@@ -33,12 +38,23 @@ export function hasPoints(lines: Line[]): boolean {
   return lines.some((line) => line.points.some(([, v]) => v !== null));
 }
 
-/** A breakdown → bars, labelled by the given labels joined with " · ", biggest first, zeros dropped. */
+/**
+ * A breakdown → bars, labelled by the given labels joined with " · " in plain words (the raw values are
+ * kept for the table view), biggest first, zeros dropped. Equal values sort by label, so bars don't swap
+ * places between renders. Past `limit` bars the rest fold into one "Other (n)" bar instead of vanishing.
+ */
 export function toBars(rows: Breakdown | undefined, labels: string[], limit = 12): Bar[] {
   if (rows === undefined) return [];
-  return rows
+  const bars = rows
     .filter((row) => row.value > 0)
-    .map((row) => ({ label: labels.map((l) => row.labels[l] ?? "–").join(" · "), value: row.value }))
-    .sort((a, b) => b.value - a.value)
-    .slice(0, limit);
+    .map((row) => {
+      const raw = labels.map((l) => row.labels[l] ?? "–").join(" · ");
+      const label = labels.map((l) => shortLabel(l, row.labels[l] ?? "–")).join(" · ");
+      return { label, ...(label !== raw ? { raw } : {}), value: row.value };
+    })
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+  if (bars.length <= limit) return bars;
+  const kept = bars.slice(0, limit - 1);
+  const rest = bars.slice(limit - 1);
+  return [...kept, { label: `Other (${rest.length})`, value: rest.reduce((total, bar) => total + bar.value, 0) }];
 }

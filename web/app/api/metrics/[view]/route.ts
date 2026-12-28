@@ -7,7 +7,7 @@ import { readView } from "@/lib/server/prometheus";
 export const dynamic = "force-dynamic";
 
 const NOTE =
-  "Live from Prometheus: the gateway's own counters, exported every 10 s. Spend here is the budget basis (shadow or cost), for velocity; the ledger is the money record.";
+  "Live from Prometheus (the gateway exports its counters every 10 s). Spend is counted the way budgets count it, not what a provider bills; the ledger is the record.";
 
 export async function GET(request: Request, context: { params: Promise<{ view: string }> }): Promise<Response> {
   const view = metricViewSchema.safeParse((await context.params).view);

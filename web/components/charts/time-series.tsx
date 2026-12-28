@@ -9,6 +9,8 @@ export interface Line {
   /** Stable id: the colour follows it, never its rank. */
   key: string;
   name: string;
+  /** The machine value behind a plain name, for the table view. */
+  raw?: string;
   points: [number, number | null][];
   /** A status series (good, bad) takes its status colour; others take the categorical order. */
   tone?: "good" | "bad" | "warn" | "failover";

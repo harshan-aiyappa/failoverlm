@@ -37,6 +37,11 @@ const A = " anchored";
 
 type QuerySet = {
   stats?: Record<string, (w: Window) => string>;
+  /**
+   * Stats for the UTC day so far, whatever the range: budgets reset at 00:00 UTC, so a rolling
+   * window can't say how close a cap is. Given the seconds since midnight UTC; read at the current second.
+   */
+  today?: Record<string, (sinceMidnight: number) => string>;
   breakdowns?: Record<string, (w: Window) => string>;
   series?: Record<string, (w: Window) => string>;
 };
@@ -112,6 +117,11 @@ export const QUERIES: Record<MetricView, QuerySet> = {
       refused: total("failoverlm_requests_total", undefined, '{outcome="budget_exhausted"}'),
       denials: total("failoverlm_budget_denials_total"),
     },
+    today: {
+      // Settled spend for every tenant together, on the budget basis (the counter's own basis). Below the
+      // smallest cap, no tenant or feature can be over its cap; per-tenant balance needs the gateway.
+      spentTodayUsd: (seconds) => `sum(increase(failoverlm_cost_total[${seconds}s]${A})) / 1e6`,
+    },
     breakdowns: {
       denials: total("failoverlm_budget_denials_total", "route, scope"),
     },
@@ -185,11 +195,17 @@ function withoutName(metric: Record<string, string>): Record<string, string> {
   return rest;
 }
 
+/** Seconds from 00:00 UTC to `nowSeconds`, at least 1 (a range of 0 s isn't a query). */
+export function sinceUtcMidnight(nowSeconds: number): number {
+  return Math.max(1, Math.floor(nowSeconds) % 86_400);
+}
+
 /** Runs one view's queries in parallel. A failed query is reported by name; the others still show. */
 export async function readView(baseUrl: string, view: MetricView, rangeName: Range, now = Date.now()): Promise<Metrics> {
   const w = WINDOWS[rangeName];
   const end = Math.floor(now / 1000 / w.step) * w.step;
   const start = end - w.seconds;
+  const nowSeconds = Math.floor(now / 1000);
   const set = QUERIES[view];
   const failed: Record<string, string> = {};
   const stats: Record<string, number | null> = {};
@@ -201,6 +217,11 @@ export async function readView(baseUrl: string, view: MetricView, rangeName: Ran
   await Promise.all([
     ...Object.entries(set.stats ?? {}).map(([name, q]) =>
       instant(baseUrl, q(w), end).then((rows) => {
+        stats[name] = rows.length === 0 ? null : rows.reduce((sum, row) => sum + row.value, 0);
+      }, note(name)),
+    ),
+    ...Object.entries(set.today ?? {}).map(([name, q]) =>
+      instant(baseUrl, q(sinceUtcMidnight(nowSeconds)), nowSeconds).then((rows) => {
         stats[name] = rows.length === 0 ? null : rows.reduce((sum, row) => sum + row.value, 0);
       }, note(name)),
     ),

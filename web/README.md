@@ -16,7 +16,7 @@ operations dashboard.
 | Providers | Each provider's address, dialect, timeouts, egress; failure rate and time to first token by model; attempts by result; breaker transitions | Config, Prometheus |
 | Models | Every model a route can use, its position in each route, its price | Config |
 | Routing and failover | Each route's chain and settings; failovers by route, reason and method | Config, Prometheus |
-| Request logs | Each attempt: outcome, model, tenant, tokens, cost (filter, search, page) | **Gap**: fixtures only, labelled |
+| Request log | Each attempt: outcome, model, tenant, tokens, cost (filter, search, page) | **Gap**: fixtures only, labelled |
 | Usage and costs | Spend on the budget's basis, tokens in and out, by model and route | Prometheus, config |
 | Budgets and limits | Daily caps per tenant and feature, refusals | Config, Prometheus |
 | API keys | Builds `npm run keys` commands; the key list | **Gap**: fixtures only, labelled |

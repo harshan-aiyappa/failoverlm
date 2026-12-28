@@ -42,9 +42,36 @@ describe("toBars", () => {
       ],
       ["model", "result"],
     );
+    // ux-5: plain words on the bar, the machine values kept for the table view.
     expect(bars).toEqual([
-      { label: "primary · ok", value: 9 },
-      { label: "backup · ok", value: 3 },
+      { label: "primary · answered", raw: "primary · ok", value: 9 },
+      { label: "backup · answered", raw: "backup · ok", value: 3 },
     ]);
+  });
+
+  it("visual-23: keeps bars with equal values in one order, whatever order they arrive in", () => {
+    const rows = [
+      { labels: { model: "primary" }, value: 5 },
+      { labels: { model: "backup" }, value: 5 },
+    ];
+    expect(toBars(rows, ["model"]).map((b) => b.label)).toEqual(["backup", "primary"]);
+    expect(toBars([...rows].reverse(), ["model"]).map((b) => b.label)).toEqual(["backup", "primary"]);
+  });
+
+  it("ux-25: folds bars past the limit into one Other bar instead of dropping them", () => {
+    const rows = Array.from({ length: 14 }, (_, i) => ({ labels: { route: `r${String(i).padStart(2, "0")}` }, value: 20 - i }));
+    const bars = toBars(rows, ["route"]);
+    expect(bars).toHaveLength(12);
+    expect(bars.at(-1)).toEqual({ label: "Other (3)", value: 9 + 8 + 7 });
+  });
+});
+
+describe("plain names", () => {
+  it("ux-5: names a line in plain words, keeping its raw value as the key (so the colour) and for the table", () => {
+    const [line] = toLines([{ labels: { reason: "upstream_stalled" }, points: [[0, 1]] }], "reason");
+    expect(line).toMatchObject({ key: "upstream_stalled", name: "stalled", raw: "upstream_stalled" });
+    const [model] = toLines([s("primary", [1])], "model");
+    expect(model?.name).toBe("primary");
+    expect(model?.raw).toBeUndefined();
   });
 });

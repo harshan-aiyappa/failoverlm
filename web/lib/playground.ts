@@ -2,6 +2,7 @@
  * The playground's run logic, kept apart from the page so it can be tested: how each stream event
  * changes a run, and what to tell the person when the gateway says no.
  */
+import { METHOD } from "./labels";
 import type { StreamEvent } from "./sse";
 import type { PlaygroundEvent, PlaygroundRun } from "./store";
 
@@ -42,7 +43,7 @@ export function applyEvent(run: PlaygroundRun, event: StreamEvent, at: number): 
       const f = event.failover;
       return push(
         { ...run, pendingHandover: f },
-        { at, kind: "failover", label: `${f.from} → ${f.to}`, detail: `${humanReason(f.reason)}; carried on by ${f.method}, after ${f.seenChars.toLocaleString("en")} characters` },
+        { at, kind: "failover", label: `${f.from} → ${f.to}`, detail: `${humanReason(f.reason)}; the next model ${METHOD[f.method]?.did ?? `carried on (${f.method})`}, after ${f.seenChars.toLocaleString("en")} characters` },
       );
     }
     case "usage":
@@ -106,7 +107,7 @@ export function explainRefusal(status: number, message: string, retryAfter: stri
     case "gateway_unreachable":
       return `The console couldn't reach the gateway: ${message}. Send again once it's up.`;
     case "missing_api_key":
-      return "This gateway asks for a tenant key. Paste one into Key, under More options.";
+      return "This gateway asks for a tenant key. Paste one into the Key field.";
     case "invalid_api_key":
       return "The gateway didn't accept this key: it's wrong, revoked or expired. Check Key, or make a new one with npm run keys -- create.";
     case "budget_exhausted": {

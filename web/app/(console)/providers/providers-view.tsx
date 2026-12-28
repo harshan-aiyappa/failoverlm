@@ -1,4 +1,5 @@
 "use client";
+import { cn } from "cn";
 import { Cloud, HardDrive, KeyRound, ShieldCheck, ShieldX } from "lucide-react";
 import { Bars, barsHeight } from "@/components/charts/bars";
 import { ChartCard } from "@/components/charts/chart-card";
@@ -9,6 +10,7 @@ import { EmptyPlot, PlotLoading } from "@/components/console/empty-plot";
 import { GapNotice } from "@/components/console/gap-notice";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
+import { Freshness } from "@/components/console/freshness";
 import { RangePicker, useRange } from "@/components/console/range-picker";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,6 +23,8 @@ interface Counts {
   attempts: number;
   ok: number;
   failed: number;
+  /** Attempts the caller walked away from: neither a success nor the provider's failure. */
+  closed: number;
   skipped: number;
 }
 
@@ -32,7 +36,7 @@ export function behaviourOf(provider: string, attempts: Breakdown | undefined): 
   const ok = sum((r) => r === "ok");
   const closed = sum((r) => r === "client_closed");
   const all = sum(() => true);
-  return { attempts: all - skipped, ok, failed: all - skipped - ok - closed, skipped };
+  return { attempts: all - skipped, ok, failed: all - skipped - ok - closed, closed, skipped };
 }
 
 export function ProvidersView() {
@@ -45,7 +49,12 @@ export function ProvidersView() {
       <PageHeader
         title="Providers"
         lead="Each upstream the gateway can call: where it is, the limits it's held to, and how its attempts ended in the window."
-        actions={<RangePicker />}
+        actions={
+          <>
+            <Freshness data={metrics.data} />
+            <RangePicker />
+          </>
+        }
       />
       <DataState query={config}>
         {(c) => (
@@ -168,9 +177,10 @@ function ProviderCard({ provider, behaviour }: { provider: ProviderView; behavio
       </dl>
       <div className="mt-4 border-t pt-3">
         {behaviour === "pending" ? (
-          <dl className="grid grid-cols-3 gap-2 text-sm" aria-busy="true">
+          <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4" aria-busy="true">
             <Fact label="Attempts" value={<Skeleton aria-hidden="true" className="h-5 w-10" />} />
             <Fact label="Answered" value={<Skeleton aria-hidden="true" className="h-5 w-12" />} />
+            <Fact label="Failed" value={<Skeleton aria-hidden="true" className="h-5 w-12" />} />
             <Fact label="Skipped" value={<Skeleton aria-hidden="true" className="h-5 w-8" />} />
           </dl>
         ) : behaviour === null ? (
@@ -178,14 +188,35 @@ function ProviderCard({ provider, behaviour }: { provider: ProviderView; behavio
         ) : behaviour.attempts === 0 && behaviour.skipped === 0 ? (
           <p className="text-xs text-muted-foreground">No attempts in this window.</p>
         ) : (
-          <dl className="grid grid-cols-3 gap-2 text-sm">
-            <Fact label="Attempts" value={count(behaviour.attempts)} />
-            <Fact label="Answered" value={behaviour.attempts === 0 ? "—" : percent(behaviour.ok / behaviour.attempts, 1)} />
-            <Fact label="Skipped" value={count(behaviour.skipped)} hint="breaker open or no budget" />
-          </dl>
+          <ProviderCounts behaviour={behaviour} />
         )}
       </div>
     </Panel>
+  );
+}
+
+/**
+ * Which provider is flaky: its failures next to its answers. Shares leave out attempts the caller walked
+ * away from, which say nothing about the provider. The hints are visible text: a title is never seen on touch.
+ */
+export function ProviderCounts({ behaviour }: { behaviour: Counts }) {
+  const judged = behaviour.attempts - behaviour.closed;
+  const share = (n: number) => (judged <= 0 ? "—" : percent(n / judged, 1));
+  return (
+    <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+      <Fact label="Attempts" value={count(behaviour.attempts)} hint={behaviour.closed > 0 ? `${count(behaviour.closed)} caller left` : undefined} />
+      <Fact label="Answered" value={share(behaviour.ok)} />
+      <Fact
+        label="Failed"
+        value={
+          <span className={cn(behaviour.failed > 0 && "text-bad")}>
+            {count(behaviour.failed)}
+            {judged > 0 ? <span className="text-muted-foreground"> ({share(behaviour.failed)})</span> : null}
+          </span>
+        }
+      />
+      <Fact label="Skipped" value={count(behaviour.skipped)} hint="breaker open or no budget" />
+    </dl>
   );
 }
 
@@ -193,9 +224,8 @@ function Fact({ label, value, hint }: { label: string; value: React.ReactNode; h
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 break-words" title={hint}>
-        {value}
-      </dd>
+      <dd className="mt-0.5 break-words">{value}</dd>
+      {hint ? <dd className="text-[11px] leading-tight text-muted-foreground">{hint}</dd> : null}
     </div>
   );
 }

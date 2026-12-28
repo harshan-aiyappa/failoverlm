@@ -10,7 +10,10 @@ export function SeriesTable({ lines, format }: { lines: Line[]; format: (value: 
         <tr>
           <th scope="col" className="py-1.5 pr-3 font-medium">Time</th>
           {lines.map((line) => (
-            <th key={line.key} scope="col" className="py-1.5 pr-3 text-right font-medium">{line.name}</th>
+            <th key={line.key} scope="col" className="py-1.5 pr-3 text-right font-medium">
+              {line.name}
+              {line.raw ? <span className="block font-mono text-[10px] font-normal">{line.raw}</span> : null}
+            </th>
           ))}
         </tr>
       </thead>
@@ -42,8 +45,12 @@ export function BarsTable({ bars, format, labelHeader, valueHeader }: { bars: Ba
       </thead>
       <tbody className="tabular-nums">
         {bars.map((bar) => (
-          <tr key={bar.label} className="border-t">
-            <td className="py-1 pr-3 break-all">{bar.label}</td>
+          <tr key={bar.raw ?? bar.label} className="border-t">
+            <td className="py-1 pr-3 break-words">
+              {bar.label}
+              {/* The raw values too, so a row can be matched against the gateway's logs. */}
+              {bar.raw ? <span className="block font-mono text-[10px] break-all text-muted-foreground">{bar.raw}</span> : null}
+            </td>
             <td className="py-1 text-right">{format(bar.value)}</td>
           </tr>
         ))}

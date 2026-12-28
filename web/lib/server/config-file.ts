@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { z } from "zod";
 import type { ConfigView, SourceStatus } from "@/lib/contracts";
+import { plural } from "@/lib/format";
 
 /**
  * Reads the gateway's JSON config, read-only, and turns it into what the console may show.
@@ -170,7 +171,7 @@ export async function configStatus(path: string | undefined): Promise<SourceStat
   }
   try {
     const view = await readConfig(path);
-    return { configured: true, reachable: true, target: view.file, latencyMs: null, detail: `${view.routes.length} routes, ${view.providers.length} providers` };
+    return { configured: true, reachable: true, target: view.file, latencyMs: null, detail: `${plural(view.routes.length, "route")}, ${plural(view.providers.length, "provider")}` };
   } catch (error) {
     return { configured: true, reachable: false, target: basename(path), latencyMs: null, detail: error instanceof Error ? error.message : "unreadable" };
   }

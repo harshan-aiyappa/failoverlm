@@ -7,7 +7,7 @@ import { requestParams, requestQuery } from "@/lib/request-params";
 import { requestQuerySchema, requestsEnvelope } from "@/lib/server/envelopes";
 import { RequestsView } from "./requests-view";
 
-export const metadata: Metadata = { title: "Request logs" };
+export const metadata: Metadata = { title: "Request log" };
 
 const loadParams = createLoader(requestParams);
 

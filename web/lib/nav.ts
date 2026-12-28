@@ -40,7 +40,7 @@ export const NAV: NavGroup[] = [
   {
     label: "Traffic",
     items: [
-      { href: "/requests", title: "Request logs", summary: "Each attempt, its outcome and cost", icon: ListTree, keywords: ["logs", "attempts", "ledger"] },
+      { href: "/requests", title: "Request log", summary: "Each attempt, its outcome and cost", icon: ListTree, keywords: ["logs", "attempts", "ledger"] },
       { href: "/usage", title: "Usage and costs", summary: "Tokens and spend by model and route", icon: Receipt, keywords: ["tokens", "cost", "spend", "billing"] },
     ],
   },

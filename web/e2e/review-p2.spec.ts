@@ -92,7 +92,7 @@ test("a11y-14: focus moves from Send to Stop and back, and the shortcut doesn't 
   await page.getByRole("option", { name: "Go quiet (stall)" }).click();
   await page.getByLabel("After tokens").fill("3");
   await page.getByRole("button", { name: "Break it" }).click();
-  await expect(page.locator("main").getByText(/next answer: go quiet \(stall\) after 3 tokens/)).toBeVisible();
+  await expect(page.locator("main").getByText(/Armed: .*next answer will go quiet \(stall\) after 3 tokens/)).toBeVisible();
 
   const send = page.getByRole("button", { name: "Send", exact: true });
   await send.focus();
@@ -163,4 +163,87 @@ test.describe("at 320 px", () => {
     const cut = await line.evaluate((el) => getComputedStyle(el).textOverflow === "ellipsis" || el.scrollWidth > el.clientWidth);
     expect(cut).toBe(false);
   });
+});
+
+// ---------- batch 2: words ----------
+
+test("ux-22 and ux-23: the config line counts in words, and Settings says when it last checked", async ({ page }) => {
+  await settled(page, "/settings");
+  await expect(page.locator("main").getByText("2 routes, 1 provider", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/^Checked (just now|\d+ seconds ago) · every 15 s$/)).toBeVisible();
+  await expect(page.getByText("The gateway the playground sends to; its /health is checked every 15 s.")).toBeVisible();
+});
+
+test("ux-23: a metrics page says when its numbers were read", async ({ page }) => {
+  for (const path of ["/", "/providers", "/routing", "/usage", "/budgets"]) {
+    await settled(page, path);
+    await expect(page.locator("main").getByText(/^as of \d{2}:\d{2}:\d{2}$/), path).toBeVisible();
+  }
+});
+
+test("ux-20: one name for the request log, and attempts that failed say failed", async ({ page }) => {
+  await settled(page, "/requests");
+  await expect(page.getByRole("heading", { level: 1, name: "Request log" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Request log" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Started (local time)" })).toBeVisible();
+  await expect(page.locator("main").getByText(/broke/)).toHaveCount(0);
+});
+
+test("ux-10: Models opens with the route names a caller sends", async ({ page }) => {
+  await settled(page, "/models");
+  await expect(page.getByText(/^Callers send a route name as model \(relay, relay-instruction\)\./)).toBeVisible();
+});
+
+test("ux-9: Providers puts failures beside answers, with the hints in view", async ({ page }) => {
+  await settled(page, "/providers");
+  await expect(page.locator("main dt").filter({ hasText: /^Failed$/ }).first()).toBeVisible();
+  await expect(page.locator("main dd").filter({ hasText: /^breaker open or no budget$/ }).first()).toBeVisible();
+});
+
+test("ux-8: spend says how it's counted, and that it isn't a bill", async ({ page }) => {
+  await settled(page, "/");
+  await expect(page.locator("main").getByText(/not a bill/).first()).toBeVisible();
+  await settled(page, "/usage");
+  await expect(page.locator("main").getByText(/not a bill/).first()).toBeVisible();
+});
+
+test("ux-6 and ux-25: a route card keeps the config's facts apart from the window's live numbers, and dates the config", async ({ page }) => {
+  await settled(page, "/routing");
+  const live = page.locator("main").getByText(/^the last hour$/i).first();
+  await expect(live).toBeVisible();
+  await expect(live.locator("xpath=..").getByText("Live · Prometheus")).toBeVisible();
+  await expect(page.getByText(/^Config as saved at \d{2} \w{3}, \d{2}:\d{2}:\d{2}; the gateway runs the config it started with/)).toBeVisible();
+  await expect(page.locator("main").getByText("2 targets, in the order they're tried").first()).toBeVisible();
+});
+
+test("ux-12, ux-24 and ux-7: Budgets shows today's spend on the UTC day, and one precision per cap column", async ({ page }) => {
+  await settled(page, "/budgets");
+  const tile = page.getByText("Spent today (UTC), all tenants").locator("xpath=..");
+  await expect(tile).toContainText(/\$\d/);
+  await expect(tile).toContainText("All tenants together, settled spend only. Per-tenant balance needs the budget-balance endpoint.");
+  await expect(page.getByText(/^Config as saved at /)).toBeVisible();
+  const caps = await page.getByRole("table", { name: "Budget caps" }).locator("tbody tr td:nth-child(3)").allTextContents();
+  const decimals = new Set(caps.map((text) => text.split(".")[1]?.length ?? 0));
+  expect(decimals.size, caps.join(", ")).toBe(1);
+  // A gap the console leaves on purpose says so.
+  await expect(page.getByText("· done in the config file, on purpose")).toBeVisible();
+});
+
+test("ux-16 and ux-17: with keys off, Keys says what turns them on, and what the key builder's command is for", async ({ page }) => {
+  await settled(page, "/keys");
+  await expect(page.getByText(/To turn keys on, add "auth": \{\} to the config \(with FAILOVERLM_DATABASE_URL set\) and restart the gateway\./)).toBeVisible();
+  await expect(page.getByText("Builds the command. Keys you make are stored but not checked until the config has an auth section")).toBeVisible();
+  await expect(page.getByText("Keys aren't checked in this config, so revoking changes nothing until auth is on")).toBeVisible();
+  await page.locator("#key-tenant").fill("acme");
+  await expect(page.getByText(/^The CLI prints the key once\. Give it to the caller as Authorization: Bearer flm_live_…; nobody can show it again\./)).toBeVisible();
+  await expect(page.getByPlaceholder("e.g. acme")).toBeVisible();
+});
+
+test("ux-24: the break panel arms and disarms in those words", async ({ page }) => {
+  await settled(page, "/playground");
+  await page.getByLabel("How it breaks").click();
+  await page.getByRole("option", { name: "Don't break (disarm)" }).click();
+  await expect(page.getByRole("button", { name: "Disarm" })).toBeVisible();
+  await page.getByRole("button", { name: /More options/ }).click();
+  await expect(page.getByPlaceholder("default (if empty)")).toBeVisible();
 });

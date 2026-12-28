@@ -78,7 +78,8 @@ export function CommandPalette() {
         select: () =>
           void navigator.clipboard.writeText(command.text).then(
             () => toast.success("Copied", { description: command.text }),
-            () => toast.error("Couldn't copy: the browser refused"),
+            // Nothing on screen holds the command, so the toast carries it, to select by hand.
+            () => toast.error("Couldn't copy: the browser refused", { description: command.text }),
           ),
         content: (
           <>

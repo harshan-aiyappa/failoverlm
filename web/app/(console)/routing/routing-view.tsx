@@ -1,18 +1,22 @@
 "use client";
+import { cn } from "cn";
 import { Bars, barsHeight } from "@/components/charts/bars";
 import { ChartCard } from "@/components/charts/chart-card";
 import { BarsTable, SeriesTable } from "@/components/charts/tables";
 import { TimeSeries } from "@/components/charts/time-series";
+import { ConfigCaveat } from "@/components/console/config-caveat";
 import { DataState, type OkMeta } from "@/components/console/data-state";
 import { EmptyPlot, PlotLoading } from "@/components/console/empty-plot";
 import { GapNotice } from "@/components/console/gap-notice";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
-import { RangePicker, useRange } from "@/components/console/range-picker";
+import { Freshness } from "@/components/console/freshness";
+import { RangePicker, useRange, windowWords } from "@/components/console/range-picker";
+import { SourceBadge } from "@/components/console/source-badge";
 import { RouteChain } from "@/components/console/route-chain";
-import type { Breakdown, Metrics, RouteView } from "@/lib/contracts";
+import type { Breakdown, Metrics, Range, RouteView } from "@/lib/contracts";
 import { FAILOVER_HINT, FALLBACK_HINT } from "@/lib/counters";
-import { count, ms, percent } from "@/lib/format";
+import { count, ms, percent, plural } from "@/lib/format";
 import { useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
 
@@ -36,13 +40,19 @@ export function RoutingView() {
       <PageHeader
         title="Routing and failover"
         lead="A caller names a route as its model. The gateway tries the route's targets in order; when one breaks part way through an answer, the next carries on from where it stopped."
-        actions={<RangePicker />}
+        actions={
+          <>
+            <Freshness data={metrics.data} />
+            <RangePicker />
+          </>
+        }
       />
       <DataState query={config}>
         {(c) => (
           <div className="space-y-4">
+            <ConfigCaveat modifiedAt={c.modifiedAt} />
             {c.routes.map((route) => (
-              <RouteCard key={route.name} route={route} metrics={m} />
+              <RouteCard key={route.name} route={route} metrics={m} range={range} />
             ))}
           </div>
         )}
@@ -95,29 +105,45 @@ function Quiet({ height }: { height: number }) {
   return <EmptyPlot height={height}>No mid-answer failovers in this window.</EmptyPlot>;
 }
 
-function RouteCard({ route, metrics }: { route: RouteView; metrics: { breakdowns: Record<string, Breakdown> } | undefined }) {
+function RouteCard({ route, metrics, range }: { route: RouteView; metrics: { breakdowns: Record<string, Breakdown> } | undefined; range: Range }) {
   const failovers = metrics?.breakdowns.failovers?.filter((row) => row.labels.route === route.name).reduce((sum, row) => sum + row.value, 0);
   const fallbacks = metrics?.breakdowns.fallbacks?.find((row) => row.labels.route === route.name)?.value;
   const good = routeGoodRatio(route.name, metrics?.breakdowns.requests);
   return (
-    <Panel title={route.name} source="config" description={`${route.targets.length} targets, in the order they're tried`}>
+    <Panel title={route.name} titleClassName="font-mono" source="config" description={`${plural(route.targets.length, "target")}, in the order they're tried`}>
       <div className="space-y-4">
         <RouteChain route={route} />
-        <dl className="grid grid-cols-2 gap-3 border-t pt-3 text-sm sm:grid-cols-4 lg:grid-cols-7">
+        {/* The card's badge says Config file, so the config's facts and the live numbers are kept apart,
+            each under its own source. */}
+        <dl className="grid grid-cols-2 gap-3 border-t pt-3 text-sm sm:grid-cols-4">
           <Fact label="Answer up to" value={`${count(route.maxOutputTokens)} tokens`} />
           <Fact label="Whole request within" value={ms(route.deadlineMs)} />
           <Fact label="Personal data" value={route.personalData === "redact" ? "redacted first" : "sent as is"} />
           <Fact label="On a refusal" value={route.onRefusal === "next" ? "try the next" : "return it"} />
-          <Fact label="Went well" value={metrics === undefined ? "—" : percent(good, 1)} live />
-          <Fact label="Mid-answer failovers" hint={FAILOVER_HINT} value={metrics === undefined ? "—" : count(failovers ?? 0)} live />
-          <Fact label="Fallbacks" hint={FALLBACK_HINT} value={metrics === undefined ? "—" : count(fallbacks ?? 0)} live />
         </dl>
+        <div className="space-y-2 border-t pt-3">
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="first-letter:uppercase">{windowWords(range)}</span>
+            <SourceBadge source="prometheus" />
+          </p>
+          <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            <Fact label="Went well" value={metrics === undefined ? "—" : percent(good, 1)} live />
+            <Fact
+              label="Mid-answer failovers"
+              hint={FAILOVER_HINT}
+              value={metrics === undefined ? "—" : count(failovers ?? 0)}
+              tone={failovers !== undefined && failovers > 0 ? "failover" : undefined}
+              live
+            />
+            <Fact label="Fallbacks" hint={FALLBACK_HINT} value={metrics === undefined ? "—" : count(fallbacks ?? 0)} live />
+          </dl>
+        </div>
       </div>
     </Panel>
   );
 }
 
-function Fact({ label, value, hint, live = false }: { label: string; value: string; hint?: string; live?: boolean }) {
+function Fact({ label, value, hint, live = false, tone }: { label: string; value: string; hint?: string; live?: boolean; tone?: "failover" }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground" title={hint}>
@@ -125,7 +151,8 @@ function Fact({ label, value, hint, live = false }: { label: string; value: stri
         {live ? <span className="sr-only"> (in the window, from Prometheus)</span> : null}
         {hint ? <span className="sr-only">: {hint}</span> : null}
       </dt>
-      <dd className="mt-0.5 tabular-nums">{value}</dd>
+      {/* Violet when a failover happened, as on Overview. */}
+      <dd className={cn("mt-0.5 tabular-nums", tone === "failover" && "text-failover")}>{value}</dd>
     </div>
   );
 }

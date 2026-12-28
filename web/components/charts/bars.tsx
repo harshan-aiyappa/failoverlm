@@ -12,6 +12,8 @@ export function barsHeight(n: number): number {
 
 export interface Bar {
   label: string;
+  /** The machine values behind a plain label, for the table view. */
+  raw?: string;
   value: number;
 }
 

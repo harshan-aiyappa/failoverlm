@@ -38,7 +38,7 @@ const formSchema = z.object({
 });
 
 const MODE_LABEL: Record<(typeof BREAK_MODES)[number], string> = {
-  none: "Answer normally",
+  none: "Don't break (disarm)",
   stall: "Go quiet (stall)",
   "error-event": "Send an error event",
   "end-early": "End the stream early",
@@ -80,6 +80,7 @@ export function PlaygroundView() {
               ) : (
                 <RunForm
                   routes={c.routes.map((route) => route.name)}
+                  keysOn={c.auth !== null}
                   streaming={activeId !== null}
                   onStop={stop}
                   onSend={(input) => {
@@ -141,14 +142,27 @@ function fakeModels(config: ConfigView): string[] {
 
 type FormValues = z.infer<typeof formSchema>;
 
-function RunForm({ routes, streaming, onSend, onStop }: { routes: string[]; streaming: boolean; onSend: (input: SendInput) => void; onStop: () => void }) {
+function RunForm({
+  routes,
+  keysOn,
+  streaming,
+  onSend,
+  onStop,
+}: {
+  routes: string[];
+  /** The config has an auth section: every request needs a key, so the Key field isn't tucked away. */
+  keysOn: boolean;
+  streaming: boolean;
+  onSend: (input: SendInput) => void;
+  onStop: () => void;
+}) {
   const defaults = useMemo<FormValues>(
     () => ({ route: routes[0] ?? "", prompt: "Explain in three sentences what a gateway does when a model stops mid-answer.", system: "", maxTokens: 256, tenant: "", feature: "", key: "" }),
     [routes],
   );
   const form = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: defaults, mode: "onTouched" });
   const errors = form.formState.errors;
-  const moreHasError = Boolean(errors.system || errors.maxTokens || errors.tenant || errors.feature || errors.key);
+  const moreHasError = Boolean(errors.system || errors.maxTokens || errors.tenant || errors.feature || (errors.key && !keysOn));
   const [more, setMore] = useState(false);
   // Send stays focusable while a stream runs (aria-disabled, not disabled), so focus isn't dropped to the
   // page. If Send had focus, it moves to Stop when the stream starts, and back to Send when Stop goes.
@@ -164,6 +178,18 @@ function RunForm({ routes, streaming, onSend, onStop }: { routes: string[]; stre
     }
   }, [streaming]);
   const submit = form.handleSubmit((values) => onSend(values));
+  const keyField = (
+    <Field data-invalid={errors.key !== undefined || undefined}>
+      <FieldLabel htmlFor="pg-key">Key</FieldLabel>
+      <Input id="pg-key" type="password" autoComplete="off" spellCheck={false} placeholder="flm_live_…" aria-invalid={errors.key !== undefined} {...form.register("key")} />
+      <FieldDescription>
+        {keysOn
+          ? "This gateway checks keys: paste a tenant key. It stays in this tab's memory and goes only with your requests; nothing stores it."
+          : "Only if the gateway asks for one. It stays in this tab's memory and goes only with your requests; nothing stores it."}
+      </FieldDescription>
+      <FieldError errors={[errors.key]} />
+    </Field>
+  );
   return (
     <form
       noValidate
@@ -219,6 +245,7 @@ function RunForm({ routes, streaming, onSend, onStop }: { routes: string[]; stre
           <FieldDescription>⌘/Ctrl + Enter sends.</FieldDescription>
           <FieldError errors={[errors.prompt]} />
         </Field>
+        {keysOn ? keyField : null}
       </FieldGroup>
       <Collapsible open={more || moreHasError} onOpenChange={setMore}>
         <CollapsibleTrigger asChild>
@@ -242,21 +269,18 @@ function RunForm({ routes, streaming, onSend, onStop }: { routes: string[]; stre
               </Field>
               <Field data-invalid={errors.tenant !== undefined || undefined}>
                 <FieldLabel htmlFor="pg-tenant">Tenant</FieldLabel>
-                <Input id="pg-tenant" autoComplete="off" spellCheck={false} placeholder="default" aria-invalid={errors.tenant !== undefined} {...form.register("tenant")} />
+                <Input id="pg-tenant" autoComplete="off" spellCheck={false} placeholder="default (if empty)" aria-invalid={errors.tenant !== undefined} {...form.register("tenant")} />
+                {/* With a key the gateway takes the tenant from the key, and refuses a different one (403). */}
+                {keysOn ? <FieldDescription>Leave empty with a key: the key decides the tenant.</FieldDescription> : null}
                 <FieldError errors={[errors.tenant]} />
               </Field>
             </div>
             <Field data-invalid={errors.feature !== undefined || undefined}>
               <FieldLabel htmlFor="pg-feature">Feature</FieldLabel>
-              <Input id="pg-feature" autoComplete="off" spellCheck={false} placeholder="unspecified" aria-invalid={errors.feature !== undefined} {...form.register("feature")} />
+              <Input id="pg-feature" autoComplete="off" spellCheck={false} placeholder="unspecified (if empty)" aria-invalid={errors.feature !== undefined} {...form.register("feature")} />
               <FieldError errors={[errors.feature]} />
             </Field>
-            <Field data-invalid={errors.key !== undefined || undefined}>
-              <FieldLabel htmlFor="pg-key">Key</FieldLabel>
-              <Input id="pg-key" type="password" autoComplete="off" spellCheck={false} placeholder="flm_live_…" aria-invalid={errors.key !== undefined} {...form.register("key")} />
-              <FieldDescription>Only if the gateway asks for one. It stays in this form, in memory, and goes with each request; nothing stores it.</FieldDescription>
-              <FieldError errors={[errors.key]} />
-            </Field>
+            {keysOn ? null : keyField}
           </FieldGroup>
         </CollapsibleContent>
       </Collapsible>
@@ -302,7 +326,7 @@ function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string
       });
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? `the console answered ${response.status}`);
-      const label = mode === "none" ? `${model} answers normally next` : `${model}'s next answer: ${MODE_LABEL[mode].toLowerCase()} after ${afterNumber} tokens`;
+      const label = mode === "none" ? `Disarmed: ${model} answers normally next` : `Armed: ${model}'s next answer will ${MODE_LABEL[mode].toLowerCase()} after ${afterNumber} tokens`;
       // Said once, by the line next to the button; no toast repeating it.
       onArmed(label);
     } catch (error) {
@@ -362,7 +386,7 @@ function BreakForm({ models, armed, onArmed }: { models: string[]; armed: string
         ) : null}
         <Button type="button" variant="outline" onClick={() => void arm()} disabled={busy || !afterValid}>
           {busy ? <Spinner aria-hidden="true" /> : <Zap aria-hidden="true" />}
-          {mode === "none" ? "Set" : "Break it"}
+          {mode === "none" ? "Disarm" : "Break it"}
         </Button>
       </div>
     </div>

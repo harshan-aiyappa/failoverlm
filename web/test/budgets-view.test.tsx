@@ -27,5 +27,5 @@ it("counts refused requests in the tile, and the skipped attempts apart", () => 
   );
   const tile = screen.getByText("Requests refused").parentElement as HTMLElement;
   // The value comes straight after the label, and the hint names the skipped attempts.
-  expect(tile.textContent).toMatch(/^Requests refused5over a cap, last 1h · 15 attempts skipped$/);
+  expect(tile.textContent).toMatch(/^Requests refused5over a cap, the last hour · 15 attempts skipped$/);
 });

@@ -1,12 +1,8 @@
 import { cn } from "cn";
 import { Lock } from "lucide-react";
 import type { RouteView } from "@/lib/contracts";
+import { METHOD } from "@/lib/labels";
 
-const METHOD: Record<string, string> = {
-  prefill: "continues the text (prefill)",
-  instruction: "continues by instruction",
-  restart: "starts over",
-};
 
 /**
  * A route as a track: the first target, then each one that takes over when the one before breaks,
@@ -23,7 +19,7 @@ export function RouteChain({ route, compact = false }: { route: RouteView; compa
                 <path d="M1 6h9l7 8h14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
                 <path d="M14 6h4" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.75" strokeLinecap="round" />
               </svg>
-              {compact ? null : <span className="text-[11px] text-muted-foreground md:max-w-28 md:text-center">on a break, {METHOD[target.continuation] ?? target.continuation}</span>}
+              {compact ? null : <span className="text-[11px] text-muted-foreground md:max-w-28 md:text-center">on a break, {METHOD[target.continuation]?.does ?? target.continuation} ({target.continuation})</span>}
             </div>
           ) : null}
           <div className={cn("min-w-0 rounded-lg border bg-card px-3 py-2", index === 0 && "border-primary/40")}>

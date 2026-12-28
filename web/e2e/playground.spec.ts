@@ -8,13 +8,14 @@ test("a broken answer fails over through the real gateway, and the page shows wh
   await page.getByRole("option", { name: "Drop the connection" }).click();
   await page.getByLabel("After tokens").fill("8");
   await page.getByRole("button", { name: "Break it" }).click();
-  await expect(page.locator("main").getByText(/next answer: drop the connection after 8 tokens/)).toBeVisible();
+  await expect(page.locator("main").getByText(/Armed: primary.s next answer will drop the connection after 8 tokens/)).toBeVisible();
 
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("Answer complete", { exact: true })).toBeVisible({ timeout: 45_000 });
 
   await expect(page.getByText(/→ fake\/backup/)).toBeVisible();
-  await expect(page.getByText(/the connection dropped; carried on by prefill/)).toBeVisible();
+  // ux-20: the method in the same words as the route chain ("continues the text").
+  await expect(page.getByText(/the connection dropped; the next model continued the text, after/)).toBeVisible();
   await expect(page.locator("text=⇢ backup")).toBeVisible();
   await expect(page.getByText(/Failovers\s*1/)).toBeVisible();
 });

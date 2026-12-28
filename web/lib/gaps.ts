@@ -9,6 +9,8 @@ import type { GapId } from "./contracts";
 
 export interface Gap {
   id: GapId;
+  /** "missing": the gateway could offer it and doesn't yet. "by-design": left out on purpose. */
+  kind: "missing" | "by-design";
   title: string;
   /** What the console needs from the gateway. */
   needs: string;
@@ -21,6 +23,7 @@ export interface Gap {
 export const GAPS: Record<GapId, Gap> = {
   "request-log": {
     id: "request-log",
+    kind: "missing",
     title: "Request log",
     needs: "GET /v1/admin/attempts: ledger rows, newest first, filtered by route, outcome, tenant and time, paged by cursor.",
     today: "Each attempt that got an answer is a row in the ledger (Postgres, table attempts), and so is a first-token timeout; an attempt that failed before its first token is only in the logs. No HTTP endpoint reads the ledger.",
@@ -32,6 +35,7 @@ export const GAPS: Record<GapId, Gap> = {
   },
   "key-admin": {
     id: "key-admin",
+    kind: "missing",
     title: "API key management",
     needs: "GET/POST /v1/admin/keys and POST /v1/admin/keys/{id}/revoke.",
     today: "Keys are made, listed and revoked with npm run keys (Postgres, table tenant_keys). Only the SHA-256 hash is stored.",
@@ -44,6 +48,7 @@ export const GAPS: Record<GapId, Gap> = {
   },
   "budget-balance": {
     id: "budget-balance",
+    kind: "missing",
     title: "Live budget balance",
     needs: "GET /v1/admin/budgets?day=: spent, held and left per tenant and feature for a day.",
     today: "Counters live in Valkey (held and settled micro-USD per day); the ledger can rebuild them (npm run money:rebuild).",
@@ -54,6 +59,7 @@ export const GAPS: Record<GapId, Gap> = {
   },
   "breaker-state": {
     id: "breaker-state",
+    kind: "missing",
     title: "Circuit breaker state",
     needs: "GET /v1/admin/targets: each target's breaker state (closed, open, half-open) per gateway instance.",
     today: "State is in each gateway process (ADR 0002). Prometheus counts the transitions, not the current state.",
@@ -61,6 +67,7 @@ export const GAPS: Record<GapId, Gap> = {
   },
   "models-endpoint": {
     id: "models-endpoint",
+    kind: "missing",
     title: "Models list",
     needs: "GET /v1/models (OpenAI-compatible): the routes a key may use, as model ids.",
     today: "Callers name a route as the model. The routes come from the config file.",
@@ -68,6 +75,7 @@ export const GAPS: Record<GapId, Gap> = {
   },
   "console-login": {
     id: "console-login",
+    kind: "missing",
     title: "Console sign-in",
     needs: "An operator identity for the console (e.g. OIDC, or an operator token checked by the gateway).",
     today: "None. The console listens on 127.0.0.1 only, like Grafana in docker-compose.yml.",
@@ -75,6 +83,7 @@ export const GAPS: Record<GapId, Gap> = {
   },
   "settings-write": {
     id: "settings-write",
+    kind: "by-design",
     title: "Changing routes, budgets and limits",
     needs: "Nothing new, on purpose: authority comes from the config file (ADR 0006).",
     today: "Edit the JSON config and restart the gateway.",

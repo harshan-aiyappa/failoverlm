@@ -58,6 +58,8 @@ const columns = [
     header: "Runs",
     cell: (info) => <Badge variant="secondary">{info.getValue() ? "on this machine" : "hosted"}</Badge>,
     enableGlobalFilter: false,
+    // Providers says where each runs; on a phone the prices, the page's question, come first.
+    meta: { visibility: "hidden sm:table-cell" },
   }),
   col.accessor((row) => row.uses.join(", "), {
     id: "uses",
@@ -78,17 +80,33 @@ const columns = [
   }),
 ];
 
+/**
+ * A caller sends a route's name as `model`, never a target's: someone looking for the `model` string
+ * finds the route names here first, from the config.
+ */
+export function modelsLead(routes: string[] | null): string {
+  const names = routes === null || routes.length === 0 ? "" : ` (${routes.join(", ")})`;
+  return `Callers send a route name as model${names}. These are the targets those routes send to, where each runs, and its price per million tokens.`;
+}
+
 export function ModelsView() {
   const config = useConfig();
   return (
     <>
-      <PageHeader title="Models" lead="Every model a route can send to, where it runs, which routes use it and at what position, and its price per million tokens." />
+      <PageHeader title="Models" lead={modelsLead(config.data?.state === "ok" ? config.data.data.routes.map((route) => route.name) : null)} />
       <div className="space-y-4">
         <Panel title="Models in the config" source={config.data?.state === "ok" ? "config" : undefined}>
           <DataState query={config}>
             {(c) => (
               <div className="space-y-3">
-                <DataTable columns={columns} data={modelRows(c)} label="Models" searchLabel="Search models" initialSort={[{ id: "model", desc: false }]} />
+                <DataTable
+                  columns={columns}
+                  data={modelRows(c)}
+                  label="Models"
+                  searchLabel="Search models"
+                  initialSort={[{ id: "model", desc: false }]}
+                  empty="No route in the config sends to a model."
+                />
                 {c.money?.shadowPrice ? (
                   <p className="text-xs text-muted-foreground">
                     Budgets count every model at the shadow price <span className="font-mono">{c.money.shadowPrice.id}</span> ({pricePerM(c.money.shadowPrice.inputMicrosPerMTok)} in,{" "}

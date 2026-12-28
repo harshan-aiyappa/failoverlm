@@ -834,9 +834,11 @@ On the final code of this change, with the stack back to keys off:
 | Review | Open at the start | Fixed | Still open |
 |---|---|---|---|
 | Accessibility and performance | 15 | 10 | 5 |
-| UX | 22 | 1 | 21 |
-| Visual | 21 | 0 | 21 |
-| **Total** | **58** | **11** | **47** |
+| UX | 22 | 18 | 4 |
+| Visual | 21 | 4 | 17 |
+| **Total** | **58** | **32** | **26** |
+
+Still open, by the batch that takes them: layout (ux-11, 13, 18, 19; visual 5, 6, 7, 16, 17, 21, 22, 25), charts (visual 9, 10, 11, 12, 14, 20, 24), and motion and performance (visual 8, 15; a11y 19 to 23).
 
 ### 18.2 Batch 1: structure and accessibility
 
@@ -854,3 +856,33 @@ On the final code of this change, with the stack back to keys off:
 | a11y-25 Smaller announcement and focus issues | "Sending to <route>…" announced; a failure announced once; no toast repeating the armed line; the break form's failure inline; loading is a status with words; the pager's ends keep focus; the failover marker's details are in the text; `scroll-padding-top` under the sticky header | Pager focus at the last page; loading status; `fields.test.tsx` › Pager |
 
 **After batch 1:** Playwright, four projects, **179 of 179** (7.8 min; 146 before plus 11 new tests in three projects); Vitest **94 of 94** in 18 files; typecheck and lint clean.
+
+### 18.3 Batch 2: words and content
+
+| Finding | Fix | Test |
+|---|---|---|
+| ux-5 Raw machine values on charts and in the log | One map of short names (`lib/labels.ts`): "answered", "caller left", "stalled", "connection lost", "skipped (breaker)" and so on. Chart lines, bars and legends use it; each chart's table view keeps the raw value beside it, to match against the gateway's logs. The log's outcome reads "failed · connection lost" | `series.test.ts`, `wording.test.tsx` › labels |
+| ux-6 Routing card mixes config and live numbers under one badge | The config's facts stay under "Config file"; the window's numbers sit in their own row, headed by the window ("The last hour") and a Live · Prometheus badge | The live row and its badge |
+| ux-7 A by-design gap read as a promised feature | Gaps have a kind. Changing routes, budgets and limits says "done in the config file, on purpose" | The Budgets notice |
+| ux-8 Spend reads like a bill | Spend hints say how it's counted: "at the shadow price, not a bill" or "at the config's prices: an estimate, not a bill". The metrics note says spend is counted the way budgets count it, and that the ledger is the record | Overview and Usage hints; `wording.test.tsx` › spendBasis |
+| ux-9 Providers can't say which provider is flaky | Four facts: Attempts, Answered, Failed N (x%) in the bad tone above 0, Skipped. Shares leave out attempts the caller walked away from. The hints are visible text, not titles | Failed fact and visible hint; `wording.test.tsx` › ProviderCounts |
+| ux-10 Models leads with targets a caller can't send | The lead names the routes a caller sends as `model` (from the config). Below `sm`, the Runs column is hidden (it's on Providers); the empty table says why | The lead; `wording.test.tsx` › modelsLead |
+| ux-12 Budgets can't say how close a cap is | A "Spent today (UTC), all tenants" tile: the cost counter from 00:00 UTC to the current second, whatever the range. It says "Below every cap" only when all tenants together are under the smallest cap, which is a true bound; per-tenant balance still needs the gateway's endpoint | The tile and its hint; `prometheus.test.ts` › today's spend; `wording.test.tsx` › budgets |
+| ux-14 Answer streams off-screen on a phone | Already fixed by P1-7 (§16): the answer sits under Send below `lg` | P1-7's test |
+| ux-15 Key field hidden with keys on | With keys on in the config, the Key field sits after Message, outside More options, and says the gateway checks keys. The Tenant field says the key decides the tenant. The 401 text says where to paste a key | `playground-key.test.tsx`; `playground.test.ts` |
+| ux-16 Make and Revoke carry on with keys off | The banner says how to turn keys on (`"auth": {}`, the database URL, a restart). Make and Revoke say what they do while keys are off. The banner is a caution (warn rule and icon, body text in the text colour); the fixture notes are plain text under the amber badge (visual-13) | The three lines |
+| ux-17 Nothing says what to do after the create command | A line under the command: the key is printed once, how a caller sends it, and the rotation steps | The line, once a tenant is named |
+| ux-20 One set of terms | "Request log" everywhere (nav, title, README, docs); an attempt that failed says "failed", not "broke"; the failover method is worded one way (`METHOD`: "continues the text", past "continued the text") in the route chain, the playground and the charts | Heading, nav link, no "broke"; `requests.spec.ts`; `playground.spec.ts` |
+| ux-21 Time windows read as tokens | "the last hour", "the last 7 days" in hints and headings | `budgets-view.test.tsx` |
+| ux-22 "1 providers" | Counts take the right noun ("2 routes, 1 provider", "3 targets") | Settings |
+| ux-23 Freshness isn't shown | Each metrics page says "as of 12:44:14" beside the range; Settings says "Checked just now · every 15 s" | Five pages; Settings; `wording.test.tsx` |
+| ux-24 Small copy fixes | Settings' gateway line; the palette's copy-error toast carries the command; the break panel arms and disarms ("Armed: …", "Disarm", "Don't break (disarm)"); placeholders read as examples ("e.g. acme", "default (if empty)"); one precision per cap column; tables say why they're empty | Disarm, placeholder, cap decimals |
+| ux-25 Honesty edges | Routing and Budgets date the config they show and say the gateway runs the config it started with; the log's time column says local time; bars past the limit fold into "Other (n)" | Caveat, column name; `series.test.ts` |
+| visual-13 Amber notices stack up | As in ux-16 | As in ux-16 |
+| visual-18 Route names sans on Routing, mono elsewhere | Routing card titles are mono | — (style) |
+| visual-19 Failovers plain on Routing, violet on Overview | The Routing count takes the failover colour above 0 | — (style) |
+| visual-23 Equal bars swap order | Bars sort by value, then by name | `series.test.ts` |
+
+**Changed requirements.** Three earlier tests asserted the old words and now assert the new ones: the log's outcome filter and badge ("Failed", "failed ·" for "broke"), the playground's failover detail ("the next model continued the text" for "carried on by prefill") and its armed line ("Armed: … will …"). The nav and page title are "Request log".
+
+**After batch 2:** Playwright, four projects, **209 of 209** (8.1 min; 179 before plus 10 new tests in three projects); Vitest **114 of 114** in 20 files; typecheck and lint clean. Each new browser test failed on the code before batch 2; the Key-field test failed on the playground before it.

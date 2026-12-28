@@ -4,6 +4,12 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RANGES, type Range } from "@/lib/contracts";
 
 const LABEL: Record<Range, string> = { "15m": "15 min", "1h": "1 hour", "6h": "6 hours", "24h": "24 hours", "7d": "7 days" };
+const WORDS: Record<Range, string> = { "15m": "the last 15 minutes", "1h": "the last hour", "6h": "the last 6 hours", "24h": "the last 24 hours", "7d": "the last 7 days" };
+
+/** A window in words for hints and sentences ("the last hour"), not the picker's token ("1h"). */
+export function windowWords(range: Range): string {
+  return WORDS[range];
+}
 
 /** The time window for every number on the page, kept in the URL (?range=) so a view can be shared. */
 export function useRange(): [Range, (range: Range) => void] {

@@ -1,4 +1,5 @@
 "use client";
+import { TriangleAlert } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -26,6 +27,7 @@ export function KeysView() {
   const routes = view?.routes.map((route) => route.name) ?? [];
   // From the config: whether this gateway checks keys at all, and how long a revoked key can linger.
   const cacheMs = view?.auth?.cacheMs;
+  const keysOff = view !== undefined && view.auth === null;
   const [revoke, setRevoke] = useState<string>("");
   return (
     <>
@@ -34,18 +36,25 @@ export function KeysView() {
         lead="A tenant key decides who pays and which routes a caller may use. The gateway keeps only each key's hash; a new key is shown once, when it's made."
       />
       <div className="space-y-4">
-        {view !== undefined && view.auth === null ? (
-          <p role="note" className="rounded-lg border border-warn/40 bg-warn-tint px-4 py-3 text-sm text-warn">
-            Keys are off in this gateway&apos;s config ({view.file} has no auth section): it takes requests without a key, and the tenant comes from the
-            x-failoverlm-tenant header. Add an auth section to turn keys on.
-          </p>
+        {view !== undefined && keysOff ? (
+          // Real config state, so it stays, as a caution: a warn rule and icon, body text in the text colour
+          // (amber text on an amber tint was hard to read).
+          <div role="note" className="flex gap-3 rounded-lg border border-l-2 border-warn/30 border-l-warn bg-card px-4 py-3 text-sm">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn" />
+            <p>
+              Keys are off in this gateway&apos;s config ({view.file} has no auth section): it takes requests without a key, and the tenant comes from the
+              x-failoverlm-tenant header. To turn keys on, add <span className="font-mono">&quot;auth&quot;: {"{}"}</span> to the config (with{" "}
+              <span className="font-mono">FAILOVERLM_DATABASE_URL</span> set) and restart the gateway.
+            </p>
+          </div>
         ) : null}
         <Panel title="Keys" source={keys.data?.state === "ok" ? keys.data.source : undefined}>
           <DataState query={keys}>
             {(rows, meta) => (
               <div className="space-y-3">
+                {/* The amber Fixture badge already warns: the note is plain text, not another amber box. */}
                 {meta.source === "fixture" ? (
-                  <p role="note" className="rounded-md border border-warn/40 bg-warn-tint px-3 py-2 text-xs text-warn">
+                  <p role="note" className="text-xs text-muted-foreground">
                     {meta.note}
                   </p>
                 ) : null}
@@ -57,13 +66,22 @@ export function KeysView() {
           </DataState>
         </Panel>
         <div className="grid gap-4 xl:grid-cols-2">
-          <Panel title="Make a key" description="Builds the command to run on the gateway host">
+          <Panel
+            title="Make a key"
+            description={keysOff ? "Builds the command. Keys you make are stored but not checked until the config has an auth section" : "Builds the command to run on the gateway host"}
+          >
             <CreateKeyForm routes={routes} />
           </Panel>
           <div className="space-y-4">
             <Panel
               title="Revoke a key"
-              description={cacheMs === undefined ? "Gateways stop accepting it within their key cache time (auth.cacheMs)" : `Gateways stop accepting it within ${ms(cacheMs)} (auth.cacheMs)`}
+              description={
+                keysOff
+                  ? "Keys aren't checked in this config, so revoking changes nothing until auth is on"
+                  : cacheMs === undefined
+                    ? "Gateways stop accepting it within their key cache time (auth.cacheMs)"
+                    : `Gateways stop accepting it within ${ms(cacheMs)} (auth.cacheMs)`
+              }
             >
               <RevokeForm key={revoke} prefill={revoke} />
             </Panel>
@@ -136,7 +154,7 @@ function KeyTable({ rows, fetchedAt, onRevoke }: { rows: KeyRow[]; fetchedAt: st
     ],
     [now, onRevoke],
   );
-  return <DataTable columns={columns} data={rows} label="Keys" searchLabel="Search keys" initialSort={[{ id: "createdAt", desc: true }]} />;
+  return <DataTable columns={columns} data={rows} label="Keys" searchLabel="Search keys" initialSort={[{ id: "createdAt", desc: true }]} empty="No keys yet. Make one below." />;
 }
 
 const EMPTY: CreateKeyInput = { tenant: "", routes: [], rate: "", label: "", expires: "" };
@@ -152,7 +170,7 @@ function CreateKeyForm({ routes }: { routes: string[] }) {
       <FieldGroup className="gap-4">
         <Field data-invalid={errors.tenant !== undefined || undefined}>
           <FieldLabel htmlFor="key-tenant">Tenant</FieldLabel>
-          <Input id="key-tenant" autoComplete="off" spellCheck={false} placeholder="acme" aria-invalid={errors.tenant !== undefined} {...form.register("tenant")} />
+          <Input id="key-tenant" autoComplete="off" spellCheck={false} placeholder="e.g. acme" aria-invalid={errors.tenant !== undefined} {...form.register("tenant")} />
           <FieldDescription>Who pays for this key&apos;s requests. A header can&apos;t change it.</FieldDescription>
           <FieldError errors={[errors.tenant]} />
         </Field>
@@ -187,7 +205,7 @@ function CreateKeyForm({ routes }: { routes: string[] }) {
         </div>
         <Field data-invalid={errors.label !== undefined || undefined}>
           <FieldLabel htmlFor="key-label">Label</FieldLabel>
-          <Input id="key-label" autoComplete="off" placeholder="support app" aria-invalid={errors.label !== undefined} {...form.register("label")} />
+          <Input id="key-label" autoComplete="off" placeholder="e.g. support app" aria-invalid={errors.label !== undefined} {...form.register("label")} />
           <FieldDescription>For people: where the key is used.</FieldDescription>
           <FieldError errors={[errors.label]} />
         </Field>
@@ -198,7 +216,14 @@ function CreateKeyForm({ routes }: { routes: string[] }) {
         {parsed.success ? "The command is ready, below." : ""}
       </p>
       {parsed.success ? (
-        <CopyCommand command={createKeyCommand(parsed.data)} label="Command to make the key" />
+        <div className="space-y-2">
+          <CopyCommand command={createKeyCommand(parsed.data)} label="Command to make the key" />
+          {/* What happens next: the CLI's own rotation steps (scripts/keys.ts). */}
+          <p className="text-xs text-muted-foreground">
+            The CLI prints the key once. Give it to the caller as <span className="font-mono">Authorization: Bearer flm_live_…</span>; nobody can show it again. To
+            rotate, make the new key, move the caller to it, then revoke the old one.
+          </p>
+        </div>
       ) : (
         <p className="rounded-lg border border-dashed px-3 py-2.5 text-sm text-muted-foreground">Name a tenant (and fix anything marked) to get the command.</p>
       )}

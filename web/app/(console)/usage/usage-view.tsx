@@ -8,11 +8,13 @@ import { TimeSeries } from "@/components/charts/time-series";
 import { DataState, type OkMeta } from "@/components/console/data-state";
 import { EmptyPlot, PlotLoading } from "@/components/console/empty-plot";
 import { PageHeader } from "@/components/console/page-header";
-import { RangePicker, useRange } from "@/components/console/range-picker";
+import { Freshness } from "@/components/console/freshness";
+import { RangePicker, useRange, windowWords } from "@/components/console/range-picker";
 import { StatTile } from "@/components/console/stat-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ConfigView, Metrics, Range } from "@/lib/contracts";
 import { count, pricePerM, usd } from "@/lib/format";
+import { spendBasis } from "@/lib/labels";
 import { useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
 
@@ -32,12 +34,18 @@ export function UsageView() {
   const [range] = useRange();
   const metrics = useMetrics("usage", range);
   const config = useConfig();
+  const basis = config.data?.state === "ok" ? config.data.data.money?.budgetBasis : undefined;
   return (
     <>
       <PageHeader
         title="Usage and costs"
         lead="Tokens in and out, and what they cost on the budget's basis, by model and by route. Per-tenant spend lives in the ledger, not in metrics."
-        actions={<RangePicker />}
+        actions={
+          <>
+            <Freshness data={metrics.data} />
+            <RangePicker />
+          </>
+        }
       />
       <DataState query={config} skeleton={<Skeleton className="h-16" />}>
         {(c) => (
@@ -51,8 +59,8 @@ export function UsageView() {
       </DataState>
       <section aria-labelledby="usage-window" className="mt-6">
         <h2 id="usage-window" className="sr-only">Usage in the window</h2>
-        <DataState query={metrics} skeleton={<Window range={range} />}>
-          {(m, meta) => <Window range={range} m={m} meta={meta} />}
+        <DataState query={metrics} skeleton={<Window range={range} basis={basis} />}>
+          {(m, meta) => <Window range={range} m={m} meta={meta} basis={basis} />}
         </DataState>
       </section>
     </>
@@ -60,7 +68,7 @@ export function UsageView() {
 }
 
 /** The window's spend and tokens; without `m` (still loading) the same tiles and cards with placeholders. */
-function Window({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }) {
+function Window({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: OkMeta; basis?: string }) {
   const spendLines = m ? toLines(m.series.spendPerHourByModel, "model") : [];
   const tokenLines = m ? toLines(m.series.tokensPerMinute, "gen_ai_token_type") : [];
   const spendByModel = m ? toBars(m.breakdowns.spendByModel, ["provider", "model"]) : [];
@@ -72,7 +80,7 @@ function Window({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile label="Spend" value={m ? usd(m.stats.spendUsd ?? 0) : null} hint={`on the budget's basis, last ${range}`} />
+        <StatTile label="Spend" value={m ? usd(m.stats.spendUsd ?? 0) : null} hint={`${spendBasis(basis)}, ${windowWords(range)}`} />
         <StatTile label="Input tokens" value={m ? count(m.stats.inputTokens ?? 0) : null} hint="prompts sent to models" />
         <StatTile label="Output tokens" value={m ? count(m.stats.outputTokens ?? 0) : null} hint="answers streamed back" />
       </div>

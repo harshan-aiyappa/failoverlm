@@ -56,7 +56,7 @@ describe("words", () => {
   // The messages below are the gateway's own, copied from a run against the local stack with keys on.
   it("tells a missing key from a refused one", () => {
     expect(explainRefusal(401, "send a tenant key: Authorization: Bearer flm_live_…", null, "missing_api_key")).toBe(
-      "This gateway asks for a tenant key. Paste one into Key, under More options.",
+      "This gateway asks for a tenant key. Paste one into the Key field.",
     );
     expect(explainRefusal(401, "invalid, revoked or expired API key", null, "invalid_api_key")).toBe(
       "The gateway didn't accept this key: it's wrong, revoked or expired. Check Key, or make a new one with npm run keys -- create.",

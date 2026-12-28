@@ -4,7 +4,7 @@ export const PAGES = [
   ["/providers", "Providers"],
   ["/models", "Models"],
   ["/routing", "Routing and failover"],
-  ["/requests", "Request logs"],
+  ["/requests", "Request log"],
   ["/usage", "Usage and costs"],
   ["/budgets", "Budgets and limits"],
   ["/keys", "API keys"],

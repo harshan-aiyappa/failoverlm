@@ -4,17 +4,19 @@ import { ChartCard } from "@/components/charts/chart-card";
 import { BarsTable, SeriesTable } from "@/components/charts/tables";
 import { TimeSeries } from "@/components/charts/time-series";
 import { CopyCommand } from "@/components/console/copy-command";
+import { ConfigCaveat } from "@/components/console/config-caveat";
 import { columnsFor, DataTable } from "@/components/console/data-table";
 import { DataState, type OkMeta } from "@/components/console/data-state";
 import { EmptyPlot, PlotLoading } from "@/components/console/empty-plot";
 import { GapNotice } from "@/components/console/gap-notice";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
-import { RangePicker, useRange } from "@/components/console/range-picker";
+import { Freshness } from "@/components/console/freshness";
+import { RangePicker, useRange, windowWords } from "@/components/console/range-picker";
 import { StatTile } from "@/components/console/stat-tile";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import type { ConfigView, Metrics, Range } from "@/lib/contracts";
-import { count, microsToUsd, pricePerM } from "@/lib/format";
+import { count, microsToUsd, pricePerM, usd, usdDigits } from "@/lib/format";
 import { listKeysCommand } from "@/lib/key-command";
 import { useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
@@ -46,11 +48,30 @@ const columns = [
   }),
   col.accessor("dailyMicros", {
     header: "Cap a day",
-    cell: (info) => microsToUsd(info.getValue()),
+    // One precision for the whole column, the finest any cap needs.
+    cell: (info) => microsToUsd(info.getValue(), capDigits(info.table.options.data)),
     meta: { className: "tabular-nums whitespace-nowrap" },
     enableGlobalFilter: false,
   }),
 ];
+
+/** Decimals that show every cap in the column. */
+export function capDigits(rows: readonly CapRow[]): number {
+  return Math.max(2, ...rows.map((row) => usdDigits(row.dailyMicros / 1_000_000)));
+}
+
+/** The smallest cap in the config, in micro-USD; null with no caps. */
+export function smallestCap(money: ConfigView["money"]): number | null {
+  const caps = capRows(money).map((row) => row.dailyMicros);
+  return caps.length === 0 ? null : Math.min(...caps);
+}
+
+/** The today tile's hint. Total spend below the smallest cap is a true bound: no tenant or feature is over. */
+export function spentTodayHint(spentUsd: number | null | undefined, smallestCapMicros: number | null): string {
+  const base = "All tenants together, settled spend only. Per-tenant balance needs the budget-balance endpoint.";
+  if (spentUsd === null || spentUsd === undefined || smallestCapMicros === null) return base;
+  return spentUsd * 1_000_000 < smallestCapMicros ? `Below every cap. ${base}` : base;
+}
 
 const perMinute = (v: number) => `${v < 10 ? v.toFixed(2) : Math.round(v)}/min`;
 
@@ -63,7 +84,12 @@ export function BudgetsView() {
       <PageHeader
         title="Budgets and limits"
         lead="Daily spend caps per tenant and per feature, from the config. A request that would go over is refused before any model is called; the counters reset at midnight UTC."
-        actions={<RangePicker />}
+        actions={
+          <>
+            <Freshness data={metrics.data} />
+            <RangePicker />
+          </>
+        }
       />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Panel title="Caps in the config" source={config.data?.state === "ok" ? "config" : undefined}>
@@ -78,6 +104,7 @@ export function BudgetsView() {
                 </Empty>
               ) : (
                 <div className="space-y-3">
+                  <ConfigCaveat modifiedAt={c.modifiedAt} />
                   <dl className="grid grid-cols-2 gap-3 text-sm">
                     <div>
                       <dt className="text-xs text-muted-foreground">Counted on</dt>
@@ -121,7 +148,7 @@ export function BudgetsView() {
           Refused for budget, in the window
         </h2>
         <DataState query={metrics} skeleton={<Refusals range={range} />}>
-          {(m, meta) => <Refusals range={range} m={m} meta={meta} />}
+          {(m, meta) => <Refusals range={range} m={m} meta={meta} smallestCapMicros={config.data?.state === "ok" ? smallestCap(config.data.data.money) : null} />}
         </DataState>
       </section>
       <div className="mt-6">
@@ -136,20 +163,29 @@ export function BudgetsView() {
  * The tile counts refused requests (402s). The charts count skipped attempts, the only count that names
  * the cap: a refused request skips every target on its route, so it appears once per target there.
  */
-function Refusals({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }) {
+function Refusals({ range, m, meta, smallestCapMicros = null }: { range: Range; m?: Metrics; meta?: OkMeta; smallestCapMicros?: number | null }) {
   const lines = m ? toLines(m.series.denialsPerMinute, "scope") : [];
   const bars = m ? toBars(m.breakdowns.denials, ["route", "scope"]) : [];
   const source = meta?.source ?? "pending";
   const refused = m?.stats.refused ?? 0;
   const denials = m?.stats.denials ?? 0;
+  const spentToday = m?.stats.spentTodayUsd;
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,1fr)]">
-      <StatTile
-        label="Requests refused"
-        value={m ? count(refused) : null}
-        hint={m && denials > 0 ? `over a cap, last ${range} · ${count(denials)} attempts skipped` : `over a cap, last ${range}`}
-        tone={refused > 0 ? "warn" : undefined}
-      />
+      <div className="grid content-start gap-4 sm:grid-cols-2 lg:grid-cols-1">
+        <StatTile
+          label="Requests refused"
+          value={m ? count(refused) : null}
+          hint={m && denials > 0 ? `over a cap, ${windowWords(range)} · ${count(denials)} attempts skipped` : `over a cap, ${windowWords(range)}`}
+          tone={refused > 0 ? "warn" : undefined}
+        />
+        {/* Budgets run on UTC days, not on the picked window: this one tile ignores the range. */}
+        <StatTile
+          label="Spent today (UTC), all tenants"
+          value={m ? (spentToday === null || spentToday === undefined ? "—" : usd(spentToday)) : null}
+          hint={spentTodayHint(spentToday, smallestCapMicros)}
+        />
+      </div>
       <ChartCard
         level={3}
         title="Attempts skipped a minute"

@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AttemptRow, OUTCOMES } from "@/lib/contracts";
 import { count, microsToUsd, ms, timestamp } from "@/lib/format";
+import { shortLabel } from "@/lib/labels";
 import { useRequests } from "@/lib/queries";
 import { PAGE_SIZES, requestParams, requestQuery } from "@/lib/request-params";
 
@@ -22,7 +23,7 @@ import { PAGE_SIZES, requestParams, requestQuery } from "@/lib/request-params";
 const features = tableFeatures({ rowPaginationFeature });
 const col = createColumnHelper<typeof features, AttemptRow>();
 const columns = col.columns([
-  col.accessor("startedAt", { header: "Started", cell: (info) => <span className="whitespace-nowrap tabular-nums">{timestamp(info.getValue())}</span> }),
+  col.accessor("startedAt", { header: "Started (local time)", cell: (info) => <span className="whitespace-nowrap tabular-nums">{timestamp(info.getValue())}</span> }),
   col.accessor("outcome", { header: "Outcome", cell: (info) => <Outcome row={info.row.original} /> }),
   col.accessor("requestId", {
     header: "Request",
@@ -75,8 +76,9 @@ function Outcome({ row }: { row: AttemptRow }) {
   if (row.outcome === "ok") return <Badge variant="outline" className="border-good/40 text-good">answered</Badge>;
   if (row.outcome === "client_closed") return <Badge variant="outline">caller left</Badge>;
   return (
+    // "failed", as on Providers, with the reason in plain words; the raw reason is in the tooltip and the search.
     <Badge variant="outline" className="border-failover/40 bg-failover-tint text-failover" title={row.detail}>
-      broke · {row.detail}
+      failed · {shortLabel("reason", row.detail)}
     </Badge>
   );
 }
@@ -100,13 +102,13 @@ export function RequestsView() {
 
   return (
     <>
-      <PageHeader title="Request logs" lead="Each attempt that got an answer: which model, how it ended, its tokens and cost. A request that failed over mid-answer has two or more attempts." />
+      <PageHeader title="Request log" lead="Each attempt that got an answer: which model, how it ended, its tokens and cost. A request that failed over mid-answer has two or more attempts." />
       <Panel title="Attempts" description="Newest first" source={query.data?.state === "ok" ? query.data.source : undefined}>
         <DataState query={query}>
           {(page, meta) => (
             <div className="space-y-3">
               {meta.source === "fixture" ? (
-                <p role="note" className="rounded-md border border-warn/40 bg-warn-tint px-3 py-2 text-xs text-warn">
+                <p role="note" className="text-xs text-muted-foreground">
                   {meta.note}
                 </p>
               ) : null}
@@ -137,7 +139,7 @@ export function RequestsView() {
                   <SelectContent>
                     <SelectItem value={ANY}>Every outcome</SelectItem>
                     <SelectItem value="ok">Answered</SelectItem>
-                    <SelectItem value="broken">Broke</SelectItem>
+                    <SelectItem value="broken">Failed</SelectItem>
                     <SelectItem value="client_closed">Caller left</SelectItem>
                   </SelectContent>
                 </Select>

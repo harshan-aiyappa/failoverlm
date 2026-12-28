@@ -9,13 +9,15 @@ import { DataState, type OkMeta } from "@/components/console/data-state";
 import { EmptyPlot, PlotLoading } from "@/components/console/empty-plot";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
-import { RangePicker, useRange } from "@/components/console/range-picker";
+import { Freshness } from "@/components/console/freshness";
+import { RangePicker, useRange, windowWords } from "@/components/console/range-picker";
 import { RouteChain } from "@/components/console/route-chain";
 import { StatusDot } from "@/components/console/source-badge";
 import { StatTile } from "@/components/console/stat-tile";
 import type { Metrics, Range, SourceStatus } from "@/lib/contracts";
 import { FAILOVER_HINT, FALLBACK_HINT } from "@/lib/counters";
 import { count, ms, percent, usd } from "@/lib/format";
+import { spendBasis } from "@/lib/labels";
 import { useConfig, useMetrics, useStatus } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
 import { SLO } from "@/lib/slo";
@@ -26,18 +28,24 @@ export function OverviewView() {
   const [range] = useRange();
   const metrics = useMetrics("overview", range);
   const config = useConfig();
+  const basis = config.data?.state === "ok" ? config.data.data.money?.budgetBasis : undefined;
   return (
     <>
       <PageHeader
         title="Overview"
         lead="How the gateway is doing: requests, the share that went well, the answers saved by a failover or a fallback, and what it spent."
-        actions={<RangePicker />}
+        actions={
+          <>
+            <Freshness data={metrics.data} />
+            <RangePicker />
+          </>
+        }
       />
       <GatewayStrip />
       <section aria-labelledby="traffic" className="mt-6 space-y-4">
         <h2 id="traffic" className="sr-only">Traffic in the window</h2>
-        <DataState query={metrics} skeleton={<Traffic range={range} />}>
-          {(m, meta) => <Traffic range={range} m={m} meta={meta} />}
+        <DataState query={metrics} skeleton={<Traffic range={range} basis={basis} />}>
+          {(m, meta) => <Traffic range={range} m={m} meta={meta} basis={basis} />}
         </DataState>
       </section>
       <section aria-labelledby="routes" className="mt-6">
@@ -87,7 +95,7 @@ export function sloHint(good: number | null | undefined): string {
   return `${good >= SLO.goodRatio ? "Meets" : "Below"} the ${percent(SLO.goodRatio, 1)} SLO in this window. The SLO is judged over ${SLO.window} (${SLO.source}).`;
 }
 
-function Traffic({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }) {
+function Traffic({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: OkMeta; basis?: string }) {
   const sliLines = m ? toLines(m.series.requestsBySli, "sli", { good: "good", bad: "bad" }) : [];
   const failoverLines = m ? toLines(m.series.failoversByReason, "reason") : [];
   const ttftLines = m ? toLines(m.series.ttftP95ByModel, "model") : [];
@@ -98,7 +106,7 @@ function Traffic({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <StatTile label="Requests" value={m ? count(m.stats.requests ?? 0) : null} hint={`in the last ${range}`} />
+        <StatTile label="Requests" value={m ? count(m.stats.requests ?? 0) : null} hint={`in ${windowWords(range)}`} />
         <StatTile
           label="Went well (SLI)"
           value={m ? percent(good, 2) : null}
@@ -108,7 +116,7 @@ function Traffic({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta 
         <StatTile label="Mid-answer failovers" value={m ? count(m.stats.failovers ?? 0) : null} tone="failover" hint={FAILOVER_HINT} />
         <StatTile label="Fallbacks" value={m ? count(m.stats.fallbacks ?? 0) : null} hint={FALLBACK_HINT} />
         <StatTile label="Duration, p95" value={m ? ms(m.stats.p95Ms) : null} hint="as the caller waited" />
-        <StatTile label="Spend" value={m ? usd(m.stats.spendUsd ?? 0) : null} hint="on the budget basis" />
+        <StatTile label="Spend" value={m ? usd(m.stats.spendUsd ?? 0) : null} hint={spendBasis(basis)} />
       </div>
       {m ? <FailedQueries failed={m.failed} /> : null}
       <div className="grid gap-4 lg:grid-cols-2">

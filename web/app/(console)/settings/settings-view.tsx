@@ -15,12 +15,17 @@ import { ago, ms, timestamp } from "@/lib/format";
 import { useMotion, type Motion } from "@/lib/motion";
 import { useConfig, useStatus } from "@/lib/queries";
 
+/** "just now" for the first 10 s ("now" alone read as a label), then "12 seconds ago" and on. */
+export function checkedWhen(iso: string, now = Date.now()): string {
+  return Math.abs(now - Date.parse(iso)) < 10_000 ? "just now" : ago(iso, now);
+}
+
 /** The console's environment, by name only: the values stay on the server. */
 export const ENV_VARS = [
-  { name: "FAILOVERLM_GATEWAY_URL", what: "The gateway the playground sends to and the header checks.", unset: "http://127.0.0.1:8080" },
+  { name: "FAILOVERLM_GATEWAY_URL", what: "The gateway the playground sends to; its /health is checked every 15 s.", unset: "http://127.0.0.1:8080" },
   { name: "FAILOVERLM_PROMETHEUS_URL", what: "Prometheus's HTTP API, for every chart and live number.", unset: "Charts say “not connected”." },
   { name: "FAILOVERLM_CONFIG_PATH", what: "The gateway's JSON config file, read-only: routes, providers, prices, budgets.", unset: "Config panels say “not connected”." },
-  { name: "FAILOVERLM_CONSOLE_FIXTURES", what: "1 shows labelled synthetic rows where the gateway has no endpoint yet (request logs, keys).", unset: "0: those pages explain the gap instead." },
+  { name: "FAILOVERLM_CONSOLE_FIXTURES", what: "1 shows labelled synthetic rows where the gateway has no endpoint yet (the request log, keys).", unset: "0: those pages explain the gap instead." },
   { name: "FAILOVERLM_LOCAL_STACK_URL", what: "The local test stack's control port, for breaking an answer on purpose in the playground.", unset: "No failure scripting." },
 ] as const;
 
@@ -109,7 +114,7 @@ export function SettingsView() {
           </div>
         </Panel>
 
-        <Panel title="Data sources" description={status.data ? `Checked ${ago(status.data.checkedAt)}, every 15 s` : "Checking…"}>
+        <Panel title="Data sources" description={status.data ? `Checked ${checkedWhen(status.data.checkedAt)} · every 15 s` : "Checking…"}>
           <div id="sources" className="scroll-mt-20">
             {status.data === undefined && status.isError ? (
               <p className="text-sm text-destructive">The console&apos;s own server didn&apos;t answer: {status.error.message}</p>
@@ -155,7 +160,7 @@ export function SettingsView() {
                     <Badge variant="outline">checking</Badge>
                   ) : status.data.fixtures ? (
                     <Badge variant="outline" className="border-warn/40 bg-warn-tint text-warn">
-                      on: request logs and keys show synthetic rows, each labelled
+                      on: the request log and keys show synthetic rows, each labelled
                     </Badge>
                   ) : (
                     <Badge variant="outline">off</Badge>

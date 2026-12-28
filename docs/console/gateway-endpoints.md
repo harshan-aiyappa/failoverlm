@@ -13,7 +13,7 @@ gateway and its scripts open:
 
 | Page | Data | Where v1 keeps it |
 |---|---|---|
-| Request logs | one row per answered attempt | Postgres, table `attempts` (`src/money/ledger.ts:123-154`) |
+| Request log | one row per answered attempt | Postgres, table `attempts` (`src/money/ledger.ts:123-154`) |
 | API keys | key records; only a hash of each key | Postgres, table `tenant_keys` (`src/security/keys.ts:179-191`) |
 | Budgets | spent and held, per scope and UTC day | Valkey hashes (`src/money/budget-store.ts:1-16`) |
 
@@ -77,7 +77,7 @@ The gateway's existing envelope, `{"error": {"message", "type", "param", "code"}
 
 ## 1. `request-log`: `GET /v1/admin/attempts`
 
-**What the page needs.** The Request logs page (the `columns` in `web/app/(console)/requests/requests-view.tsx`) shows
+**What the page needs.** The Request log page (the `columns` in `web/app/(console)/requests/requests-view.tsx`) shows
 per attempt: start time, outcome and detail, request id and attempt number, route, provider and model, tenant
 and feature, tokens in and out, cost, and duration (`endedAt − startedAt`). It filters by free-text search,
 route and outcome (`requestParams` in `web/lib/request-params.ts`), with offset pages of 10 to 100 rows and a

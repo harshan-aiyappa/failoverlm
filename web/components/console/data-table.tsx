@@ -106,7 +106,11 @@ export function DataTable<Row extends object>({ columns, data, label, searchLabe
                 {group.headers.map((header) => {
                   const sorted = header.column.getIsSorted();
                   return (
-                    <TableHead key={header.id} aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined} className="whitespace-nowrap">
+                    <TableHead
+                      key={header.id}
+                      aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
+                      className={cn("whitespace-nowrap", (header.column.columnDef.meta as ColumnMeta | undefined)?.visibility)}
+                    >
                       {header.isPlaceholder ? null : header.column.getCanSort() ? (
                         <button
                           type="button"
@@ -137,7 +141,10 @@ export function DataTable<Row extends object>({ columns, data, label, searchLabe
               rows.map((row) => (
                 <TableRow key={row.id}>
                   {row.getAllCells().map((cell) => (
-                    <TableCell key={cell.id} className={cn("align-top", (cell.column.columnDef.meta as { className?: string } | undefined)?.className)}>
+                    <TableCell
+                      key={cell.id}
+                      className={cn("align-top", (cell.column.columnDef.meta as ColumnMeta | undefined)?.className, (cell.column.columnDef.meta as ColumnMeta | undefined)?.visibility)}
+                    >
                       <table.FlexRender cell={cell} />
                     </TableCell>
                   ))}
@@ -159,6 +166,15 @@ export function DataTable<Row extends object>({ columns, data, label, searchLabe
       ) : null}
     </div>
   );
+}
+
+/**
+ * A column's extras. `className` styles its cells; `visibility` applies to its header and cells alike,
+ * for a column a phone can do without (for example "hidden sm:table-cell").
+ */
+interface ColumnMeta {
+  className?: string;
+  visibility?: string;
 }
 
 const PAGER_OFF = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";

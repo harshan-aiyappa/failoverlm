@@ -2,7 +2,7 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { QUERIES, readView, toNumber } from "@/lib/server/prometheus";
+import { QUERIES, readView, sinceUtcMidnight, toNumber } from "@/lib/server/prometheus";
 
 const PROM = "http://prom.test";
 const NOW = Date.parse("2026-12-22T10:00:00Z");
@@ -63,5 +63,30 @@ describe("readView", () => {
       [END, null],
     ]);
     expect(m.failed.p95Ms).toContain("boom");
+  });
+});
+
+describe("today's spend", () => {
+  it("counts from 00:00 UTC to the current second, whatever the range", async () => {
+    let seen: { query: string; time: string } | undefined;
+    server.use(
+      http.post(`${PROM}/api/v1/query`, async ({ request }) => {
+        const params = new URLSearchParams(await request.text());
+        const query = params.get("query") ?? "";
+        if (query.includes("failoverlm_cost_total")) seen = { query, time: params.get("time") ?? "" };
+        return vector([{ metric: {}, value: [0, query.includes("failoverlm_cost_total") ? "0.42" : "0"] }]);
+      }),
+      http.post(`${PROM}/api/v1/query_range`, () => HttpResponse.json({ status: "success", data: { resultType: "matrix", result: [] } })),
+    );
+    // 10:00:17 UTC, inside a 7-day range's hour step: the stat is read at :17, not at the step's 10:00.
+    const now = Date.parse("2026-12-22T10:00:17.400Z");
+    const m = await readView(PROM, "budgets", "7d", now);
+    expect(m.stats.spentTodayUsd).toBe(0.42);
+    expect(seen).toEqual({ query: "sum(increase(failoverlm_cost_total[36017s] anchored)) / 1e6", time: String(Math.floor(now / 1000)) });
+  });
+
+  it("never asks for an empty range just after midnight", () => {
+    expect(sinceUtcMidnight(Date.parse("2026-12-22T00:00:00Z") / 1000)).toBe(1);
+    expect(sinceUtcMidnight(Date.parse("2026-12-22T23:59:59Z") / 1000)).toBe(86_399);
   });
 });
