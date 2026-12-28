@@ -19,7 +19,8 @@ import type { ConfigView, Metrics, Range } from "@/lib/contracts";
 import { count, microsToUsd, perMinute, pricePerM, usd, usdDigits } from "@/lib/format";
 import { listKeysCommand } from "@/lib/key-command";
 import { useConfig, useMetrics } from "@/lib/queries";
-import { hasPoints, toBars, toLines } from "@/lib/series";
+import { hasPoints } from "@/lib/series";
+import { useBars, useLines } from "@/lib/use-series";
 
 export interface CapRow {
   id: string;
@@ -156,14 +157,16 @@ export function BudgetsView() {
   );
 }
 
+const DENIAL_LABELS = ["route", "scope"];
+
 /**
  * The window's budget refusals; without `m` (still loading) the same tile and cards with placeholders.
  * The tile counts refused requests (402s). The charts count skipped attempts, the only count that names
  * the cap: a refused request skips every target on its route, so it appears once per target there.
  */
 function Refusals({ range, m, meta, smallestCapMicros = null }: { range: Range; m?: Metrics; meta?: OkMeta; smallestCapMicros?: number | null }) {
-  const lines = m ? toLines(m.series.denialsPerMinute, "scope") : [];
-  const bars = m ? toBars(m.breakdowns.denials, ["route", "scope"]) : [];
+  const lines = useLines(m?.series.denialsPerMinute, "scope");
+  const bars = useBars(m?.breakdowns.denials, DENIAL_LABELS);
   const source = meta?.source ?? "pending";
   const refused = m?.stats.refused ?? 0;
   const denials = m?.stats.denials ?? 0;

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { BarsTable, SeriesTable } from "@/components/charts/tables";
 import { Bars, barsHeight } from "@/components/charts/bars";
 import { ChartCard } from "@/components/charts/chart-card";
@@ -19,7 +19,8 @@ import { FAILOVER_HINT, FALLBACK_HINT } from "@/lib/counters";
 import { count, ms, percent, perMinute, usd } from "@/lib/format";
 import { BREAKS, spendBasis } from "@/lib/labels";
 import { useColorOrder, useConfig, useMetrics, useStatus } from "@/lib/queries";
-import { hasPoints, toBars, toLines } from "@/lib/series";
+import { hasPoints } from "@/lib/series";
+import { useBars, useLines } from "@/lib/use-series";
 import { SLO } from "@/lib/slo";
 
 export function OverviewView() {
@@ -93,15 +94,19 @@ export function sloHint(good: number | null | undefined): string {
   return `${good >= SLO.goodRatio ? "Meets" : "Below"} the ${percent(SLO.goodRatio, 1)} SLO in this window. The SLO is judged over ${SLO.window} (${SLO.source}).`;
 }
 
+// Excluded requests (refused, or the caller left) are neither good nor bad: the neutral, not a category colour.
+const SLI_TONES = { good: "good", bad: "bad", excluded: "neutral" } as const;
+const SLI_ORDER = ["good", "bad", "excluded"];
+const OUTCOME_LABELS = ["kind", "outcome"];
+
 function Traffic({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: OkMeta; basis?: string }) {
   const { models } = useColorOrder();
-  // Excluded requests (refused, or the caller left) are neither good nor bad: the neutral, not a category colour.
-  const sliLines = m ? toLines(m.series.requestsBySli, "sli", { good: "good", bad: "bad", excluded: "neutral" }, ["good", "bad", "excluded"]) : [];
-  const failoverLines = m ? toLines(m.series.failoversByReason, "reason", {}, BREAKS) : [];
-  const ttftLines = m ? toLines(m.series.ttftP95ByModel, "model", {}, models) : [];
+  const sliLines = useLines(m?.series.requestsBySli, "sli", SLI_TONES, SLI_ORDER);
+  const failoverLines = useLines(m?.series.failoversByReason, "reason", undefined, BREAKS);
+  const ttftLines = useLines(m?.series.ttftP95ByModel, "model", undefined, models);
   // Reasons take the colours after the models', so no colour means a model in one chart and a reason in the next.
-  const reasonColors = models === undefined ? undefined : [...models, ...BREAKS];
-  const outcomes = m ? toBars(m.breakdowns.outcomes, ["kind", "outcome"]) : [];
+  const reasonColors = useMemo(() => (models === undefined ? undefined : [...models, ...BREAKS]), [models]);
+  const outcomes = useBars(m?.breakdowns.outcomes, OUTCOME_LABELS);
   const source = meta?.source ?? "pending";
   const plot = (ready: boolean, chart: ReactNode, empty: ReactNode, height = PLOT) => (m === undefined ? <PlotLoading height={height} /> : ready ? chart : empty);
   const good = m?.stats.goodRatio;

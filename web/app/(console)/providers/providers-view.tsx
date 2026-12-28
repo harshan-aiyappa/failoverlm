@@ -17,7 +17,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { Breakdown, Metrics, ProviderView } from "@/lib/contracts";
 import { count, ms, percent } from "@/lib/format";
 import { useColorOrder, useConfig, useMetrics } from "@/lib/queries";
-import { hasPoints, toBars, toLines } from "@/lib/series";
+import { hasPoints } from "@/lib/series";
+import { useBars, useLines } from "@/lib/use-series";
 
 interface Counts {
   attempts: number;
@@ -76,14 +77,21 @@ export function ProvidersView() {
   );
 }
 
+// Bars by model take the model's colour, so a model is one colour across the page.
+const BY_MODEL = { colorBy: "model" };
+const RESULT_LABELS = ["model", "result"];
+const TTFT_LABELS = ["provider", "model"];
+const BREAKER_LABELS = ["provider", "model", "from", "to"];
+const wholePercent = (v: number) => percent(v, 0);
+const tenthPercent = (v: number) => percent(v, 1);
+
 /** The window's attempts by provider and model; without `m` (still loading) the same cards with placeholders. */
 function Behaviour({ m, meta }: { m?: Metrics; meta?: OkMeta }) {
   const { models } = useColorOrder();
-  const failure = m ? toLines(m.series.failureRateByModel, "model", {}, models) : [];
-  // Bars by model take the model's colour, so a model is one colour across the page.
-  const byResult = m ? toBars(m.breakdowns.attempts, ["model", "result"], { colorBy: "model" }) : [];
-  const ttft = m ? toBars(m.breakdowns.ttftP95, ["provider", "model"], { colorBy: "model" }) : [];
-  const breaker = m ? toBars(m.breakdowns.breaker, ["provider", "model", "from", "to"]) : [];
+  const failure = useLines(m?.series.failureRateByModel, "model", undefined, models);
+  const byResult = useBars(m?.breakdowns.attempts, RESULT_LABELS, BY_MODEL);
+  const ttft = useBars(m?.breakdowns.ttftP95, TTFT_LABELS, BY_MODEL);
+  const breaker = useBars(m?.breakdowns.breaker, BREAKER_LABELS);
   const source = meta?.source ?? "pending";
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -91,8 +99,8 @@ function Behaviour({ m, meta }: { m?: Metrics; meta?: OkMeta }) {
         title="Attempt failure rate, by model"
         description="Failed attempts ÷ attempts made (skipped ones aren't made)"
         source={source}
-        chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(failure) ? <TimeSeries lines={failure} format={(v) => percent(v, 0)} colorKeys={models} label="Attempt failure rate by model" /> : <Empty height={240} />}
-        table={<SeriesTable lines={failure} format={(v) => percent(v, 1)} />}
+        chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(failure) ? <TimeSeries lines={failure} format={wholePercent} colorKeys={models} label="Attempt failure rate by model" /> : <Empty height={240} />}
+        table={<SeriesTable lines={failure} format={tenthPercent} />}
       />
       <ChartCard
         title="Time to first token, p95"
@@ -183,7 +191,8 @@ function ProviderCard({ provider, behaviour }: { provider: ProviderView; behavio
             <Fact label="Attempts" value={<Skeleton aria-hidden="true" className="h-5 w-10" />} />
             <Fact label="Answered" value={<Skeleton aria-hidden="true" className="h-5 w-12" />} />
             <Fact label="Failed" value={<Skeleton aria-hidden="true" className="h-5 w-12" />} />
-            <Fact label="Skipped" value={<Skeleton aria-hidden="true" className="h-5 w-8" />} />
+            {/* The same hint as the counts below: it wraps to two lines, and without it the cards grew when the data came. */}
+            <Fact label="Skipped" value={<Skeleton aria-hidden="true" className="h-5 w-8" />} hint={SKIPPED_HINT} />
           </dl>
         ) : behaviour === null ? (
           <p className="text-xs text-muted-foreground">Attempt counts need the metrics source.</p>
@@ -201,6 +210,8 @@ function ProviderCard({ provider, behaviour }: { provider: ProviderView; behavio
  * Which provider is flaky: its failures next to its answers. Shares leave out attempts the caller walked
  * away from, which say nothing about the provider. The hints are visible text: a title is never seen on touch.
  */
+const SKIPPED_HINT = "breaker open or no budget";
+
 export function ProviderCounts({ behaviour }: { behaviour: Counts }) {
   const judged = behaviour.attempts - behaviour.closed;
   const share = (n: number) => (judged <= 0 ? "—" : percent(n / judged, 1));
@@ -217,7 +228,7 @@ export function ProviderCounts({ behaviour }: { behaviour: Counts }) {
           </span>
         }
       />
-      <Fact label="Skipped" value={count(behaviour.skipped)} hint="breaker open or no budget" />
+      <Fact label="Skipped" value={count(behaviour.skipped)} hint={SKIPPED_HINT} />
     </dl>
   );
 }

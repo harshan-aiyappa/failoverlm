@@ -63,7 +63,7 @@ export function Bars({
       const colors = barColors(bars, theme, tone, colorKeys);
       return {
         animation: theme.motion,
-        animationDuration: 700,
+        animationDuration: 450,
         animationEasing: "cubicOut",
         animationDurationUpdate: 400,
         animationEasingUpdate: "cubicInOut",

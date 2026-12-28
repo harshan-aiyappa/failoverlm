@@ -17,6 +17,16 @@ const ROW = {
 } as const;
 
 /** The narrowest container a chain of `count` targets fits in as a row: a target card is about 8 rem, a labelled link about 8 rem, a bare one 3 rem. */
+/** The switch: a track that breaks and steps across to the next one. Violet, since it means a failover. */
+export function SwitchGlyph({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 20" className={cn("shrink-0 text-failover", className)} aria-hidden="true">
+      <path d="M1 6h9l7 8h14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M14 6h4" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.75" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function rowFrom(count: number, compact: boolean): keyof typeof ROW {
   if (compact) return count <= 2 ? "sm" : count === 3 ? "lg" : "3xl";
   return count <= 2 ? "lg" : count === 3 ? "3xl" : "5xl";
@@ -35,10 +45,7 @@ export function RouteChain({ route, compact = false }: { route: RouteView; compa
           <li key={`${target.provider}/${target.model}/${index}`} className={cn("flex min-w-0 flex-col", row.li)}>
             {index > 0 ? (
               <div className={cn("flex items-center gap-2 py-1.5 pl-4", row.link)} aria-hidden={compact || undefined}>
-                <svg viewBox="0 0 32 20" className={cn("h-5 w-8 shrink-0 rotate-90 text-failover", row.svg)} aria-hidden="true">
-                  <path d="M1 6h9l7 8h14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M14 6h4" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.75" strokeLinecap="round" />
-                </svg>
+                <SwitchGlyph className={cn("h-5 w-8 rotate-90", row.svg)} />
                 {compact ? null : (
                   <span className={cn("text-[11px] text-muted-foreground", row.text)}>
                     on a break, {METHOD[target.continuation]?.does ?? target.continuation} ({target.continuation})

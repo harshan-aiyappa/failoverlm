@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { frameBatcher } from "@/lib/frame-batch";
 import { applyEvent, explainRefusal, failRun, finishRun, newRun, stopRun } from "@/lib/playground";
-import { readStream } from "@/lib/sse";
+import { readStream, type StreamEvent } from "@/lib/sse";
 import { useConsoleStore } from "@/lib/store";
 
 export interface SendInput {
@@ -43,6 +44,10 @@ export function useRunner() {
         ...(input.tenant !== "" ? { tenant: input.tenant } : {}),
         ...(input.feature !== "" ? { feature: input.feature } : {}),
       };
+      // Tokens are applied once per frame, not once each: the answer still streams, at the screen's pace.
+      const pending = frameBatcher<[StreamEvent, number]>((batch) =>
+        updateRun(id, (run) => batch.reduce((next, [event, t]) => applyEvent(next, event, t), run)),
+      );
       void (async () => {
         try {
           const response = await fetch("/api/playground", {
@@ -60,12 +65,11 @@ export function useRunner() {
             toast.error(`The gateway said ${response.status}`, { description: message });
             return;
           }
-          for await (const event of readStream(response.body)) {
-            const t = at();
-            updateRun(id, (run) => applyEvent(run, event, t));
-          }
+          for await (const event of readStream(response.body)) pending.push([event, at()]);
+          pending.flush();
           updateRun(id, (run) => finishRun(run, at()));
         } catch (error) {
+          pending.flush();
           if (controller.signal.aborted) {
             updateRun(id, (run) => stopRun(run, at()));
           } else {

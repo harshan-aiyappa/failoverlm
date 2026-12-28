@@ -57,7 +57,7 @@ export function DataState<T>({
   switch (body.state) {
     case "ok":
       return (
-        <div className={cn("transition-opacity", query.isPlaceholderData && "opacity-60")} aria-busy={query.isPlaceholderData || undefined}>
+        <div className={cn("transition-opacity duration-(--duration-fast)", query.isPlaceholderData && "opacity-60")} aria-busy={query.isPlaceholderData || undefined}>
           {children(body.data, { source: body.source, fetchedAt: body.fetchedAt, note: body.note, stale: query.isPlaceholderData })}
         </div>
       );

@@ -76,7 +76,7 @@ export function TimeSeries({
       const span = times.length === 0 ? 0 : Math.max(...times) - Math.min(...times);
       return {
         animation: theme.motion,
-        animationDuration: 700,
+        animationDuration: 450,
         animationEasing: "cubicOut",
         animationDurationUpdate: 400,
         animationEasingUpdate: "cubicInOut",

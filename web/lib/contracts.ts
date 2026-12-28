@@ -158,6 +158,9 @@ export const RANGES = ["15m", "1h", "6h", "24h", "7d"] as const;
 export const rangeSchema = z.enum(RANGES);
 export type Range = z.infer<typeof rangeSchema>;
 
+/** Seconds between chart points for each range. The server rounds a window's end down to a whole step. */
+export const RANGE_STEP_SECONDS: Record<Range, number> = { "15m": 15, "1h": 30, "6h": 180, "24h": 600, "7d": 3_600 };
+
 export const METRIC_VIEWS = ["overview", "providers", "routing", "usage", "budgets"] as const;
 export const metricViewSchema = z.enum(METRIC_VIEWS);
 export type MetricView = z.infer<typeof metricViewSchema>;

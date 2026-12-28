@@ -132,8 +132,10 @@
 }
 
 @theme inline {
-  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* From app/fonts.ts. Latin Extended comes first: its unicode-range lets everything else pass to the Latin
+     face, and a letter only it has is found before the Latin face's resized Arial fallback can take it. */
+  --font-sans: var(--font-plex-sans-ext), var(--font-plex-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-plex-mono-ext), var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, monospace;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -254,7 +256,7 @@
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
-    /* Without this a staggered card (fill: both) stays invisible for its delay, up to 300 ms. */
+    /* Without this a staggered card (fill: both) stays invisible for its delay, up to 160 ms. */
     animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -304,16 +306,21 @@ html::-webkit-scrollbar {
 }
 
 /* ---------- motion ----------
- * One curve for everything that arrives: fast out, soft landing. Content rises in once when it
- * mounts (a refetch doesn't replay it), cards in a row follow each other by 50 ms. All of it,
- * and the backdrop, stops under prefers-reduced-motion or the console's Reduce motion (the rules above). */
+ * One curve for everything that arrives: fast out, soft landing. Two durations: fast (160 ms) for a
+ * change of state (a menu, a fade, a chevron), move (320 ms) for something that travels (a sheet, the
+ * sidebar, content rising in). Content rises in once when it mounts (a refetch doesn't replay it),
+ * cards in a row follow each other by 40 ms, at most 160 ms, so a page settles in about half a second.
+ * All of it, and the backdrop, stops under prefers-reduced-motion or the console's Reduce motion
+ * (the rules above). */
 @theme {
   --ease-arrive: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --duration-fast: 160ms;
+  --duration-move: 320ms;
 }
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -322,14 +329,53 @@ html::-webkit-scrollbar {
 }
 #main [data-slot="card"],
 #main [data-rise] {
-  animation: rise 520ms var(--ease-arrive) both;
+  animation: rise var(--duration-move) var(--ease-arrive) both;
 }
-#main .grid > :nth-child(2) { animation-delay: 50ms; }
-#main .grid > :nth-child(3) { animation-delay: 100ms; }
-#main .grid > :nth-child(4) { animation-delay: 150ms; }
-#main .grid > :nth-child(5) { animation-delay: 200ms; }
-#main .grid > :nth-child(6) { animation-delay: 250ms; }
-#main .grid > :nth-child(n + 7) { animation-delay: 300ms; }
+#main .grid > :nth-child(2) { animation-delay: 40ms; }
+#main .grid > :nth-child(3) { animation-delay: 80ms; }
+#main .grid > :nth-child(4) { animation-delay: 120ms; }
+#main .grid > :nth-child(n + 5) { animation-delay: 160ms; }
+
+/* The playground's hand-over: the chip draws in left to right, like the switch it shows, and a ring
+   on the answer box fades once (keyed on the hand-over, so each new one replays it). Timeline steps
+   slide in from the rail. */
+@keyframes draw-in {
+  from {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes ring-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@utility animate-draw-in {
+  animation: draw-in var(--duration-move) var(--ease-arrive) both;
+}
+@utility animate-ring-fade {
+  animation: ring-fade 1.2s var(--ease-arrive) both;
+}
+@utility animate-step-in {
+  animation: step-in var(--duration-fast) var(--ease-arrive) both;
+}
 
 /* A connected source breathes: a soft ring that grows and fades. */
 @keyframes ping-soft {
@@ -381,15 +427,6 @@ html::-webkit-scrollbar {
     opacity: 1;
   }
 }
-@keyframes glow-drift {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(-6%, 8%, 0) scale(1.08);
-  }
-}
 .backdrop-signal {
   position: absolute;
   left: 0;
@@ -399,9 +436,15 @@ html::-webkit-scrollbar {
   background: linear-gradient(to right, transparent, var(--signal));
   opacity: 0.55;
   will-change: transform;
+  animation: signal-handed 14s linear infinite;
 }
 .backdrop-signal[data-kind="failover"] {
   background: linear-gradient(to right, transparent, var(--failover));
+  animation-name: signal-takes-over;
+}
+/* Scrolled out of view, the signals stop: nothing off screen keeps the compositor drawing frames. */
+[data-backdrop][data-paused] .backdrop-signal {
+  animation-play-state: paused;
 }
 .backdrop-glow {
   position: absolute;
@@ -410,9 +453,8 @@ html::-webkit-scrollbar {
   width: 44rem;
   height: 30rem;
   border-radius: 9999px;
+  /* Still, and the header has no blur: a drifting glow under a blurred header made the GPU redraw both every frame. */
   background: radial-gradient(closest-side, color-mix(in oklch, var(--signal) 9%, transparent), transparent);
-  animation: glow-drift 24s ease-in-out infinite;
-  will-change: transform;
 }
 @media (prefers-reduced-motion: reduce) {
   .backdrop-signal {

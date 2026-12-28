@@ -495,3 +495,46 @@ test.describe("at 390 px", () => {
     expect(await sideways(page)).toBe(0);
   });
 });
+
+// ---------- batch 5: motion and performance (QA report §18.6) ----------
+
+test("visual-15: content rises in 320 ms, and a row of cards settles within 160 ms of the first", async ({ page }) => {
+  await settled(page, "/");
+  await expect(page.locator('#main [data-slot="card"]').first()).toHaveCSS("animation-duration", "0.32s");
+  const delays = await page.locator("#main .grid > *").evaluateAll((els) => els.map((el) => parseFloat(getComputedStyle(el).animationDelay)));
+  expect(delays.length).toBeGreaterThan(4);
+  expect(Math.max(...delays)).toBeLessThanOrEqual(0.16);
+});
+
+test("a11y-23: the header doesn't blur, the glow is still, and the backdrop's signals pause once scrolled away", async ({ page }) => {
+  await settled(page, "/");
+  await expect(page.locator("header").first()).toHaveCSS("backdrop-filter", "none");
+  expect(await page.locator(".backdrop-glow").evaluate((el) => el.getAnimations().length)).toBe(0);
+  const backdrop = page.locator("[data-backdrop]");
+  const running = () =>
+    backdrop.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === "running").length);
+  await expect(backdrop).not.toHaveAttribute("data-paused");
+  expect(await running()).toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(backdrop).toHaveAttribute("data-paused", "");
+  await expect.poll(running).toBe(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(backdrop).not.toHaveAttribute("data-paused");
+  await expect.poll(running).toBeGreaterThan(0);
+});
+
+test("a11y-22: the Latin sans is the one font preloaded, and an English page doesn't fetch Latin Extended", async ({ page }) => {
+  await settled(page, "/");
+  const preloads = page.locator('link[rel="preload"][as="font"]');
+  await expect(preloads).toHaveCount(1);
+  await expect(preloads).toHaveAttribute("href", /ibm_plex_sans_latin_wght/);
+  await page.evaluate(() => document.fonts.ready);
+  const fetched = await page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .map((entry) => entry.name)
+      .filter((name) => name.endsWith(".woff2")),
+  );
+  expect(fetched.some((name) => /ibm_plex_sans_latin_wght/.test(name))).toBe(true);
+  expect(fetched.filter((name) => /latin_ext/.test(name))).toEqual([]);
+});

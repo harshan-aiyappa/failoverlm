@@ -2,7 +2,17 @@
 import type { EChartsCoreOption, EChartsType } from "echarts/core";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
+import type * as Setup from "./echarts-setup";
 import { readChartTheme, type ChartTheme } from "./theme";
+
+/**
+ * The ECharts chunk, asked for once. It starts when this module loads in the browser, beside the page's
+ * first data request: a chart mounts only once its data is in, and loading ECharts only then made the
+ * two wait in turn.
+ */
+let setup: Promise<typeof Setup> | undefined;
+const loadSetup = () => (setup ??= import("./echarts-setup"));
+if (typeof window !== "undefined") void loadSetup();
 
 /** Widths are passed on in 16 px steps: enough for a layout choice, without a rebuild per pixel of a drag. */
 const step = (width: number) => Math.round(width / 16) * 16;
@@ -22,7 +32,7 @@ export function EChart({ build, height, label }: { build: (theme: ChartTheme, wi
   useEffect(() => {
     let disposed = false;
     let observer: ResizeObserver | undefined;
-    void import("./echarts-setup").then(({ echarts }) => {
+    void loadSetup().then(({ echarts }) => {
       if (disposed || ref.current === null) return;
       chart.current = echarts.init(ref.current, null, { renderer: "svg" });
       const host = ref.current;

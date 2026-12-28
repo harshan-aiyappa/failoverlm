@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Bars, barsHeight, type Bar } from "@/components/charts/bars";
 import { ChartCard } from "@/components/charts/chart-card";
 import { BarsTable, SeriesTable } from "@/components/charts/tables";
@@ -16,7 +16,8 @@ import type { ConfigView, Metrics, Range } from "@/lib/contracts";
 import { count, perMinute, pricePerM, usd } from "@/lib/format";
 import { spendBasis, TOKEN_TYPES } from "@/lib/labels";
 import { useColorOrder, useConfig, useMetrics } from "@/lib/queries";
-import { hasPoints, toBars, toLines } from "@/lib/series";
+import { hasPoints } from "@/lib/series";
+import { useBars, useLines } from "@/lib/use-series";
 
 const perHour = (v: number) => `${usd(v)}/h`;
 
@@ -66,17 +67,22 @@ export function UsageView() {
   );
 }
 
+const BY_MODEL = { colorBy: "model" };
+const SPEND_MODEL_LABELS = ["provider", "model"];
+const ROUTE_LABELS = ["route"];
+const TOKEN_MODEL_LABELS = ["model", "gen_ai_token_type"];
+
 /** The window's spend and tokens; without `m` (still loading) the same tiles and cards with placeholders. */
 function Window({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: OkMeta; basis?: string }) {
   const { models } = useColorOrder();
-  const spendLines = m ? toLines(m.series.spendPerHourByModel, "model", {}, models) : [];
-  const tokenLines = m ? toLines(m.series.tokensPerMinute, "gen_ai_token_type", {}, TOKEN_TYPES) : [];
+  const spendLines = useLines(m?.series.spendPerHourByModel, "model", undefined, models);
+  const tokenLines = useLines(m?.series.tokensPerMinute, "gen_ai_token_type", undefined, TOKEN_TYPES);
   // Bars by model take the model's colour. Route bars stay neutral: here, a route's colour would repeat a model's.
-  const spendByModel = m ? toBars(m.breakdowns.spendByModel, ["provider", "model"], { colorBy: "model" }) : [];
-  const spendByRoute = m ? toBars(m.breakdowns.spendByRoute, ["route"]) : [];
-  const tokensByModel = m ? toBars(m.breakdowns.tokensByModel, ["model", "gen_ai_token_type"], { colorBy: "model" }) : [];
+  const spendByModel = useBars(m?.breakdowns.spendByModel, SPEND_MODEL_LABELS, BY_MODEL);
+  const spendByRoute = useBars(m?.breakdowns.spendByRoute, ROUTE_LABELS);
+  const tokensByModel = useBars(m?.breakdowns.tokensByModel, TOKEN_MODEL_LABELS, BY_MODEL);
   // Input and output take the colours after the models', so blue can't mean "primary" in one chart and "input" in the next.
-  const tokenColors = models === undefined ? undefined : [...models, ...TOKEN_TYPES];
+  const tokenColors = useMemo(() => (models === undefined ? undefined : [...models, ...TOKEN_TYPES]), [models]);
   const source = meta?.source ?? "pending";
   const bars = (list: Bar[], chart: ReactNode, what: string, expect: number) =>
     m === undefined ? <PlotLoading height={barsHeight(expect)} /> : list.length > 0 ? chart : <Quiet what={what} height={barsHeight(expect)} />;

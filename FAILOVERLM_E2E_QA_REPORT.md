@@ -3,7 +3,7 @@
 **Date:** 22 Dec 2026, 16:00–16:50 IST, after the command-palette fix and the browser-test pass.
 **Updated:** 22 Dec 2026, 17:00–18:57 IST, after the P1 remediation, its Firefox and WebKit runs and a run against the production build (§16).
 **Updated:** 23 Dec 2026, 11:40–12:10 IST, after the four real-backend tests: a breaker trip, budget exhaustion, keys switched on, and gateway and Prometheus outages (§17).
-**Updated:** 28 Dec 2026, after four batches of P2 and P3 fixes: structure and accessibility, words, layout, charts (§18).
+**Updated:** 28 Dec 2026, after five batches of P2 and P3 fixes: structure and accessibility, words, layout, charts, motion and performance (§18).
 **Question this report answers:** is the v1.1 console genuinely usable, and what stands between it and a merge?
 
 Every result below comes from a run against the running console, gateway and stores on this machine,
@@ -311,6 +311,9 @@ All 10 pages, plus the shell:
 | BUG-18 | A metric panel said "Prometheus answered with an error" when Prometheus refused the connection or never answered | `components/console/data-state.tsx` | Low | Fixed (§17.4) |
 | BUG-19 | A line chart's tooltip gave the wrong time: a point from 28 Dec, 13:04 read "May 24, 07:30 PM". The time axis already gives milliseconds, and the tooltip multiplied by 1000 again | `components/charts/time-series.tsx` | Medium | Fixed (§18.5) |
 | BUG-20 | A y-axis could repeat its labels ("1/min" three times, then "0/min" three times on Usage): the rate format rounded close ticks to the same text. Four pages each had their own rate format | `lib/format.ts` `perMinute`, four views | Low | Fixed (§18.5) |
+| BUG-21 | The dots that mark a lone point on a line (visual-24, §18.5) never drew in a browser. They are a scatter series, and the scatter chart wasn't registered with ECharts, which drops an unregistered series type without an error in a production build. The batch 4 test checked only the option | `components/charts/echarts-setup.ts` | Low | Fixed (§18.6) |
+| BUG-22 | Providers: the cards grew 27.5 px when their attempt counts arrived, moving everything below (layout shift up to 0.022). The loading row had no hint under "Skipped"; the loaded one does, on two lines | `app/(console)/providers/providers-view.tsx` | Low | Fixed (§18.6) |
+| BUG-23 | Settings: the data sources table widens its columns when the status check answers ("checking" becomes "connected", "—" becomes the address), a layout shift of 0.017 in about half of loads. Not the fonts: the same with the mono files blocked. Under 0.1, so every page still passes | `app/(console)/settings/settings-view.tsx` | Low | Open |
 
 **Test defects:**
 - **TD-1:** the Stop test's locator also matched a history entry whose prompt contains "stop". Fixed; Stop is now verified.
@@ -836,12 +839,12 @@ On the final code of this change, with the stack back to keys off:
 
 | Review | Open at the start | Fixed | Still open |
 |---|---|---|---|
-| Accessibility and performance | 15 | 10 | 5 |
+| Accessibility and performance | 15 | 15 | 0 |
 | UX | 22 | 22 | 0 |
-| Visual | 21 | 19 | 2 |
-| **Total** | **58** | **51** | **7** |
+| Visual | 21 | 21 | 0 |
+| **Total** | **58** | **58** | **0** |
 
-Still open, all in the motion and performance batch: visual 8 and 15, and a11y 19 to 23.
+None still open. Next: the three reviews held again on the fixed console. BUG-23, found in batch 5, is open (bug table).
 
 ### 18.2 Batch 1: structure and accessibility
 
@@ -933,3 +936,51 @@ Still open, all in the motion and performance batch: visual 8 and 15, and a11y 1
 
 **After batch 4:** Playwright, four projects, **260 of 260** (9.8 min, development server; 245 before plus 5 new tests in three projects); Vitest **145 of 145** in 23 files; typecheck and lint clean. Each new browser test failed on the code before batch 4, and so did each test in `chart-colours.test.tsx` (the Routing one only once its test config listed routes out of alphabetical order). `charts.test.tsx` imports helpers the old code doesn't have, so on the old code it fails to load.
 
+### 18.6 Batch 5: motion and performance
+
+| Finding | Fix | Test |
+|---|---|---|
+| visual-8 The hand-over doesn't land | The chip in the answer uses the switch glyph from the route chain (`SwitchGlyph`) instead of "⇢" and draws in left to right in 320 ms instead of popping. A ring on the answer box fades once in 1.2 s, keyed on the hand-over count so each new one replays it. The caret carries on in violet after a hand-over. The model chain above the answer uses the same glyph instead of "→" | The chip draws in and holds the glyph and the model, through the real gateway (`playground.spec.ts`); `handover.test.tsx`: glyph, ring and violet caret while streaming, and none of them before a hand-over |
+| visual-15 Motion is too slow | Two shared durations in `@theme`: fast 160 ms (a menu, a fade, a chevron) and move 320 ms (a sheet, the sidebar, content rising in), with one curve (`ease-arrive`). Cards rise 4 px in 320 ms (was 8 px in 520 ms) and follow each other by 40 ms, at most 160 ms (was 50 ms, at most 300 ms). Charts draw in 450 ms (was 700). The sidebar, sheet, dialog, menus, popover, select and loading fade use the tokens | A card's rise takes 0.32 s and no stagger passes 0.16 s (browser) |
+| a11y-19 The Playground re-renders everything per token | The run list is read only by the answer column (`AnswerColumn`), so a token no longer re-renders the break panel or the request form. The timeline and each history row are memoised. Stream events are applied once per animation frame (`lib/frame-batch.ts`), and flushed before the run ends, stops or fails | 40 tokens in one chunk: 43 store updates before, under 8 now, with all the text kept (`runner-batching.test.tsx`); the batcher itself |
+| a11y-20 Polling ignores the time range | A metric view asks again just after its range's next step (`metricsPollMs`): 15m and 1h every 30 s as before, 6h every 3 min, 24h every 10 min, 7d every hour, never sooner than 30 s. The server already rounds a window's end down to a whole step, so the extra polls returned the same answer (19 in 20 at 24h, 119 in 120 at 7d). Data stays fresh for a step, so returning to the tab doesn't refetch it. Budgets stays at 30 s: its "spent today" tile runs to now. The step table moved to `lib/contracts.ts`, shared by server and client. Each view's lines and bars are memoised (`useLines`, `useBars`) on the parts of the answer TanStack Query keeps when they don't change, so a poll that changed nothing doesn't redraw a chart | `polling.test.tsx`: the schedule for each range, the 30 s floor, Budgets; on Overview, Providers and Usage, a poll that changed nothing hands every chart the same build |
+| a11y-21 Bundle size | Motion is gone (four packages): the hand-over, ring and timeline steps are CSS. The command palette (cmdk) is its own chunk, loaded at the first open or when the pointer or focus reaches the Search button. The ECharts chunk starts loading when the chart module loads, beside the page's first data request, instead of after the data. ECharts drops the reference-line module nothing used | Bundle numbers below; the palette's browser test opens it by shortcut and by button |
+| a11y-22 Fonts | IBM Plex through `next/font/local`, from the fontsource packages' files. The Latin sans (45 KB) is the one preload; while it loads, text shows in Arial resized to Plex's metrics. Latin Extended is its own face, fetched only when a page has such a letter; mono (14 and 15 KB) isn't preloaded | One font preload, the Latin sans, and no Latin Extended file on an English page (browser) |
+| a11y-23 The animations never let the compositor rest | The header has no backdrop blur (95% opaque instead). The glow behind the page title is still. The backdrop's two signals pause when it scrolls out of view (an IntersectionObserver sets `data-paused`) | No backdrop filter on the header, no animation on the glow, the signals pause when scrolled away and run again at the top (browser) |
+
+**Before and after.** Production build on this machine, Chromium at 1280 × 900, against the local stack. Single runs, so a few milliseconds either way is noise.
+
+| Page | JS before (KB, gzip) | JS after | First chart before (ms) | After (two runs) |
+|---|---|---|---|---|
+| Overview | 498 | 489 | 384 | 258, 382 |
+| Providers | 497 | 489 | 203 | 181, 159 |
+| Routing | 497 | 489 | 209 | 190, 183 |
+| Usage | 496 | 488 | 288 | 184, 209 |
+| Budgets | 322 | 509 | no data | no data |
+| Models | 311 | 307 | — | — |
+| Requests | 324 | 320 | — | — |
+| Keys | 330 | 327 | — | — |
+| Playground | 365 | 322 | — | — |
+| Settings | 295 | 290 | — | — |
+
+- **JS:** 3 to 9 KB less on every page but Budgets, and 43 KB less on the Playground (Motion). Budgets now loads ECharts (about 190 KB) even when it has nothing to draw, because the chunk starts loading with the page; it is the same cached file the other chart pages use. zod is still 38 KB on every page (see below).
+- **First chart:** sooner on all four chart pages with data, in both runs.
+- **Fonts:** one preload (none before); the same three files load (sans 45 KB, mono 14 and 15 KB). LCP stays between 68 and 148 ms.
+- **Idle compositing**, Overview, 3 s, in one build with the old header blur, drifting glow and never-paused signals put back by a style tag (median of five; headless Chromium composites in software, on the viz thread):
+
+| | Old CSS | Now |
+|---|---|---|
+| At the top: viz thread + compositor thread | 1,000 + 36 = 1,036 ms | 596 + 114 = 710 ms (−31%) |
+| Scrolled to the bottom | 58 + 78 = 136 ms | 56 + 67 = 123 ms (−10%) |
+| Animations running, top / scrolled | 6 / 6 | 5 / 3 |
+
+  Paint and layout stay at zero. Frames don't stop, scrolled or not: the sidebar's three status dots ping (3.2 s, kept by visual-12), and any running animation keeps the compositor producing frames.
+- **Playground**, three answers of about 4.4 s each from the fake provider: main-thread work 340–372 ms before, 267–301 ms after; style recalculations 170–178 before, 192–207 after (the CSS animations); script under 10 ms in both. This stream sends a token every 25 ms or so, slower than a frame, so batching has nothing to merge here. It counts on a burst: 40 tokens in one chunk were 43 store updates, now under 8.
+
+**Where the fixes differ from the review's suggestions.** visual-8 and visual-15 are CSS animations rather than Motion, so Motion could go (a11y-21). For a11y-19, RunForm and BreakForm aren't memoised: once the answer column reads the runs, a token doesn't render them at all. For a11y-20, the server doesn't share results between tabs (the review's optional step). For a11y-21: zod stays, and `zod/mini` would mean rewriting every schema in `lib/contracts.ts`, which the server shares; `radix-ui` isn't added to `optimizePackageImports`, because the package declares no side effects, so the production build already drops what isn't imported. The palette loads at the first open, as the review asked; an early version also fetched it when the browser went idle, which on this machine was before the page settled, so it saved nothing.
+
+**Found along the way:** BUG-21 (the lone-point dots from visual-24 never drew in a browser), BUG-22 (the provider cards grew when their counts arrived) and BUG-23 (the sources table on Settings, still open), in the bug table.
+
+**Changed tests.** `playground.spec.ts` looked for "⇢ backup"; it now checks the hand-over chip (visual-8 above).
+
+**After batch 5:** Playwright, four projects, **269 of 269** (9.4 min, development server; 260 before plus 3 new tests in three projects). The first full run had one failure: ux-13 in Firefox timed out waiting for the network to go quiet, behind a status request the browser never reported as finished. It passed 5 of 5 on its own and in the second full run, like the WebKit one in §16.8. Vitest **158 of 158** in 27 files; typecheck and lint clean. Each new browser test failed on the code before batch 5 (run with Motion put back, then removed again). So did every test in `runner-batching`, `polling` and `handover` except the batcher's own, and the line-chart test in `echarts-setup.test.tsx`; the bar-chart test there is a guard and passes on both.

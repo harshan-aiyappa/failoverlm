@@ -1,10 +1,8 @@
-import "@fontsource-variable/ibm-plex-sans";
-import "@fontsource/ibm-plex-mono/400.css";
-import "@fontsource/ibm-plex-mono/500.css";
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
 import { MOTION_COOKIE } from "@/lib/motion-cookie";
+import { fontVariables } from "./fonts";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
@@ -27,7 +25,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // This request's CSP nonce (proxy.ts), for next-themes' inline theme script.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" suppressHydrationWarning data-motion={reduce ? "reduce" : undefined}>
+    <html lang="en" className={fontVariables} suppressHydrationWarning data-motion={reduce ? "reduce" : undefined}>
       {/* Extensions such as ColorZilla add attributes to <body> before React loads (cz-shortcut-listen);
           this ignores attribute differences on this one element, not in anything inside it. */}
       <body className="min-h-dvh font-sans" suppressHydrationWarning>

@@ -18,7 +18,8 @@ import type { Breakdown, Metrics, Range, RouteView } from "@/lib/contracts";
 import { FAILOVER_HINT, FALLBACK_HINT } from "@/lib/counters";
 import { count, ms, percent, perMinute, plural } from "@/lib/format";
 import { useColorOrder, useConfig, useMetrics } from "@/lib/queries";
-import { hasPoints, toBars, toLines } from "@/lib/series";
+import { hasPoints } from "@/lib/series";
+import { useBars, useLines } from "@/lib/use-series";
 
 /** Good ÷ (good + bad) for one route, from requests by route and SLI class. */
 export function routeGoodRatio(route: string, requests: Breakdown | undefined): number | null {
@@ -67,11 +68,13 @@ export function RoutingView() {
   );
 }
 
+const FAILOVER_LABELS = ["route", "reason", "method"];
+
 /** The window's failovers; without `m` (still loading) the same cards with placeholders. */
 function FailoverCharts({ m, meta }: { m?: Metrics; meta?: OkMeta }) {
   const { routes } = useColorOrder();
-  const lines = m ? toLines(m.series.failoversByRoute, "route", {}, routes) : [];
-  const reasons = m ? toBars(m.breakdowns.failovers, ["route", "reason", "method"]) : [];
+  const lines = useLines(m?.series.failoversByRoute, "route", undefined, routes);
+  const reasons = useBars(m?.breakdowns.failovers, FAILOVER_LABELS);
   const source = meta?.source ?? "pending";
   return (
     <div className="grid gap-4 lg:grid-cols-2">

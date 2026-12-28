@@ -2,14 +2,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { cn } from "cn";
 import { ChevronDown, CircleStop, Send, Trash2, Zap } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { DataState, NotConnected } from "@/components/console/data-state";
 import { EmptyPlot } from "@/components/console/empty-plot";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
+import { SwitchGlyph } from "@/components/console/route-chain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -48,15 +48,12 @@ const MODE_LABEL: Record<(typeof BREAK_MODES)[number], string> = {
 export function PlaygroundView({ stackSet = false }: { stackSet?: boolean }) {
   const config = useConfig();
   const status = useStatus();
-  const runs = useConsoleStore((state) => state.runs);
-  const clearRuns = useConsoleStore((state) => state.clearRuns);
   const { send, stop, activeId } = useRunner();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [armed, setArmed] = useState<Armed | null>(null);
   // The route picked in the request form, so the break panel can aim at the target that answers first.
   const [route, setRoute] = useState<string | null>(null);
   const answerRef = useRef<HTMLDivElement>(null);
-  const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
   const gatewayDown = status.data !== undefined && !status.data.gateway.reachable;
   // Until the first status check answers, go by whether a stack is set; after it, by whether it answers.
   const stackReady = status.data === undefined ? stackSet : status.data.localStack.reachable;
@@ -116,33 +113,60 @@ export function PlaygroundView({ stackSet = false }: { stackSet?: boolean }) {
             }
           </DataState>
         </Panel>
-        <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <div ref={answerRef} className="scroll-mt-20">
-            <Panel title="Answer" description={selected ? `Route ${selected.route}` : "Nothing sent yet"} actions={selected ? <RunStatus run={selected} /> : undefined}>
-              {selected ? <Answer run={selected} /> : <EmptyAnswer />}
-            </Panel>
-          </div>
-          {selected ? (
-            <Panel title="What happened" description="Times from the moment it was sent">
-              <Timeline events={selected.events} />
-            </Panel>
-          ) : null}
-          {runs.length > 0 ? (
-            <Panel
-              title="Runs in this tab"
-              description="Kept until the tab closes; never saved"
-              actions={
-                <Button variant="ghost" size="sm" onClick={clearRuns} disabled={activeId !== null}>
-                  <Trash2 aria-hidden="true" /> Clear
-                </Button>
-              }
-            >
-              <History runs={runs} selectedId={selected?.id} onSelect={setSelectedId} />
-            </Panel>
-          ) : null}
-        </div>
+        <AnswerColumn selectedId={selectedId} onSelect={setSelectedId} streaming={activeId !== null} answerRef={answerRef} />
       </div>
     </>
+  );
+}
+
+/**
+ * The answer, its timeline and the tab's runs: the only part of the page that reads the runs, so a
+ * streamed token re-renders this column and not the break panel or the request form.
+ */
+function AnswerColumn({
+  selectedId,
+  onSelect,
+  streaming,
+  answerRef,
+}: {
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  streaming: boolean;
+  answerRef: RefObject<HTMLDivElement | null>;
+}) {
+  const runs = useConsoleStore((state) => state.runs);
+  const clearRuns = useConsoleStore((state) => state.clearRuns);
+  const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
+  return (
+    <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+      <div ref={answerRef} className="scroll-mt-20">
+        <Panel title="Answer" description={selected ? `Route ${selected.route}` : "Nothing sent yet"} actions={selected ? <RunStatus run={selected} /> : undefined}>
+          {selected ? <Answer run={selected} /> : <EmptyAnswer />}
+        </Panel>
+      </div>
+      {selected ? (
+        <Panel title="What happened" description="Times from the moment it was sent">
+          <Timeline events={selected.events} />
+        </Panel>
+      ) : null}
+      {runs.length > 0 ? (
+        <Panel
+          title="Runs in this tab"
+          description="Kept until the tab closes; never saved"
+          actions={
+            <Button variant="ghost" size="sm" onClick={clearRuns} disabled={streaming}>
+              <Trash2 aria-hidden="true" /> Clear
+            </Button>
+          }
+        >
+          <ul className="divide-y rounded-lg border">
+            {runs.map((run) => (
+              <HistoryRow key={run.id} run={run} current={run.id === selected?.id} onSelect={onSelect} />
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+    </div>
   );
 }
 
@@ -270,7 +294,7 @@ function RunForm({
       <Collapsible open={more || moreHasError} onOpenChange={setMore}>
         <CollapsibleTrigger asChild>
           <Button type="button" variant="ghost" size="sm" className="group -ml-2">
-            <ChevronDown aria-hidden="true" className="transition-transform group-data-[state=open]:rotate-180" />
+            <ChevronDown aria-hidden="true" className="transition-transform duration-(--duration-fast) group-data-[state=open]:rotate-180" />
             More options
           </Button>
         </CollapsibleTrigger>
@@ -478,13 +502,17 @@ function Answer({ run }: { run: PlaygroundRun }) {
         <p className="flex flex-wrap items-center gap-1.5 font-mono text-xs">
           {models.map((model, index) => (
             <span key={`${model}-${index}`} className="inline-flex items-center gap-1.5">
-              {index > 0 ? <span className="text-failover">→</span> : null}
+              {index > 0 ? <SwitchGlyph className="h-3 w-5" /> : null}
               <span className={cn("rounded px-1.5 py-0.5", index > 0 ? "bg-failover-tint text-failover" : "bg-muted")}>{model}</span>
             </span>
           ))}
         </p>
       ) : null}
-      <div className="min-h-32 rounded-lg border bg-background/60 p-3 text-[15px] leading-relaxed">
+      <div className="relative min-h-32 rounded-lg border bg-background/60 p-3 text-[15px] leading-relaxed">
+        {/* A ring that fades once on each hand-over: keyed on the count, so the next one replays it. */}
+        {run.segments.length > 1 ? (
+          <span key={run.segments.length} aria-hidden="true" className="pointer-events-none absolute inset-0 animate-ring-fade rounded-lg ring-1 ring-failover" />
+        ) : null}
         {run.text === "" ? (
           <p className="text-sm text-muted-foreground">{run.status === "streaming" ? "Waiting for the first words…" : "No text came back."}</p>
         ) : (
@@ -494,24 +522,31 @@ function Answer({ run }: { run: PlaygroundRun }) {
               return (
                 <span key={`${segment.model}-${segment.from}`}>
                   {segment.handover ? (
-                    <motion.span
-                      initial={{ opacity: 0, scale: 0.9 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.3 }}
-                      className="mx-1 inline-flex items-center gap-1 rounded bg-failover-tint px-1.5 align-[0.1em] font-mono text-[11px] leading-5 text-failover"
+                    // The switch glyph draws in left to right, as the answer crosses to the next model.
+                    <span
+                      data-handover
+                      className="mx-1 inline-flex animate-draw-in items-center gap-1 rounded bg-failover-tint px-1.5 align-[0.1em] font-mono text-[11px] leading-5 text-failover"
                       title={`${segment.handover.from} ${humanReason(segment.handover.reason)}; ${segment.handover.to} carried on (${segment.handover.method}) after ${segment.handover.seenChars} characters`}
                     >
-                      ⇢ {segment.model}
+                      <SwitchGlyph className="h-3 w-5" />
+                      {segment.model}
                       <span className="sr-only">
                         : {segment.handover.from} {humanReason(segment.handover.reason)}, and {segment.handover.to} carried on from here.
                       </span>
-                    </motion.span>
+                    </span>
                   ) : null}
                   {run.text.slice(segment.from, end)}
                 </span>
               );
             })}
-            {run.status === "streaming" ? <span aria-hidden="true" className="ml-0.5 inline-block h-[1.1em] w-[2px] translate-y-[0.2em] animate-pulse bg-signal motion-reduce:animate-none" /> : null}
+            {/* The caret turns violet after a hand-over: cyan stops, violet carries on, as in the backdrop. */}
+            {run.status === "streaming" ? (
+              <span
+                aria-hidden="true"
+                data-caret
+                className={cn("ml-0.5 inline-block h-[1.1em] w-[2px] translate-y-[0.2em] animate-pulse motion-reduce:animate-none", run.segments.length > 1 ? "bg-failover" : "bg-signal")}
+              />
+            ) : null}
           </p>
         )}
       </div>
@@ -570,52 +605,40 @@ const DOT: Record<PlaygroundEvent["kind"], string> = {
   stopped: "bg-muted-foreground",
 };
 
-function Timeline({ events }: { events: PlaygroundEvent[] }) {
+/** Memoised: tokens change the run's text, not its events, so the timeline stays put while text streams. */
+const Timeline = memo(function Timeline({ events }: { events: PlaygroundEvent[] }) {
   return (
     <ol className="relative space-y-3 pl-5 before:absolute before:top-1.5 before:bottom-1.5 before:left-[5px] before:w-px before:bg-border">
-      <AnimatePresence initial={false}>
-        {events.map((event, index) => (
-          <motion.li
-            key={`${event.kind}-${event.at}-${index}`}
-            initial={{ opacity: 0, x: -6 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.25, ease: [0.2, 0.7, 0.2, 1] }}
-            className="relative text-sm"
-          >
-            <span aria-hidden="true" className={cn("absolute top-1.5 -left-5 size-[11px] rounded-full border-2 border-card", DOT[event.kind])} />
-            <p className="flex flex-wrap items-baseline gap-x-2">
-              <span className={cn("font-medium", event.kind === "failover" && "text-failover", event.kind === "error" && "text-bad")}>{event.label}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">+{(event.at / 1000).toFixed(2)} s</span>
-            </p>
-            {event.detail ? <p className="text-xs text-muted-foreground">{event.detail}</p> : null}
-          </motion.li>
-        ))}
-      </AnimatePresence>
+      {events.map((event, index) => (
+        <li key={`${event.kind}-${event.at}-${index}`} className="relative animate-step-in text-sm">
+          <span aria-hidden="true" className={cn("absolute top-1.5 -left-5 size-[11px] rounded-full border-2 border-card", DOT[event.kind])} />
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className={cn("font-medium", event.kind === "failover" && "text-failover", event.kind === "error" && "text-bad")}>{event.label}</span>
+            <span className="text-xs text-muted-foreground tabular-nums">+{(event.at / 1000).toFixed(2)} s</span>
+          </p>
+          {event.detail ? <p className="text-xs text-muted-foreground">{event.detail}</p> : null}
+        </li>
+      ))}
     </ol>
   );
-}
+});
 
-function History({ runs, selectedId, onSelect }: { runs: PlaygroundRun[]; selectedId: string | undefined; onSelect: (id: string) => void }) {
+/** One past run. Memoised: a token changes only the run being streamed, so the others keep their rows. */
+const HistoryRow = memo(function HistoryRow({ run, current, onSelect }: { run: PlaygroundRun; current: boolean; onSelect: (id: string) => void }) {
+  const failovers = run.events.filter((event) => event.kind === "failover").length;
   return (
-    <ul className="divide-y rounded-lg border">
-      {runs.map((run) => {
-        const failovers = run.events.filter((event) => event.kind === "failover").length;
-        return (
-          <li key={run.id}>
-            <button
-              type="button"
-              onClick={() => onSelect(run.id)}
-              aria-current={run.id === selectedId || undefined}
-              className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-muted"
-            >
-              <RunStatus run={run} />
-              <span className="min-w-0 flex-1 truncate">{run.prompt}</span>
-              {failovers > 0 ? <span className="shrink-0 font-mono text-xs text-failover">{failovers} failover{failovers > 1 ? "s" : ""}</span> : null}
-              <span className="shrink-0 font-mono text-xs text-muted-foreground">{run.route}</span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <li>
+      <button
+        type="button"
+        onClick={() => onSelect(run.id)}
+        aria-current={current || undefined}
+        className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-muted"
+      >
+        <RunStatus run={run} />
+        <span className="min-w-0 flex-1 truncate">{run.prompt}</span>
+        {failovers > 0 ? <span className="shrink-0 font-mono text-xs text-failover">{failovers} failover{failovers > 1 ? "s" : ""}</span> : null}
+        <span className="shrink-0 font-mono text-xs text-muted-foreground">{run.route}</span>
+      </button>
+    </li>
   );
-}
+});

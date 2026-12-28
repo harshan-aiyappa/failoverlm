@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import type { Breakdown, MetricView, Metrics, Range, Series, SourceStatus } from "@/lib/contracts";
+import { RANGE_STEP_SECONDS, type Breakdown, type MetricView, type Metrics, type Range, type Series, type SourceStatus } from "@/lib/contracts";
 import { hostOf } from "./env";
 import { fetchWithin } from "./http";
 import { networkReason } from "./gateway";
@@ -22,11 +22,11 @@ interface Window {
 }
 
 export const WINDOWS: Record<Range, Window> = {
-  "15m": { range: "15m", seconds: 900, rate: "1m", step: 15 },
-  "1h": { range: "1h", seconds: 3_600, rate: "2m", step: 30 },
-  "6h": { range: "6h", seconds: 21_600, rate: "10m", step: 180 },
-  "24h": { range: "24h", seconds: 86_400, rate: "30m", step: 600 },
-  "7d": { range: "7d", seconds: 604_800, rate: "2h", step: 3_600 },
+  "15m": { range: "15m", seconds: 900, rate: "1m", step: RANGE_STEP_SECONDS["15m"] },
+  "1h": { range: "1h", seconds: 3_600, rate: "2m", step: RANGE_STEP_SECONDS["1h"] },
+  "6h": { range: "6h", seconds: 21_600, rate: "10m", step: RANGE_STEP_SECONDS["6h"] },
+  "24h": { range: "24h", seconds: 86_400, rate: "30m", step: RANGE_STEP_SECONDS["24h"] },
+  "7d": { range: "7d", seconds: 604_800, rate: "2h", step: RANGE_STEP_SECONDS["7d"] },
 };
 
 /**

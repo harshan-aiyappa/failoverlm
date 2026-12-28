@@ -16,7 +16,12 @@ test("a broken answer fails over through the real gateway, and the page shows wh
   await expect(page.getByText(/→ fake\/backup/)).toBeVisible();
   // ux-20: the method in the same words as the route chain ("continues the text").
   await expect(page.getByText(/the connection dropped; the next model continued the text, after/)).toBeVisible();
-  await expect(page.locator("text=⇢ backup")).toBeVisible();
+  // visual-8: the hand-over lands where the reader is looking: a chip in the failover colour draws in,
+  // with the switch mark from the route chain and the model that carried on.
+  const chip = page.locator("main [data-handover]");
+  await expect(chip).toContainText("backup");
+  await expect(chip).toHaveCSS("animation-name", "draw-in");
+  await expect(chip.locator("svg")).toBeVisible();
   await expect(page.getByText(/Failovers\s*1/)).toBeVisible();
 });
 
