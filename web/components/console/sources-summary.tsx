@@ -34,7 +34,7 @@ export function SourcesSummary({ fixtures }: { fixtures: boolean }) {
         {rows.map(([name, source]) => (
           <li key={name} className="flex items-center justify-between gap-2">
             <span>{name}</span>
-            <StatusDot health={health(source)} label={word(source)} />
+            <StatusDot health={health(source)} label={word(source)} pulse />
           </li>
         ))}
         {fixtures ? <li className="pt-1 font-medium text-warn">Fixtures on: some pages show synthetic data</li> : null}

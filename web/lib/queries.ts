@@ -1,8 +1,10 @@
 "use client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { api } from "./api";
 import type { MetricView, Range } from "./contracts";
 import { keys } from "./query-keys";
+import { modelOrder, routeOrder } from "./series";
 
 export { keys };
 
@@ -17,6 +19,16 @@ export function useStatus() {
 
 export function useConfig() {
   return useQuery({ queryKey: keys.config, queryFn: ({ signal }) => api.config(signal), staleTime: 60_000 });
+}
+
+/**
+ * The charts' colour orders, from the config: models in the order the routes try them, routes in config
+ * order. Undefined until the config is read (a chart then orders its own keys).
+ */
+export function useColorOrder(): { models?: string[]; routes?: string[] } {
+  const config = useConfig();
+  const routes = config.data?.state === "ok" ? config.data.data.routes : undefined;
+  return useMemo(() => (routes === undefined ? {} : { models: modelOrder(routes), routes: routeOrder(routes) }), [routes]);
 }
 
 export function useMetrics(view: MetricView, range: Range) {

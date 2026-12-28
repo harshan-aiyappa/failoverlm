@@ -13,13 +13,12 @@ import { RangePicker, useRange, windowWords } from "@/components/console/range-p
 import { StatTile } from "@/components/console/stat-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ConfigView, Metrics, Range } from "@/lib/contracts";
-import { count, pricePerM, usd } from "@/lib/format";
-import { spendBasis } from "@/lib/labels";
-import { useConfig, useMetrics } from "@/lib/queries";
+import { count, perMinute, pricePerM, usd } from "@/lib/format";
+import { spendBasis, TOKEN_TYPES } from "@/lib/labels";
+import { useColorOrder, useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
 
 const perHour = (v: number) => `${usd(v)}/h`;
-const perMinute = (v: number) => `${count(v)}/min`;
 
 /** What the spend numbers mean: the gateway counts spend on the budget's basis, not as an invoice. */
 export function basisNote(money: ConfigView["money"]): string {
@@ -69,11 +68,15 @@ export function UsageView() {
 
 /** The window's spend and tokens; without `m` (still loading) the same tiles and cards with placeholders. */
 function Window({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: OkMeta; basis?: string }) {
-  const spendLines = m ? toLines(m.series.spendPerHourByModel, "model") : [];
-  const tokenLines = m ? toLines(m.series.tokensPerMinute, "gen_ai_token_type") : [];
-  const spendByModel = m ? toBars(m.breakdowns.spendByModel, ["provider", "model"]) : [];
+  const { models } = useColorOrder();
+  const spendLines = m ? toLines(m.series.spendPerHourByModel, "model", {}, models) : [];
+  const tokenLines = m ? toLines(m.series.tokensPerMinute, "gen_ai_token_type", {}, TOKEN_TYPES) : [];
+  // Bars by model take the model's colour. Route bars stay neutral: here, a route's colour would repeat a model's.
+  const spendByModel = m ? toBars(m.breakdowns.spendByModel, ["provider", "model"], { colorBy: "model" }) : [];
   const spendByRoute = m ? toBars(m.breakdowns.spendByRoute, ["route"]) : [];
-  const tokensByModel = m ? toBars(m.breakdowns.tokensByModel, ["model", "gen_ai_token_type"]) : [];
+  const tokensByModel = m ? toBars(m.breakdowns.tokensByModel, ["model", "gen_ai_token_type"], { colorBy: "model" }) : [];
+  // Input and output take the colours after the models', so blue can't mean "primary" in one chart and "input" in the next.
+  const tokenColors = models === undefined ? undefined : [...models, ...TOKEN_TYPES];
   const source = meta?.source ?? "pending";
   const bars = (list: Bar[], chart: ReactNode, what: string, expect: number) =>
     m === undefined ? <PlotLoading height={barsHeight(expect)} /> : list.length > 0 ? chart : <Quiet what={what} height={barsHeight(expect)} />;
@@ -90,7 +93,7 @@ function Window({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: O
           title="Spend an hour, by model"
           description="The rate over the window, in dollars an hour"
           source={source}
-          chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(spendLines) ? <TimeSeries lines={spendLines} format={perHour} label="Spend an hour by model" /> : <Quiet what="spend" height={240} />}
+          chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(spendLines) ? <TimeSeries lines={spendLines} format={perHour} colorKeys={models} label="Spend an hour by model" /> : <Quiet what="spend" height={240} />}
           table={<SeriesTable lines={spendLines} format={perHour} />}
         />
         <ChartCard
@@ -98,14 +101,14 @@ function Window({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: O
           title="Tokens a minute"
           description="Input and output"
           source={source}
-          chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(tokenLines) ? <TimeSeries lines={tokenLines} format={perMinute} label="Tokens a minute, input and output" /> : <Quiet what="tokens" height={240} />}
+          chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(tokenLines) ? <TimeSeries lines={tokenLines} format={perMinute} colorKeys={tokenColors} label="Tokens a minute, input and output" /> : <Quiet what="tokens" height={240} />}
           table={<SeriesTable lines={tokenLines} format={perMinute} />}
         />
         <ChartCard
           level={3}
           title="Spend by model"
           source={source}
-          chart={bars(spendByModel, <Bars bars={spendByModel} format={usd} label="Spend by provider and model" />, "spend", 3)}
+          chart={bars(spendByModel, <Bars bars={spendByModel} format={usd} colorKeys={models} label="Spend by provider and model" />, "spend", 3)}
           table={<BarsTable bars={spendByModel} format={usd} labelHeader="Provider · model" valueHeader="Spend" />}
         />
         <ChartCard
@@ -121,7 +124,7 @@ function Window({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: O
           title="Tokens by model"
           description="Model · input or output"
           source={source}
-          chart={bars(tokensByModel, <Bars bars={tokensByModel} format={count} label="Tokens by model and type" />, "tokens", 6)}
+          chart={bars(tokensByModel, <Bars bars={tokensByModel} format={count} colorKeys={models} label="Tokens by model and type" />, "tokens", 6)}
           table={<BarsTable bars={tokensByModel} format={count} labelHeader="Model · type" valueHeader="Tokens" />}
         />
       </div>

@@ -380,6 +380,94 @@ test("visual-25: a section heading is an eyebrow, and a gap notice sits on the c
   await expect(page.getByRole("note").first()).toHaveCSS("background-color", card);
 });
 
+// Batch 4: charts (§18.5). These read what the local stack always has, in CI too: plain answers on
+// relay, so spend, tokens and the outcome bars have data; failovers may not.
+
+/** The colours of a chart's series lines (ECharts draws them as 2 px unfilled paths). */
+async function lineColours(page: Page, name: string): Promise<string[]> {
+  const strokes = await page.locator(`#main [role="img"][aria-label^="${name}"] svg path[fill="none"][stroke-width="2"]`).evaluateAll((paths) => paths.map((path) => path.getAttribute("stroke") ?? ""));
+  return [...new Set(strokes)];
+}
+
+/** A CSS colour token as the browser computes it, to compare with an element's computed colour. */
+async function tokenColour(page: Page, token: string): Promise<string> {
+  return page.evaluate((name) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  }, token);
+}
+
+test("visual-9: on Usage, input and output tokens don't take a model's colour", async ({ page }) => {
+  await settled(page, "/usage");
+  const models = await lineColours(page, "Spend an hour by model");
+  const tokens = await lineColours(page, "Tokens a minute");
+  expect(models.length).toBeGreaterThan(0);
+  expect(tokens.length).toBeGreaterThan(0);
+  expect(tokens.filter((colour) => models.includes(colour))).toEqual([]);
+});
+
+test("visual-10: bars that name no model are drawn in the neutral, not the first category colour", async ({ page }) => {
+  await settled(page, "/");
+  const neutral = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--chart-neutral").trim());
+  expect(neutral).toMatch(/^#[0-9a-f]{6}$/i);
+  const bars = page.locator('#main [role="img"][aria-label^="Requests by outcome"] svg path');
+  await expect(bars.and(page.locator(`[fill="${neutral}"]`)).first()).toBeAttached();
+  const first = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--chart-1").trim());
+  await expect(bars.and(page.locator(`[fill="${first}"]`))).toHaveCount(0);
+});
+
+test("visual-11 and visual-12: live is cyan, and nothing in the content breathes; the sidebar's dots ping slowly", async ({ page }) => {
+  await settled(page, "/");
+  const live = page.locator('#main [data-source="prometheus"]').first();
+  await expect(live).toHaveCSS("color", await tokenColour(page, "--primary"));
+  const signal = await tokenColour(page, "--signal");
+  await expect(page.locator("#main span.size-2.rounded-full").first()).toHaveCSS("background-color", signal);
+  const looping = await page.evaluate(
+    () =>
+      document
+        .getAnimations()
+        .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity)
+        .map((a) => (a.effect as KeyframeEffect | null)?.target)
+        .filter((el): el is Element => el instanceof Element && el.closest("#main") !== null && el.closest("[data-backdrop]") === null).length,
+  );
+  expect(looping).toBe(0);
+  const ping = page.getByRole("region", { name: "Data sources" }).locator(".animate-ping-soft").first();
+  await expect(ping).toHaveCSS("animation-duration", "3.2s");
+});
+
+test("visual-14: chart times are on a 24-hour clock and no axis label is cut off at the edge", async ({ page }) => {
+  for (const path of ["/", "/providers", "/usage", "/routing"]) {
+    await settled(page, path);
+    const texts = await page.locator('#main [role="img"] svg').evaluateAll((svgs) =>
+      svgs.flatMap((svg) => {
+        const box = svg.getBoundingClientRect();
+        return [...svg.querySelectorAll("text")].map((text) => {
+          const r = text.getBoundingClientRect();
+          return { text: text.textContent ?? "", inside: r.width === 0 || (r.left >= box.left - 1 && r.right <= box.right + 1) };
+        });
+      }),
+    );
+    expect(texts.filter((t) => !t.inside).map((t) => `${path}: ${t.text}`)).toEqual([]);
+    expect(texts.filter((t) => /\b(AM|PM)\b/.test(t.text)).map((t) => `${path}: ${t.text}`)).toEqual([]);
+    expect(texts.some((t) => /^\d{2}:\d{2}$/.test(t.text)), path).toBe(true);
+  }
+});
+
+test("visual-14: a chart's tooltip says the time the point is from", async ({ page }) => {
+  await settled(page, "/");
+  const chart = page.locator('#main [role="img"][aria-label^="Requests a minute by SLI class"]');
+  const box = await chart.boundingBox();
+  expect(box).not.toBeNull();
+  if (box === null) return;
+  await page.mouse.move(box.x + box.width * 0.85, box.y + box.height * 0.6);
+  const today = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short" }).format(new Date());
+  await expect(chart.getByText(new RegExp(`^${today}, \\d{2}:\\d{2}$`))).toBeVisible();
+});
+
 test.describe("at 390 px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

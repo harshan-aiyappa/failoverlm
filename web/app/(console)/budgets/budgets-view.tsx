@@ -16,7 +16,7 @@ import { RangePicker, useRange, windowWords } from "@/components/console/range-p
 import { StatTile } from "@/components/console/stat-tile";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import type { ConfigView, Metrics, Range } from "@/lib/contracts";
-import { count, microsToUsd, pricePerM, usd, usdDigits } from "@/lib/format";
+import { count, microsToUsd, perMinute, pricePerM, usd, usdDigits } from "@/lib/format";
 import { listKeysCommand } from "@/lib/key-command";
 import { useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
@@ -72,8 +72,6 @@ export function spentTodayHint(spentUsd: number | null | undefined, smallestCapM
   if (spentUsd === null || spentUsd === undefined || smallestCapMicros === null) return base;
   return spentUsd * 1_000_000 < smallestCapMicros ? `Below every cap. ${base}` : base;
 }
-
-const perMinute = (v: number) => `${v < 10 ? v.toFixed(2) : Math.round(v)}/min`;
 
 export function BudgetsView() {
   const [range] = useRange();

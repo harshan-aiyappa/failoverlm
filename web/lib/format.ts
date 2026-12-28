@@ -10,6 +10,12 @@ export function count(value: number | null | undefined): string {
   return Math.abs(rounded) < 10_000 ? whole.format(rounded) : compact.format(rounded);
 }
 
+/** A rate a minute: two significant figures under 10 (0.05, 0.2, 2.7), so close axis ticks never read the same. */
+export function perMinute(value: number): string {
+  if (value === 0) return "0/min";
+  return Math.abs(value) >= 10 ? `${count(value)}/min` : `${Number(value.toPrecision(2))}/min`;
+}
+
 /** Micro-USD (the gateway's money unit) as dollars, with enough digits to show small amounts. */
 export function microsToUsd(micros: number | null | undefined, digits?: number): string {
   if (micros === null || micros === undefined) return "—";
@@ -77,4 +83,12 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 export function timestamp(iso: string): string {
   const part = Object.fromEntries(stamp.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
   return `${part.day} ${part.month}, ${part.hour}:${part.minute}:${part.second}`;
+}
+
+/** A chart's times, from epoch milliseconds, with the same parts and punctuation as timestamp(). */
+export function chartTime(ms: number, shape: "day" | "minute" | "both"): string {
+  const part = Object.fromEntries(stamp.formatToParts(new Date(ms)).map(({ type, value }) => [type, value]));
+  const day = `${part.day} ${part.month}`;
+  const minute = `${part.hour}:${part.minute}`;
+  return shape === "day" ? day : shape === "minute" ? minute : `${day}, ${minute}`;
 }

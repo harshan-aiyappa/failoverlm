@@ -11,7 +11,10 @@
  * took over. A failover is the system working, so it never borrows the error red.
  * Chart slots are the validated categorical order (dataviz reference palette), checked on these
  * card surfaces: light #ffffff, dark #171615 (all checks pass in dark; in light, slots 2 to 4 sit
- * under 3:1, so every chart ships a table view).
+ * under 3:1, so every chart ships a table view). Categories use slots 1 to 5 only: status colours
+ * are never a series' colour, and here slot 6 is a green (good), 7 a violet (a failover) and 8 a red
+ * (an error). A chart folds past five series into "Other". The neutral is for a single series that
+ * names no model or route.
  */
 :root {
   /* 6 px: cards at rounded-xl come out 10 px, more precise than the kit default of 12. */
@@ -65,6 +68,7 @@
   --chart-6: #008a17;
   --chart-7: #6a4ce2;
   --chart-8: #ec4647;
+  --chart-neutral: #8b857c;
   --chart-surface: #ffffff;
   --chart-grid: #ebe8e3;
   --chart-axis: #c6c1b9;
@@ -119,6 +123,7 @@
   --chart-6: #0aac23;
   --chart-7: #9887ef;
   --chart-8: #eb6263;
+  --chart-neutral: #8f8a82;
   --chart-surface: #171615;
   --chart-grid: #2b2926;
   --chart-axis: #4a4641;
@@ -339,7 +344,7 @@ html::-webkit-scrollbar {
   }
 }
 @utility animate-ping-soft {
-  animation: ping-soft 2.4s var(--ease-arrive) infinite;
+  animation: ping-soft 3.2s var(--ease-arrive) infinite;
 }
 
 /* ---------- the backdrop: a switchyard ----------

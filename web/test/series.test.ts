@@ -10,15 +10,15 @@ describe("toLines", () => {
     expect(lines.map((l) => l.key)).toEqual(["backup", "primary"]);
   });
 
-  it("folds past eight series into one summed Other, never a ninth colour", () => {
+  it("folds past five series into one summed Other, never a sixth colour", () => {
     const many = Array.from({ length: 10 }, (_, i) => s(`m${i}`, [1, i]));
     const lines = toLines(many, "model");
-    expect(lines).toHaveLength(8);
+    expect(lines).toHaveLength(5);
     const other = lines.at(-1);
-    expect(other?.name).toBe("Other (3)");
+    expect(other?.name).toBe("Other (6)");
     expect(other?.points).toEqual([
-      [0, 3],
-      [60, 7 + 8 + 9],
+      [0, 6],
+      [60, 4 + 5 + 6 + 7 + 8 + 9],
     ]);
   });
 

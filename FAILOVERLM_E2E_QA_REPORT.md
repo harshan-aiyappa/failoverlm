@@ -3,6 +3,7 @@
 **Date:** 22 Dec 2026, 16:00–16:50 IST, after the command-palette fix and the browser-test pass.
 **Updated:** 22 Dec 2026, 17:00–18:57 IST, after the P1 remediation, its Firefox and WebKit runs and a run against the production build (§16).
 **Updated:** 23 Dec 2026, 11:40–12:10 IST, after the four real-backend tests: a breaker trip, budget exhaustion, keys switched on, and gateway and Prometheus outages (§17).
+**Updated:** 28 Dec 2026, after four batches of P2 and P3 fixes: structure and accessibility, words, layout, charts (§18).
 **Question this report answers:** is the v1.1 console genuinely usable, and what stands between it and a merge?
 
 Every result below comes from a run against the running console, gateway and stores on this machine,
@@ -308,6 +309,8 @@ All 10 pages, plus the shell:
 | BUG-16 | Playground refusals: a 402 gave the reset time twice (once as a raw ISO time) and every skipped target; a refused key read like a missing one; "1 requests a minute"; a tenant mismatch named a header the person never typed | `lib/playground.ts`, `use-runner.ts` | Low | Fixed (§17.3) |
 | BUG-17 | With the gateway down, the playground said "No model could answer: the gateway is connection refused", though no model was tried | `app/api/playground/route.ts`, `lib/playground.ts` | Low | Fixed (§17.4) |
 | BUG-18 | A metric panel said "Prometheus answered with an error" when Prometheus refused the connection or never answered | `components/console/data-state.tsx` | Low | Fixed (§17.4) |
+| BUG-19 | A line chart's tooltip gave the wrong time: a point from 28 Dec, 13:04 read "May 24, 07:30 PM". The time axis already gives milliseconds, and the tooltip multiplied by 1000 again | `components/charts/time-series.tsx` | Medium | Fixed (§18.5) |
+| BUG-20 | A y-axis could repeat its labels ("1/min" three times, then "0/min" three times on Usage): the rate format rounded close ticks to the same text. Four pages each had their own rate format | `lib/format.ts` `perMinute`, four views | Low | Fixed (§18.5) |
 
 **Test defects:**
 - **TD-1:** the Stop test's locator also matched a history entry whose prompt contains "stop". Fixed; Stop is now verified.
@@ -835,10 +838,10 @@ On the final code of this change, with the stack back to keys off:
 |---|---|---|---|
 | Accessibility and performance | 15 | 10 | 5 |
 | UX | 22 | 22 | 0 |
-| Visual | 21 | 12 | 9 |
-| **Total** | **58** | **44** | **14** |
+| Visual | 21 | 19 | 2 |
+| **Total** | **58** | **51** | **7** |
 
-Still open, by the batch that takes them: charts (visual 9, 10, 11, 12, 14, 20, 24), and motion and performance (visual 8, 15; a11y 19 to 23).
+Still open, all in the motion and performance batch: visual 8 and 15, and a11y 19 to 23.
 
 ### 18.2 Batch 1: structure and accessibility
 
@@ -907,3 +910,26 @@ Still open, by the batch that takes them: charts (visual 9, 10, 11, 12, 14, 20, 
 **Changed tests.** Two tests now look for the copy in view: the phone cards on Settings repeat the config line and the gateway line, hidden at desktop width (`review-p2.spec.ts` › ux-22). In `keys-view.test.tsx`, jsdom draws both the phone list and the table, so Revoke is clicked in the table, and the list is checked for the same button. The first full run caught a layout shift of 0.171 on the playground at 390 px (P1-13), caused by the break panel moving to the top and appearing only after the status check. The fix is the server-side "stack set" flag above.
 
 **After batch 3:** Playwright, four projects, **245 of 245** (8.9 min, development server; 209 before plus 12 new tests in three projects); Vitest **123 of 123** in 21 files; typecheck and lint clean. Each new browser test failed on the code before batch 3. So did the unit tests for `rowFrom`, `breakWarning`, the bar label width and the stacked list; the two that check a table without a stacked view are guards and pass on both.
+
+### 18.5 Batch 4: charts
+
+| Finding | Fix | Test |
+|---|---|---|
+| visual-9 Chart colours follow rank, not the model | One colour order from the config: models in the order the routes try them (primary, backup, last-resort), routes in config order (`modelOrder`, `routeOrder`, `useColorOrder`). Every chart keyed by model or route takes its colour from it, and lines and legends read in that order. Bars by model (time to first token, attempts, spend, tokens) take the model's colour, so a model is one colour across a page. Failover reasons and token types take the colours after the models', so no colour means a model in one chart and something else in the next. "Other" is the secondary ink; a key missing from the config takes the last slot its chart leaves free | `chart-colours.test.tsx` renders Overview, Providers, Usage and Routing with a config and compares every chart's colours; `charts.test.tsx` › colour slots and order; on Usage, input and output share no colour with the models (browser) |
+| visual-10 Single-series bars are the loudest ink | A bar chart that names no model or route (requests by outcome) is drawn in a new neutral (`--chart-neutral`). Bars are at most 16 px thick, 45% apart, rounded 3 px at the tip, 28 px a bar. The failover and budget bars keep their tones | The outcome bar's fill is the neutral, not chart-1 (browser); bar thickness and height (`charts.test.tsx`) |
+| visual-11 Live and healthy are green | A live source is the signal cyan (text in `--primary`, its AA step); a connected source's dot is cyan. Green is left for outcomes: answered, went well, egress allowed | The live label's colour is `--primary`, a status dot's is `--signal` (browser); `charts.test.tsx` |
+| visual-12 Too much breathes at once | The live labels no longer pulse. A status dot pings only when asked (`pulse`), and only the sidebar's do, at 3.2 s. This replaces the pulsing live dot from visual-16 | No endless animation in the page content outside the backdrop, and the sidebar ping takes 3.2 s (browser) |
+| visual-14 Time-series details | 24-hour times on the axis and in the tooltip ("28 Dec, 13:05", as the tables write it, built from Intl's parts so WebKit matches); the day and month on the axis when the window spans more than 36 hours. 24 px of room on the right, so the last label isn't cut off. A plain legend when four names or fewer fit on one row, a paged one past that. Reason names were already plain (§18.3) | Every chart's text inside its SVG, no AM or PM, on four pages; the tooltip gives today's date (browser); `charts.test.tsx` |
+| visual-20 The logo's colours tell a different story | The mark runs in signal cyan and, after the break, carries on in failover violet: the backdrop's story. The tile is dark in both themes, so the mark takes the dark theme's tokens. The faint stub of the old track is gone from the 18 px mark, and the favicon hides it below 20 px with a media query in the SVG; the home-screen icon keeps it | `charts.test.tsx` › the mark's strokes; the favicon's colours and media query |
+| visual-24 Isolated points vanish, and a violet slot is a category | A point with a gap on both sides gets a 5 px dot in its line's colour (a second, silent series, left out of the tooltip). Categories use chart slots 1 to 5 only: slot 6 is a green (good), 7 a violet (failover), 8 a red (error), and a status colour is never a series' colour. Charts fold past five series into "Other" | `charts.test.tsx` › isolated points, the dot series, the tooltip, folding at five |
+
+**Where the fixes differ from the review's suggestions.** The review offered folding at six or swapping slot 7; slot 6 is a green that sits beside the "good" line on Overview, so categories stop at five. A key missing from the config takes a free slot rather than the neutral, so two such keys in one chart stay apart. Route bars on Usage stay neutral: there, a route's colour would repeat a model's. The last time label is kept inside by room on the right rather than right-aligned, since a right-aligned label sits off its tick. For the logo the review offered documenting cyan as an exception; the violet option was taken, and it is easy to reverse.
+
+**Known limit.** Five colours can't cover every model and every reason on one page. With three models, Overview has two colours left for reasons; a third reason takes a free slot, which can be a model's (here, last-resort's teal). Each chart's legend and table view still name every line.
+
+**Found along the way:** BUG-19 (the tooltip time) and BUG-20 (repeated axis labels), in the bug table. One rate format (`perMinute`, two significant figures under 10) replaces four.
+
+**Changed tests.** `series.test.ts` folded at eight; it now folds at five.
+
+**After batch 4:** Playwright, four projects, **260 of 260** (9.8 min, development server; 245 before plus 5 new tests in three projects); Vitest **145 of 145** in 23 files; typecheck and lint clean. Each new browser test failed on the code before batch 4, and so did each test in `chart-colours.test.tsx` (the Routing one only once its test config listed routes out of alphabetical order). `charts.test.tsx` imports helpers the old code doesn't have, so on the old code it fails to load.
+

@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Breakdown, Metrics, ProviderView } from "@/lib/contracts";
 import { count, ms, percent } from "@/lib/format";
-import { useConfig, useMetrics } from "@/lib/queries";
+import { useColorOrder, useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
 
 interface Counts {
@@ -78,9 +78,11 @@ export function ProvidersView() {
 
 /** The window's attempts by provider and model; without `m` (still loading) the same cards with placeholders. */
 function Behaviour({ m, meta }: { m?: Metrics; meta?: OkMeta }) {
-  const failure = m ? toLines(m.series.failureRateByModel, "model") : [];
-  const byResult = m ? toBars(m.breakdowns.attempts, ["model", "result"]) : [];
-  const ttft = m ? toBars(m.breakdowns.ttftP95, ["provider", "model"]) : [];
+  const { models } = useColorOrder();
+  const failure = m ? toLines(m.series.failureRateByModel, "model", {}, models) : [];
+  // Bars by model take the model's colour, so a model is one colour across the page.
+  const byResult = m ? toBars(m.breakdowns.attempts, ["model", "result"], { colorBy: "model" }) : [];
+  const ttft = m ? toBars(m.breakdowns.ttftP95, ["provider", "model"], { colorBy: "model" }) : [];
   const breaker = m ? toBars(m.breakdowns.breaker, ["provider", "model", "from", "to"]) : [];
   const source = meta?.source ?? "pending";
   return (
@@ -89,20 +91,20 @@ function Behaviour({ m, meta }: { m?: Metrics; meta?: OkMeta }) {
         title="Attempt failure rate, by model"
         description="Failed attempts ÷ attempts made (skipped ones aren't made)"
         source={source}
-        chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(failure) ? <TimeSeries lines={failure} format={(v) => percent(v, 0)} label="Attempt failure rate by model" /> : <Empty height={240} />}
+        chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(failure) ? <TimeSeries lines={failure} format={(v) => percent(v, 0)} colorKeys={models} label="Attempt failure rate by model" /> : <Empty height={240} />}
         table={<SeriesTable lines={failure} format={(v) => percent(v, 1)} />}
       />
       <ChartCard
         title="Time to first token, p95"
         description="Per provider and model, over the window"
         source={source}
-        chart={m === undefined ? <PlotLoading height={barsHeight(3)} /> : ttft.length > 0 ? <Bars bars={ttft} format={ms} label="Time to first token p95 by provider and model" /> : <Empty height={barsHeight(3)} />}
+        chart={m === undefined ? <PlotLoading height={barsHeight(3)} /> : ttft.length > 0 ? <Bars bars={ttft} format={ms} colorKeys={models} label="Time to first token p95 by provider and model" /> : <Empty height={barsHeight(3)} />}
         table={<BarsTable bars={ttft} format={ms} labelHeader="Provider · model" valueHeader="p95" />}
       />
       <ChartCard
         title="Attempts by result"
         source={source}
-        chart={m === undefined ? <PlotLoading height={barsHeight(4)} /> : byResult.length > 0 ? <Bars bars={byResult} format={count} label="Attempts by model and result" /> : <Empty height={barsHeight(4)} />}
+        chart={m === undefined ? <PlotLoading height={barsHeight(4)} /> : byResult.length > 0 ? <Bars bars={byResult} format={count} colorKeys={models} label="Attempts by model and result" /> : <Empty height={barsHeight(4)} />}
         table={<BarsTable bars={byResult} format={count} labelHeader="Model · result" valueHeader="Attempts" />}
       />
       <Panel title="Circuit breaker changes" description="Each time a target's breaker changed state" source={source}>

@@ -37,6 +37,15 @@ const OUTCOME: Record<string, string> = {
   rate_limited: "rate-limited",
 };
 
+/**
+ * Why an answer broke mid-stream (src/routing/failures.ts StreamBreak, plus a stall and the deadline):
+ * the failover reasons, in a fixed order so each keeps its chart colour whichever ones are in the window.
+ */
+export const BREAKS = ["upstream_connection_lost", "upstream_ended_early", "upstream_stalled", "upstream_error_event", "deadline_exceeded"];
+
+/** Token types (OpenTelemetry gen_ai.token.type), in a fixed order. */
+export const TOKEN_TYPES = ["input", "output"];
+
 /** How the next target carries an answer on after a failover (the config's `continuation`). */
 export const METHOD: Record<string, { does: string; did: string }> = {
   prefill: { does: "continues the text", did: "continued the text" },

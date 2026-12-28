@@ -16,13 +16,11 @@ import { StatusDot } from "@/components/console/source-badge";
 import { StatTile } from "@/components/console/stat-tile";
 import type { Metrics, Range, SourceStatus } from "@/lib/contracts";
 import { FAILOVER_HINT, FALLBACK_HINT } from "@/lib/counters";
-import { count, ms, percent, usd } from "@/lib/format";
-import { spendBasis } from "@/lib/labels";
-import { useConfig, useMetrics, useStatus } from "@/lib/queries";
+import { count, ms, percent, perMinute, usd } from "@/lib/format";
+import { BREAKS, spendBasis } from "@/lib/labels";
+import { useColorOrder, useConfig, useMetrics, useStatus } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
 import { SLO } from "@/lib/slo";
-
-const perMinute = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}/min`;
 
 export function OverviewView() {
   const [range] = useRange();
@@ -96,9 +94,13 @@ export function sloHint(good: number | null | undefined): string {
 }
 
 function Traffic({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: OkMeta; basis?: string }) {
-  const sliLines = m ? toLines(m.series.requestsBySli, "sli", { good: "good", bad: "bad" }) : [];
-  const failoverLines = m ? toLines(m.series.failoversByReason, "reason") : [];
-  const ttftLines = m ? toLines(m.series.ttftP95ByModel, "model") : [];
+  const { models } = useColorOrder();
+  // Excluded requests (refused, or the caller left) are neither good nor bad: the neutral, not a category colour.
+  const sliLines = m ? toLines(m.series.requestsBySli, "sli", { good: "good", bad: "bad", excluded: "neutral" }, ["good", "bad", "excluded"]) : [];
+  const failoverLines = m ? toLines(m.series.failoversByReason, "reason", {}, BREAKS) : [];
+  const ttftLines = m ? toLines(m.series.ttftP95ByModel, "model", {}, models) : [];
+  // Reasons take the colours after the models', so no colour means a model in one chart and a reason in the next.
+  const reasonColors = models === undefined ? undefined : [...models, ...BREAKS];
   const outcomes = m ? toBars(m.breakdowns.outcomes, ["kind", "outcome"]) : [];
   const source = meta?.source ?? "pending";
   const plot = (ready: boolean, chart: ReactNode, empty: ReactNode, height = PLOT) => (m === undefined ? <PlotLoading height={height} /> : ready ? chart : empty);
@@ -134,14 +136,14 @@ function Traffic({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: 
           title="Mid-answer failovers a minute, by reason"
           description="Why the model that was answering stopped"
           source={source}
-          chart={plot(hasPoints(failoverLines), <TimeSeries lines={failoverLines} format={perMinute} label="Mid-answer failovers a minute by reason" />, <NoData what="No mid-answer failovers in this window." />)}
+          chart={plot(hasPoints(failoverLines), <TimeSeries lines={failoverLines} format={perMinute} colorKeys={reasonColors} label="Mid-answer failovers a minute by reason" />, <NoData what="No mid-answer failovers in this window." />)}
           table={<SeriesTable lines={failoverLines} format={perMinute} />}
         />
         <ChartCard
           level={3}
           title="Time to first token, p95, by model"
           source={source}
-          chart={plot(hasPoints(ttftLines), <TimeSeries lines={ttftLines} format={ms} label="Time to first token p95 by model" />, <NoData />)}
+          chart={plot(hasPoints(ttftLines), <TimeSeries lines={ttftLines} format={ms} colorKeys={models} label="Time to first token p95 by model" />, <NoData />)}
           table={<SeriesTable lines={ttftLines} format={ms} />}
         />
         <ChartCard

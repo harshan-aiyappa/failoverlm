@@ -16,11 +16,9 @@ import { SourceBadge } from "@/components/console/source-badge";
 import { RouteChain } from "@/components/console/route-chain";
 import type { Breakdown, Metrics, Range, RouteView } from "@/lib/contracts";
 import { FAILOVER_HINT, FALLBACK_HINT } from "@/lib/counters";
-import { count, ms, percent, plural } from "@/lib/format";
-import { useConfig, useMetrics } from "@/lib/queries";
+import { count, ms, percent, perMinute, plural } from "@/lib/format";
+import { useColorOrder, useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints, toBars, toLines } from "@/lib/series";
-
-const perMinute = (v: number) => `${v < 10 ? v.toFixed(2) : Math.round(v)}/min`;
 
 /** Good ÷ (good + bad) for one route, from requests by route and SLI class. */
 export function routeGoodRatio(route: string, requests: Breakdown | undefined): number | null {
@@ -71,7 +69,8 @@ export function RoutingView() {
 
 /** The window's failovers; without `m` (still loading) the same cards with placeholders. */
 function FailoverCharts({ m, meta }: { m?: Metrics; meta?: OkMeta }) {
-  const lines = m ? toLines(m.series.failoversByRoute, "route") : [];
+  const { routes } = useColorOrder();
+  const lines = m ? toLines(m.series.failoversByRoute, "route", {}, routes) : [];
   const reasons = m ? toBars(m.breakdowns.failovers, ["route", "reason", "method"]) : [];
   const source = meta?.source ?? "pending";
   return (
@@ -79,7 +78,7 @@ function FailoverCharts({ m, meta }: { m?: Metrics; meta?: OkMeta }) {
       <ChartCard
         title="Mid-answer failovers a minute, by route"
         source={source}
-        chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(lines) ? <TimeSeries lines={lines} format={perMinute} label="Mid-answer failovers a minute by route" /> : <Quiet height={240} />}
+        chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(lines) ? <TimeSeries lines={lines} format={perMinute} colorKeys={routes} label="Mid-answer failovers a minute by route" /> : <Quiet height={240} />}
         table={<SeriesTable lines={lines} format={perMinute} />}
       />
       <ChartCard

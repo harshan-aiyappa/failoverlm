@@ -2,7 +2,10 @@ import { motionReduced } from "@/lib/motion";
 
 /** Chart colours and inks, read from the design tokens so charts follow the theme. */
 export interface ChartTheme {
+  /** The categorical slots, 1 to 5 (6, 7 and 8 read as good, failover and error here, so categories don't use them). */
   series: string[];
+  /** One series that names no model or route (requests by outcome): quieter than any category. */
+  neutral: string;
   surface: string;
   grid: string;
   axis: string;
@@ -23,7 +26,8 @@ export function readChartTheme(element: Element = document.documentElement): Cha
   const style = getComputedStyle(element);
   const v = (name: string) => style.getPropertyValue(name).trim();
   return {
-    series: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => v(`--chart-${n}`)),
+    series: [1, 2, 3, 4, 5].map((n) => v(`--chart-${n}`)),
+    neutral: v("--chart-neutral"),
     surface: v("--chart-surface"),
     grid: v("--chart-grid"),
     axis: v("--chart-axis"),
