@@ -200,4 +200,10 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
 - **M2 built the same day** (`ask`, ledger `via`, cancellation by closing the connection, attempt spans under
   `POST /mcp`; ADR 0011, "What M2 built"). A caller's `traceparent` in `_meta` is recorded as a span link, not as
   the parent, to keep ADR 0007 decision 9 (incoming traceparents aren't trusted); Harshan chose to keep the link.
+- **M3 built the same day** (ADR 0011, "What M3 built"): `prompt.<id>` tools over the prompt runner, the stdio
+  bridge, and `authorizeToolCall` on the call path as Harshan's exercise (a placeholder until then; the tools keep
+  their own checks, so nothing is weaker). Choices inside the decisions: a prompt becomes a tool only if all its
+  released versions share one shape (one tool, one definition), drafts never; the pinned prompts by default; a
+  pinned prompt that can't be a tool is logged and left out rather than stopping the gateway; the exercise takes
+  the caller rather than the key, so keys-off still has a payer.
 

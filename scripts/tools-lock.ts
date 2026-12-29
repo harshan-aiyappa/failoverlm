@@ -1,16 +1,24 @@
 /**
  * Writes tools.lock.json from the current MCP tool definitions, after a reviewed change to one
- * (ADR 0011, decision 8). With --check, writes nothing and fails if the lock is out of date.
+ * (ADR 0011, decision 8): the built-in tools and a `prompt.<id>` for each prompt in prompts/ that can
+ * be a tool. With --check, writes nothing and fails if the lock is out of date.
  *
- *   npm run tools:lock [-- --check]
+ *   npm run tools:lock [-- --check] [-- --prompts other/prompts/]
  */
 import { readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { TOOLS_LOCK_FILE, lockProblems, toolDefinitionHashes } from "../src/mcp/lock.ts";
+import { promptTools } from "../src/mcp/prompt-tools.ts";
+import { loadPrompts } from "../src/prompts/registry.ts";
 
-const { values } = parseArgs({ options: { check: { type: "boolean", default: false } } });
+const { values } = parseArgs({
+  options: { check: { type: "boolean", default: false }, prompts: { type: "string", default: fileURLToPath(new URL("../prompts/", import.meta.url)) } },
+});
 const path = new URL(`../${TOOLS_LOCK_FILE}`, import.meta.url);
-const current = await toolDefinitionHashes();
+const prompts = promptTools(await loadPrompts(values.prompts));
+for (const [tool, why] of prompts.skipped) console.log(`${tool} is not an MCP tool: ${why}`);
+const current = await toolDefinitionHashes(prompts);
 let lock: Record<string, string> = {};
 try {
   lock = JSON.parse(await readFile(path, "utf8")) as Record<string, string>;

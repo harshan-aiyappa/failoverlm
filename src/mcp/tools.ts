@@ -7,6 +7,8 @@
  *   the key (or, with keys off, the tenant header), never from an argument.
  * - ask: a chat request through one of the key's routes (src/mcp/ask.ts),
  *   answered whole: the HTTP API's non-streamed chat, called in process.
+ * - prompt.<id>: a run of a registered prompt, checked (src/mcp/prompt-tools.ts):
+ *   the HTTP API's prompt run, called in process.
  *
  * Every input schema is strict, so an argument the tool doesn't define (a
  * `tenant`, a `targets`) is refused rather than ignored. Definitions are
@@ -20,6 +22,8 @@ import { MCP_TOOLS, resolveRoute, routeNames } from "../config.ts";
 import type { GatewayConfig, McpToolName } from "../config.ts";
 import type { Money, Payer } from "../money/money.ts";
 import type { TenantKey } from "../security/keys.ts";
+import { NO_PROMPT_TOOLS } from "./prompt-tools.ts";
+import type { PromptTool, PromptToolArgs, PromptToolSet } from "./prompt-tools.ts";
 
 /** Who is calling: their key (with keys on) and who pays. Set by the server, never by the client. */
 export interface Caller {
@@ -122,31 +126,92 @@ export const TOOL_DEFINITIONS = {
 /** What `ask` takes, after the SDK has checked it against the strict input schema. */
 export type AskArgs = z.infer<typeof TOOL_DEFINITIONS.ask.inputSchema>;
 
+/** The arguments a tool defines, by name: anything else is refused. Undefined for a name that is no tool. */
+export function argumentNames(tool: string): readonly string[] | undefined {
+  if (Object.hasOwn(TOOL_DEFINITIONS, tool)) return Object.keys(TOOL_DEFINITIONS[tool as McpToolName].inputSchema.shape);
+  return tool.startsWith("prompt.") ? PROMPT_ARGUMENTS : undefined;
+}
+/** Every prompt tool's arguments (src/mcp/prompt-tools.ts). */
+const PROMPT_ARGUMENTS: readonly string[] = ["route", "variables", "version", "feature"];
+
 /** One handler per tool. */
 export interface ToolRunners {
   list_routes(): Promise<ToolResult>;
   budget_status(): Promise<ToolResult>;
   ask(args: AskArgs): Promise<ToolResult>;
+  prompt(tool: PromptTool, args: PromptToolArgs): Promise<ToolResult>;
 }
 
 /** Registers tools on a per-request server, each with its locked definition and its handler. */
-export function registerTools(server: McpServer, tools: readonly McpToolName[], run: ToolRunners): void {
+export function registerTools(server: McpServer, tools: readonly string[], run: ToolRunners, prompts: PromptToolSet = NO_PROMPT_TOOLS): void {
   // One call per tool, so each definition keeps its own schema types.
   for (const tool of tools) {
     if (tool === "list_routes") server.registerTool(tool, TOOL_DEFINITIONS.list_routes, () => run.list_routes());
     else if (tool === "budget_status") server.registerTool(tool, TOOL_DEFINITIONS.budget_status, () => run.budget_status());
-    else server.registerTool(tool, TOOL_DEFINITIONS.ask, (args) => run.ask(args));
+    else if (tool === "ask") server.registerTool(tool, TOOL_DEFINITIONS.ask, (args) => run.ask(args));
+    else {
+      const prompt = prompts.tools.get(tool);
+      if (prompt === undefined) throw new Error(`no definition for MCP tool ${tool}`);
+      server.registerTool(tool, prompt.definition, (args: PromptToolArgs) => run.prompt(prompt, args));
+    }
   }
 }
 
 /**
- * The tools this caller sees, in the fixed order: served by the config (by default every tool that can
- * work with it) and, if the key carries a tool list, on it. Calling a tool means first finding it here.
+ * The tools the config serves, in the fixed order (built-ins, then prompts by id), and what is wrong
+ * with the config's list. Without `mcp.tools`: every built-in that can work with the config, and a
+ * prompt tool for each pinned prompt that can be one, at a released version. A prompt the config
+ * names that can't be a tool is a problem: the gateway won't start.
  */
-export function visibleTools(config: GatewayConfig, caller: Caller): McpToolName[] {
-  const served = config.mcp?.tools ?? MCP_TOOLS.filter((tool) => tool !== "budget_status" || config.money !== undefined);
+export function servedTools(config: GatewayConfig, prompts: PromptToolSet = NO_PROMPT_TOOLS): { tools: string[]; problems: string[] } {
+  const listed = config.mcp?.tools;
+  const builtIns = MCP_TOOLS.filter((tool) => (listed !== undefined ? listed.includes(tool) : tool !== "budget_status" || config.money !== undefined));
+  const problems: string[] = [];
+  let promptNames: string[];
+  if (listed !== undefined) {
+    promptNames = listed.filter((tool) => tool.startsWith("prompt."));
+    for (const name of promptNames) {
+      if (prompts.tools.has(name)) continue;
+      const why = prompts.skipped.get(name);
+      problems.push(`mcp.tools: ${name} ${why !== undefined ? `can't be an MCP tool: ${why}` : "is not a registered prompt"}`);
+    }
+    promptNames = promptNames.filter((name) => prompts.tools.has(name)).sort();
+  } else {
+    promptNames = [...prompts.tools.values()]
+      .filter(({ id, released }) => {
+        const pin = Object.hasOwn(config.prompts, id) ? config.prompts[id] : undefined;
+        if (pin === undefined) return false;
+        // Over MCP only released versions are served, so a pin (or canary) on a draft keeps the prompt off.
+        return [pin.version, ...(pin.canary !== undefined ? [pin.canary.version] : [])].every((version) => released.includes(version));
+      })
+      .map(({ name }) => name);
+  }
+  return { tools: [...builtIns, ...promptNames], problems };
+}
+
+/**
+ * The tools this caller sees, in the fixed order: served by the config and, if the key carries a tool
+ * list, on it. Calling a tool means first finding it here.
+ */
+export function visibleTools(config: GatewayConfig, caller: Caller, prompts: PromptToolSet = NO_PROMPT_TOOLS): string[] {
   const allowed = caller.key?.tools ?? null;
-  return MCP_TOOLS.filter((tool) => served.includes(tool) && (allowed === null || allowed.includes(tool)));
+  return servedTools(config, prompts).tools.filter((tool) => allowed === null || allowed.includes(tool));
+}
+
+/** The HTTP API's message for an unknown route: it names only the routes this caller may use. */
+export function unknownRouteMessage(config: GatewayConfig, caller: Caller, name: string): string {
+  const allowed = caller.key?.routes ?? null;
+  const names = routeNames(config).filter((route) => allowed === null || allowed.includes(route));
+  const list = allowed === null ? `configured routes: ${names.join(", ")}` : `routes this key may use: ${names.join(", ") || "none"}`;
+  return `unknown route "${name}"; ${list}`;
+}
+
+/** The HTTP API's message for a route outside the key's routes. */
+export const routeNotAllowedMessage = (name: string): string => `this key may not use route "${name}"`;
+
+/** As on the HTTP API: an unknown route is model_not_found, 404. */
+export function unknownRoute(config: GatewayConfig, caller: Caller, name: string): ToolResult {
+  return toolError("model_not_found", unknownRouteMessage(config, caller, name), { status: 404 });
 }
 
 export const ok = (value: Record<string, unknown>): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value });

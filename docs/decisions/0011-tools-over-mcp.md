@@ -43,11 +43,13 @@ server or a model says about itself.
   29 Dec 2026; see "What M2 built"); only
   `tools/call` counts in the SLI.
 - Startup refuses MCP beyond loopback without keys, and a prompt schema that isn't JSON Schema 2020-12
-  (it becomes the tool's `outputSchema`).
+  (it becomes the tool's `outputSchema`) when `mcp.tools` lists that prompt; a pinned prompt that can't be a tool
+  is left out and logged instead, so it stays an HTTP prompt (changed in M3; see "What M3 built").
 - `budget_status` needs one balance read from the money layer; the console's proposed budget-balance
   endpoint can share it.
-- About 15 new adversarial cases join `test/adversarial`, and the existing failover, money and redaction
-  drivers run through `ask` as well as HTTP (targets in the lesson).
+- About 15 new adversarial cases ~~join `test/adversarial`~~ (21, in `test/mcp-adversarial.test.ts`: they need the
+  MCP endpoint), and the existing failover, money and redaction drivers run through `ask` as well as HTTP
+  (targets in the lesson).
 
 ## What M1 built (29 Dec 2026)
 
@@ -120,7 +122,60 @@ cost with budgets on, the request id and, with tracing on, the trace id out.
   force our sampling, or put our spans into a trace id of its choosing). Making it the parent would have been a
   two-line change plus a sampler that ignores the caller's flag.
 
+## What M3 built (29 Dec 2026)
+
+Registered prompts as tools, `authorizeToolCall` on the call path (as an exercise), and the stdio bridge.
+
+- **`prompt.<id>`** (`src/mcp/prompt-tools.ts`) is `POST /v1/prompts/run` called in process, as `ask` is the chat
+  API: the same route checks, the same choice of version (the pin, its canary per key, or the version named),
+  then the prompt runner writing to a captured response. HTTP and MCP share one runner. In: `route`, `variables`
+  (exactly the prompt's, as text), `version?`, `feature?`. Out: the checked `output`, under the prompt's own
+  schema nested in the tool's output schema, and the prompt id and version, route, tier, model, `repaired`,
+  attempts (across the repair too), failovers, usage, cost, request id and trace id. A reply that fails its
+  checks after the one repair is `isError` with `output_check_failed` (502), so unchecked output never reaches a
+  client; a cut-off one is `output_truncated`, not repaired.
+- **Which prompts are tools.** One tool has one definition, so a prompt is offered only if it has a released
+  version, every released version takes the same variables and gives the same output with the same schema, and
+  that schema means the same nested and in 2020-12 (no `$ref`, `$id` or `$defs`, no list-form `items`, no
+  `dependencies`, no `$schema` but 2020-12's). Drafts are never served over MCP, even with `--drafts`. Without
+  `mcp.tools`, the pinned prompts are offered (if the pin and canary are released); `mcp.tools` may list any
+  offerable `prompt.<id>`. A listed prompt that can't be served stops the start; a pinned one is left out and
+  logged (`mcp_prompt_skipped`). That departs from the Consequences line as first written: an HTTP-only prompt
+  shouldn't stop the gateway. A definition names no version, so releasing a version of the same shape leaves
+  `tools.lock.json` alone.
+- **Parity** (`test/mcp-prompts.test.ts`, 20): the same run both ways on two identical gateways, ledger rows
+  compared field by field: a plain run, the repair (two calls, two rows, both `via: mcp:prompt.<id>`), a failover,
+  a reply that fails twice, a cut-off reply, an exhausted budget, and a named, retired or missing version (the
+  same code and message). The chat handler's tally now adds across calls; the repair used to overwrite the first
+  call's attempts.
+- **`authorizeToolCall`** (`src/mcp/authorize.ts`) runs before every tool, and the tool uses what it granted: the
+  route, the feature, the prompt version. A grant for another tenant than the key's is refused (`tenant_mismatch`).
+  The function is Harshan's exercise; until it's written, a placeholder grants what the SDK let through, and the
+  tools keep their own route, version and budget checks, so nothing is weaker than in M2. Its spec is
+  `test/mcp-authorize.test.ts`, 19 cases, marked `todo` until it passes. Changes from the design's signature: it
+  takes the caller (the key and the payer) rather than the key, so a gateway with keys off still has a payer; a
+  refusal carries the HTTP status as well as the code; and the route and version refusals use the HTTP API's
+  words (`unknownRouteMessage` and `routeNotAllowedMessage` in `tools.ts`, `selectPrompt`'s message), because
+  clients compare them.
+- **Adversarial** (`test/mcp-adversarial.test.ts`): 21 calls, each through a fresh gateway, against a clean call of
+  the same tool. Refused before any provider call: arguments that would take authority (`tenant`, `targets`,
+  `model`, a path as `feature`, another prompt, a `system` variable, `max_tokens` of a billion), a route outside the
+  key, a retired version, a duplicate `route` key (every reader takes the last one, so the check sees what would
+  run), an `Mcp-Name` for another tool, lookalike names, a batch, and a tenant header that disagrees with the key
+  (403). Every decision unchanged: text and `_meta` that claim authority, a tenant header that agrees, a
+  `traceparent`. 0 of 21 changed the tenant, route, hold or prompt version.
+- **The stdio bridge** (`src/mcp/stdio-bridge.ts`, `scripts/mcp-stdio.ts`): one JSON-RPC message per line on stdin
+  and stdout, forwarded to `POST /mcp` with `FAILOVERLM_KEY`, the headers derived from each message. The gateway's
+  JSON-RPC replies go back as they came; a refusal before JSON-RPC (401, 403, 413, 429) becomes -32000 with the
+  HTTP status and code in `data`; an unreachable gateway is -32000 `gateway_unreachable`. `notifications/cancelled`
+  aborts that HTTP call, so the gateway sees a client that left (the call stops, the hold is freed, no row) and no
+  reply is written. When stdin ends, running calls finish; SIGTERM aborts them. Plain http only to this machine,
+  the key never printed, the gateway's `.env` not read. A client launches it with `node scripts/mcp-stdio.ts`:
+  plain `npm run` prints a banner on stdout. `test/mcp-stdio.test.ts`, 11.
+- **Not yet:** interop with real clients, overhead and parity over 100 calls (M4).
+
 ## What M1 to M4 measured
 
-Nothing yet. M1 and M2 have tests only (`test/mcp.test.ts`, 22; `test/mcp-ask.test.ts`, 15); the numbers
-(parity over 100 calls, failover, budget, overhead) come in M4.
+Nothing yet. M1 to M3 have tests only (`test/mcp.test.ts`, 22; `test/mcp-ask.test.ts`, 15;
+`test/mcp-prompts.test.ts`, 20; `test/mcp-adversarial.test.ts`, 24; `test/mcp-stdio.test.ts`, 11; and the
+exercise's spec, 19); the numbers (parity over 100 calls, failover, budget, overhead) come in M4.

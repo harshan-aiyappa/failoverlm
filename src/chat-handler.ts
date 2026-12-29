@@ -236,7 +236,8 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     /** Called once, as the request ends: the log line, and the outcome and a summary for the span above. */
     const trace = (outcome: Outcome, target: ResolvedTarget | undefined, fields: LogFields = {}) => {
       if (context.traced !== undefined) context.traced.outcome = outcome;
-      if (context.tally !== undefined) context.tally.attempts = attempts;
+      // Added, not set: a prompt run's repair shares the run's tally with its first call.
+      if (context.tally !== undefined) context.tally.attempts += attempts;
       parent?.addEvent("failoverlm.chat", asAttributes({ outcome, attempts, model: target?.model, ...securityFields(), ...fields }));
       context.log("chat", {
         requestId: context.requestId,

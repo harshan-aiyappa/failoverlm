@@ -100,7 +100,7 @@ export interface ChatContext {
   traced?: Traced;
 }
 
-/** What a chat request used, as its handler counted it. */
+/** What a chat request used, as its handler counted it. Both are added to, so one tally can count several requests (a prompt run and its repair). */
 export interface ChatTally {
   /** Calls sent upstream, retries and continuations included. */
   attempts: number;

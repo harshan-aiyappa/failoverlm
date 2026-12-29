@@ -18,7 +18,9 @@ import type { GatewayConfig, MoneyConfig } from "../src/config.ts";
 import { memoryLogger } from "../src/log.ts";
 import { createMcpEndpoint, McpLockError, MCP_PROTOCOL_VERSION } from "../src/mcp/endpoint.ts";
 import { canonicalJson, lockProblems, toolDefinitionHashes, TOOLS_LOCK_FILE } from "../src/mcp/lock.ts";
+import { promptTools } from "../src/mcp/prompt-tools.ts";
 import { visibleTools } from "../src/mcp/tools.ts";
+import { loadPrompts } from "../src/prompts/registry.ts";
 import { createMoney } from "../src/money/money.ts";
 import { createHealth } from "../src/routing/health.ts";
 import { createKeyAuth } from "../src/security/keys.ts";
@@ -325,8 +327,11 @@ describe("MCP config and the tools lock", () => {
     assert.ok(problems({ server: { host: "0.0.0.0" }, mcp: {} }).some((problem) => problem.startsWith("server.host: 0.0.0.0 can be reached from other machines")));
   });
 
-  it("has a lock that matches every tool definition (CI fails until a changed definition's lock is reviewed)", async () => {
-    assert.deepEqual(lockProblems(await toolDefinitionHashes(), await lockFile()), []);
+  it("has a lock that matches every tool definition, prompts/ included (CI fails until a changed definition's lock is reviewed)", async () => {
+    const prompts = promptTools(await loadPrompts(new URL("../prompts/", import.meta.url).pathname));
+    assert.deepEqual(lockProblems(await toolDefinitionHashes(prompts), await lockFile()), []);
+    // Without prompts the gateway still starts: the lock may hold tools it can't serve.
+    assert.deepEqual(lockProblems(await toolDefinitionHashes(), await lockFile(), { extraAllowed: true }), []);
   });
 
   it("won't start with a definition the lock doesn't know", async () => {

@@ -172,17 +172,22 @@ const MoneySchema = z.strictObject({
 });
 
 /**
- * The MCP tools built so far, in the order every tools/list shows them (ADR 0011, decision 4).
- * One `prompt.<id>` per pinned prompt joins in slice M3.
+ * The built-in MCP tools, in the order every tools/list shows them (ADR 0011, decision 4). After them
+ * comes one `prompt.<id>` per registered prompt that can be a tool (src/mcp/prompt-tools.ts), by id.
  */
 export const MCP_TOOLS = ["list_routes", "budget_status", "ask"] as const;
 export type McpToolName = (typeof MCP_TOOLS)[number];
+/** A registered prompt as an MCP tool: `prompt.` and the prompt's id. */
+export const PROMPT_TOOL = /^prompt\.([a-z0-9][a-z0-9-]{0,62})$/;
 
 const McpSchema = z.strictObject({
   /** Default true; false keeps the settings and answers /mcp with a 404. */
   enabled: z.boolean().default(true),
-  /** The tools served. Default: every built tool that can work with this config (budget_status needs money). */
-  tools: z.array(z.enum(MCP_TOOLS)).min(1).optional(),
+  /**
+   * The tools served: built-in names and `prompt.<id>`. Default: every built-in that can work with this
+   * config (budget_status needs money), and a `prompt.<id>` for each pinned prompt that can be a tool.
+   */
+  tools: z.array(z.union([z.enum(MCP_TOOLS), z.string().regex(PROMPT_TOOL, 'MCP tools: a built-in name or "prompt.<id>"')])).min(1).optional(),
   /**
    * Browser origins allowed to call /mcp, e.g. "http://localhost:5173". A request with any other Origin
    * header is refused (DNS rebinding); one without the header (not from a browser) is let through.

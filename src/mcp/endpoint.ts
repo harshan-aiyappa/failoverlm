@@ -16,6 +16,11 @@
  * SLI comes from it, or from `ask`, which knows it exactly: only tools/call
  * counts (ADR 0011, Consequences).
  *
+ * Every tools/call passes authorizeToolCall (src/mcp/authorize.ts, the
+ * exercise) before its tool runs, and the tool uses what it granted: the
+ * route, the feature, the prompt version. A grant for another tenant than the
+ * server's is refused outright.
+ *
  * A `traceparent` in the request's `_meta` (SEP-414) is recorded as a link on
  * the request's span, not as its parent: the caller's trace and ours point at
  * each other, but a caller can't choose our trace id or force our sampling,
@@ -30,12 +35,18 @@ import type { ChatHandler, ResponseSink } from "../api/server.ts";
 import type { GatewayConfig } from "../config.ts";
 import type { Logger } from "../log.ts";
 import type { Money } from "../money/money.ts";
+import type { PromptRegistry } from "../prompts/registry.ts";
+import type { PromptRunHandler } from "../prompts/runner.ts";
+import { statusOutcome } from "../telemetry.ts";
 import type { Span } from "../telemetry.ts";
 import { ask } from "./ask.ts";
 import type { AskCall } from "./ask.ts";
+import { authorizeToolCall } from "./authorize.ts";
+import type { ToolGrant } from "./authorize.ts";
 import { lockProblems, toolDefinitionHashes } from "./lock.ts";
-import { budgetStatus, listRoutes, registerTools, visibleTools } from "./tools.ts";
-import type { Caller } from "./tools.ts";
+import { promptTools, runPromptTool } from "./prompt-tools.ts";
+import { budgetStatus, listRoutes, registerTools, servedTools, toolError } from "./tools.ts";
+import type { Caller, ToolResult } from "./tools.ts";
 
 export const MCP_PROTOCOL_VERSION = "2026-07-28";
 export const SERVER_INFO = { name: "failoverlm", version: "1.1.0" } as const;
@@ -79,6 +90,8 @@ export interface McpEndpointOptions {
   lock: Readonly<Record<string, string>>;
   /** The largest body /mcp accepts; the server has already enforced it. */
   maxBodyBytes: number;
+  /** The registered prompts and their runner, as the HTTP API has them: each one that can be a tool is `prompt.<id>`. */
+  prompts?: { registry: PromptRegistry; run: PromptRunHandler };
 }
 
 export class McpLockError extends Error {
@@ -90,13 +103,36 @@ export class McpLockError extends Error {
   }
 }
 
+/** The config asks for tools that can't be served (a prompt that isn't registered, or can't be a tool). */
+export class McpConfigError extends Error {
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    super(`MCP tools can't be served as configured:\n- ${problems.join("\n- ")}`);
+    this.name = "McpConfigError";
+    this.problems = problems;
+  }
+}
+
 /** Headers that describe this hop, not the request: not carried into the SDK's Request. */
 const HOP_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "keep-alive", "upgrade", "expect"]);
 
-/** Builds the endpoint. Throws McpLockError if a tool definition changed without a reviewed lock update (decision 8). */
-export async function createMcpEndpoint({ config, chat, money, log, lock, maxBodyBytes }: McpEndpointOptions): Promise<McpEndpoint> {
-  const problems = lockProblems(await toolDefinitionHashes(), lock);
+/**
+ * Builds the endpoint. Throws McpLockError if a tool definition changed without a reviewed lock update
+ * (decision 8), and McpConfigError if mcp.tools names a prompt that can't be served.
+ */
+export async function createMcpEndpoint({ config, chat, money, log, lock, maxBodyBytes, prompts }: McpEndpointOptions): Promise<McpEndpoint> {
+  const promptSet = promptTools(prompts?.registry);
+  // Every definition this gateway could serve must be locked; the lock may hold more (a smaller prompt
+  // folder). CI's `npm run tools:lock -- --check` holds it to exactly the repository's prompts.
+  const problems = lockProblems(await toolDefinitionHashes(promptSet), lock, { extraAllowed: true });
   if (problems.length > 0) throw new McpLockError(problems);
+  const served = servedTools(config, promptSet);
+  if (served.problems.length > 0) throw new McpConfigError(served.problems);
+  for (const [tool, why] of promptSet.skipped) {
+    // Only worth saying for a prompt the config pins: one the operator expects to see.
+    if (Object.hasOwn(config.prompts, tool.slice("prompt.".length))) log("mcp_prompt_skipped", { tool, reason: why.slice(0, 300) });
+  }
+  const promptDeps = prompts !== undefined ? { config, registry: prompts.registry, run: prompts.run, log } : undefined;
 
   // SDK diagnostics go to the gateway's log, never to stdout.
   const logger: SdkLogger = { warn: (...args: unknown[]) => log("mcp_sdk", { level: "warn", message: String(args[0]).slice(0, 200) }) };
@@ -105,13 +141,36 @@ export async function createMcpEndpoint({ config, chat, money, log, lock, maxBod
       const call = (context.authInfo?.extra as { call?: AskCall } | undefined)?.call;
       if (call === undefined) throw new Error("an MCP request reached the SDK without a caller");
       const { caller } = call;
+      /** authorizeToolCall first; a refusal is a result the client's model can read, with the HTTP request's code and status. */
+      const authorized = async (tool: string, args: Readonly<Record<string, unknown>>, then: (grant: ToolGrant) => Promise<ToolResult>): Promise<ToolResult> => {
+        const decision = authorizeToolCall(caller, tool, args, config, prompts?.registry);
+        if (!decision.ok) {
+          call.report.outcome = statusOutcome(decision.status, true);
+          return toolError(decision.code, decision.error, { status: decision.status });
+        }
+        // The tenant was settled by the server from the key before any JSON-RPC was read: nothing may change it.
+        if (decision.tenant !== caller.payer.tenant) {
+          call.report.outcome = "forbidden";
+          return toolError("tenant_mismatch", `this key belongs to tenant "${caller.payer.tenant}"`, { status: 403 });
+        }
+        return then(decision);
+      };
+      const allowed = caller.key?.tools ?? null;
       // A fixed tool list, so nothing changes under a client: no list-changed notifications to offer.
       const server = new McpServer(SERVER_INFO, { capabilities: { tools: { listChanged: false } }, logger });
-      registerTools(server, visibleTools(config, caller), {
-        list_routes: async () => listRoutes(config, caller),
-        budget_status: () => budgetStatus(money, caller),
-        ask: (args) => ask(args, call, { config, chat, log }),
-      });
+      registerTools(
+        server,
+        served.tools.filter((tool) => allowed === null || allowed.includes(tool)),
+        {
+          list_routes: () => authorized("list_routes", {}, async () => listRoutes(config, caller)),
+          budget_status: () => authorized("budget_status", {}, () => budgetStatus(money, caller)),
+          ask: (args) => authorized("ask", args, (grant) => ask(args, grant, call, { config, chat, log })),
+          // Prompt tools exist only when prompts were given, so promptDeps is always there for one.
+          prompt: (tool, args) =>
+            authorized(tool.name, { ...args }, async (grant) => (promptDeps !== undefined ? runPromptTool(tool, args, grant, call, promptDeps) : toolError("server_error", "internal error"))),
+        },
+        promptSet,
+      );
       return server;
     },
     {

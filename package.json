@@ -27,6 +27,7 @@
     "money:replay": "node scripts/money-replay.ts",
     "keys": "node scripts/keys.ts",
     "tools:lock": "node scripts/tools-lock.ts",
+    "mcp:stdio": "node scripts/mcp-stdio.ts",
     "prompts:lock": "node scripts/prompts-lock.ts",
     "eval:prompts": "node scripts/eval-prompts.ts",
     "handbook": "node scripts/handbook.ts"

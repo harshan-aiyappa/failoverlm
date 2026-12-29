@@ -9,10 +9,17 @@
  * The hash is of the definition exactly as tools/list sends it (name, title,
  * description, schemas, annotations), with object keys sorted, so it covers
  * whatever the SDK turns the schemas into as well.
+ *
+ * The lock covers the built-in tools and one `prompt.<id>` for every prompt in
+ * prompts/ that can be a tool (src/mcp/prompt-tools.ts). A prompt tool's
+ * definition names no version, so releasing a version with the same variables
+ * and output leaves the lock alone; changing either changes it.
  */
 import { createHash } from "node:crypto";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { MCP_TOOLS } from "../config.ts";
+import { NO_PROMPT_TOOLS } from "./prompt-tools.ts";
+import type { PromptToolSet } from "./prompt-tools.ts";
 import { registerTools } from "./tools.ts";
 import type { ToolResult } from "./tools.ts";
 
@@ -30,14 +37,14 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Every tool's definition as a client would see it, from a tools/list answered in process. */
-export async function toolDefinitions(): Promise<Record<string, unknown>[]> {
+/** Every tool's definition as a client would see it, from a tools/list answered in process: the built-ins and the given prompts'. */
+export async function toolDefinitions(prompts: PromptToolSet = NO_PROMPT_TOOLS): Promise<Record<string, unknown>[]> {
   const silent = {};
   const handler = createMcpHandler(
     () => {
       const server = new McpServer({ name: "failoverlm-lock", version: "0" }, { capabilities: { tools: { listChanged: false } }, logger: silent });
       const refuse = async (): Promise<ToolResult> => ({ content: [], isError: true });
-      registerTools(server, MCP_TOOLS, { list_routes: refuse, budget_status: refuse, ask: refuse });
+      registerTools(server, [...MCP_TOOLS, ...prompts.tools.keys()], { list_routes: refuse, budget_status: refuse, ask: refuse, prompt: refuse }, prompts);
       return server;
     },
     { legacy: "reject", responseMode: "json", logger: silent },
@@ -64,23 +71,26 @@ export async function toolDefinitions(): Promise<Record<string, unknown>[]> {
 }
 
 /** The lock's contents for the current definitions: tool name → sha256 of its canonical definition. */
-export async function toolDefinitionHashes(): Promise<Record<string, string>> {
+export async function toolDefinitionHashes(prompts: PromptToolSet = NO_PROMPT_TOOLS): Promise<Record<string, string>> {
   const hashes: Record<string, string> = {};
-  for (const definition of await toolDefinitions()) {
+  for (const definition of await toolDefinitions(prompts)) {
     hashes[String(definition.name)] = createHash("sha256").update(canonicalJson(definition)).digest("hex");
   }
   return hashes;
 }
 
-/** What differs between the current definitions and the lock; empty when they agree. */
-export function lockProblems(current: Readonly<Record<string, string>>, lock: Readonly<Record<string, string>>): string[] {
+/**
+ * What differs between the current definitions and the lock; empty when they agree. With
+ * `extraAllowed` (the gateway at startup), entries for tools it can't serve are fine.
+ */
+export function lockProblems(current: Readonly<Record<string, string>>, lock: Readonly<Record<string, string>>, { extraAllowed = false } = {}): string[] {
   const problems: string[] = [];
   for (const [tool, hash] of Object.entries(current)) {
     if (!Object.hasOwn(lock, tool)) problems.push(`${tool} is not in ${TOOLS_LOCK_FILE}`);
     else if (lock[tool] !== hash) problems.push(`${tool} changed since ${TOOLS_LOCK_FILE} was written`);
   }
   for (const tool of Object.keys(lock)) {
-    if (!Object.hasOwn(current, tool)) problems.push(`${TOOLS_LOCK_FILE} lists ${tool}, which no longer exists`);
+    if (!extraAllowed && !Object.hasOwn(current, tool)) problems.push(`${TOOLS_LOCK_FILE} lists ${tool}, which no longer exists`);
   }
   if (problems.length > 0) problems.push("review the change, then run npm run tools:lock");
   return problems;

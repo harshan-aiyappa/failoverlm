@@ -24,7 +24,7 @@
  */
 import type { ChatMessage, ChatRequest } from "../api/chat-request.ts";
 import { captureResponse } from "../api/capture.ts";
-import type { ChatHandler, ResponseSink } from "../api/server.ts";
+import type { ChatHandler, ChatTally, ResponseSink } from "../api/server.ts";
 import { sendError, TIER_HEADER, TIER_ROUTE_HEADER } from "../api/server.ts";
 import type { ResolvedRoute, Tier } from "../config.ts";
 import type { PresetTier } from "../routing/difficulty/choose.ts";
@@ -54,6 +54,10 @@ export interface PromptRunContext {
   log: Logger;
   /** The parent for this run's span, and where it says how the request ended (S7). */
   traced?: Traced;
+  /** What came in through, for every ledger row of the run: `http` by default, `mcp:prompt.<id>` from MCP. */
+  via?: string;
+  /** Counts the run's attempts and what they cost, both calls together (the MCP tool reports them). */
+  tally?: ChatTally;
 }
 
 export type PromptRunHandler = (context: PromptRunContext) => Promise<void>;
@@ -138,6 +142,8 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
         untrustedText: Object.values(context.variables),
         ...(redactor !== undefined ? { redactor } : {}),
         ...(tier !== undefined ? { tier } : {}),
+        ...(context.via !== undefined ? { via: context.via } : {}),
+        ...(context.tally !== undefined ? { tally: context.tally } : {}),
         res: sink,
         signal: context.signal,
         log,

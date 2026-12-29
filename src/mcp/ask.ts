@@ -21,12 +21,13 @@ import { captureResponse } from "../api/capture.ts";
 import { parseChatRequest } from "../api/chat-request.ts";
 import type { ChatHandler, ChatTally } from "../api/server.ts";
 import { TIER_HEADER, TIER_ROUTE_HEADER } from "../api/server.ts";
-import { resolveRoute, routeNames } from "../config.ts";
+import { resolveRoute } from "../config.ts";
 import type { GatewayConfig } from "../config.ts";
 import type { Logger } from "../log.ts";
 import { statusOutcome, traceIdOf } from "../telemetry.ts";
 import type { Span, Traced } from "../telemetry.ts";
-import { ok, toolError } from "./tools.ts";
+import type { ToolGrant } from "./authorize.ts";
+import { ok, routeNotAllowedMessage, toolError, unknownRoute } from "./tools.ts";
 import type { AskArgs, Caller, ToolResult } from "./tools.ts";
 
 export const ASK_VIA = "mcp:ask";
@@ -57,33 +58,32 @@ interface Completion {
   failovers?: unknown[];
 }
 
-export async function ask(args: AskArgs, call: AskCall, { config, chat, log }: AskDeps): Promise<ToolResult> {
+/** One `ask`, after authorizeToolCall let it through (`grant`): its route and feature are the grant's. */
+export async function ask(args: AskArgs, grant: ToolGrant, call: AskCall, { config, chat, log }: AskDeps): Promise<ToolResult> {
   const { caller, report, span } = call;
   const key = caller.key;
+  const routeName = grant.route ?? args.route;
 
   // As on the HTTP API: an unknown route names only the routes this key may use; a known one outside the key is refused.
-  const route = resolveRoute(config, args.route);
+  const route = resolveRoute(config, routeName);
   if (route === undefined) {
     report.outcome = "not_found";
-    const allowed = key?.routes ?? null;
-    const names = routeNames(config).filter((name) => allowed === null || allowed.includes(name));
-    const list = allowed === null ? `configured routes: ${names.join(", ")}` : `routes this key may use: ${names.join(", ") || "none"}`;
-    return toolError("model_not_found", `unknown route "${args.route}"; ${list}`, { status: 404 });
+    return unknownRoute(config, caller, routeName);
   }
   report.route = route.name;
-  span.setAttributes({ "failoverlm.route": route.name, "gen_ai.request.model": args.route });
+  span.setAttributes({ "failoverlm.route": route.name, "gen_ai.request.model": routeName });
   if (key !== undefined && key.routes !== null && !key.routes.includes(route.name)) {
     report.outcome = "forbidden";
-    return toolError("route_not_allowed", `this key may not use route "${route.name}"`, { status: 403 });
+    return toolError("route_not_allowed", routeNotAllowedMessage(route.name), { status: 403 });
   }
   // The HTTP API's own parser, so a request ask accepts is one the HTTP API accepts, and refused the same way.
-  const parsed = parseChatRequest({ model: args.route, messages: args.messages, ...(args.max_tokens !== undefined ? { max_tokens: args.max_tokens } : {}) });
+  const parsed = parseChatRequest({ model: routeName, messages: args.messages, ...(args.max_tokens !== undefined ? { max_tokens: args.max_tokens } : {}) });
   if (!parsed.ok) {
     report.outcome = "invalid_request";
     return toolError("invalid_request", parsed.message, { status: 400, ...(parsed.param !== undefined ? { param: parsed.param } : {}) });
   }
-  // The tenant is the key's (the server set it); only the feature may be chosen here.
-  const payer = { ...caller.payer, ...(args.feature !== undefined ? { feature: args.feature } : {}) };
+  // The tenant is the key's (the server set it, and the endpoint holds the grant to it); the feature is the grant's.
+  const payer = { ...caller.payer, feature: grant.feature };
   span.setAttributes({ "failoverlm.tenant": payer.tenant, "failoverlm.feature": payer.feature });
   if (config.money !== undefined && !Object.hasOwn(config.money.tenants, payer.tenant)) {
     // With a key, the operator issued it for a tenant the config doesn't know: theirs to fix, so it counts as bad.

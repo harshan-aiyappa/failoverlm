@@ -200,7 +200,8 @@ npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini
 
 npm run measure:routing    # v1.1: both tiers (mistral, qwen3:8b) on the 200 items of evals/difficulty.jsonl, through Ollama (hours; --resume carries on)
 npm run measure:curve      # v1.1: a scorer's routing curve from that table, offline
-npm run tools:lock         # v1.1: after a reviewed change to an MCP tool's definition (-- --check only compares)
+npm run tools:lock         # v1.1: after a reviewed change to an MCP tool's definition, prompts included (-- --check only compares)
+FAILOVERLM_KEY=flm_live_... node scripts/mcp-stdio.ts   # v1.1: MCP over stdin and stdout, forwarded to the gateway (for clients that launch stdio servers)
 
 docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway    # traces and metrics on; Grafana at http://127.0.0.1:3300
@@ -281,15 +282,30 @@ through it. Callers can't pick the tier unless the route sets `"override": true`
 ([ADR 0010](docs/decisions/0010-routing-by-difficulty.md)).
 
 **Tools over MCP (v1.1, in progress).** With an `"mcp": {}` block in the config, `POST /mcp` serves MCP clients
-that speak the 2026-07-28 revision; 2025-era clients are refused with a reply naming it. Three tools so far:
-`list_routes` (the routes your key may use), `budget_status` (what your tenant has left today) and `ask` (a chat
-through one of your routes, answered whole, with the model, attempts, failovers, tokens and cost); `prompt.<id>`
-comes next. `ask` is the chat API underneath: the same failover, budget holds, redaction and ledger rows, marked
-`via: mcp:ask`. A client signs in with a tenant key as its bearer token, checked exactly as on the chat API, so
-**a key given to an MCP client is a spending grant**; there is no OAuth sign-in. A key made with
-`--tools list_routes` sees only that tool. Browsers may call only from `mcp.allowedOrigins`, and MCP beyond
-loopback needs keys. Tool definitions are locked in `tools.lock.json`, which the gateway checks at startup
+that speak the 2026-07-28 revision; 2025-era clients are refused with a reply naming it. The tools:
+`list_routes` (the routes your key may use), `budget_status` (what your tenant has left today), `ask` (a chat
+through one of your routes, answered whole, with the model, attempts, failovers, tokens and cost) and one
+`prompt.<id>` per pinned prompt (its variables in, its checked output out, under the prompt's own schema). They
+are the HTTP API underneath: the same failover, budget holds, redaction, output checks and ledger rows, marked
+`via: mcp:ask` or `via: mcp:prompt.<id>`; a reply that fails its checks is an error, never unchecked output. A
+client signs in with a tenant key as its bearer token, checked exactly as on the chat API, so **a key given to an
+MCP client is a spending grant**; there is no OAuth sign-in. A key made with `--tools list_routes` sees only that
+tool. Browsers may call only from `mcp.allowedOrigins`, and MCP beyond loopback needs keys. Tool definitions are
+locked in `tools.lock.json`, which the gateway checks at startup
 ([ADR 0011](docs/decisions/0011-tools-over-mcp.md)).
+
+Clients that launch local servers over stdio use the bridge, which forwards to a running gateway with a key from
+its environment (the gateway still decides everything). In the client's MCP server settings:
+
+```json
+{
+  "command": "node",
+  "args": ["/path/to/failoverlm/scripts/mcp-stdio.ts"],
+  "env": { "FAILOVERLM_GATEWAY_URL": "http://127.0.0.1:8080", "FAILOVERLM_KEY": "flm_live_..." }
+}
+```
+
+Launch it with `node`, as above: plain `npm run` prints a banner on stdout, which the client would read as MCP.
 
 ## Repo map
 
