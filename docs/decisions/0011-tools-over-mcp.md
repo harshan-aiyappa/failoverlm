@@ -39,7 +39,8 @@ server or a model says about itself.
 ## Consequences
 
 - The ledger gains a column `via` (`http` or `mcp:<tool>`); spans gain the method and tool; a `traceparent`
-  in `_meta` joins the caller's trace (*M2 records it as a link instead; see "What M2 built"*); only
+  in `_meta` ~~joins the caller's trace~~ is recorded as a link to the caller's trace, not as the parent (Harshan,
+  29 Dec 2026; see "What M2 built"); only
   `tools/call` counts in the SLI.
 - Startup refuses MCP beyond loopback without keys, and a prompt schema that isn't JSON Schema 2020-12
   (it becomes the tool's `outputSchema`).
@@ -114,10 +115,10 @@ cost with budgets on, the request id and, with tracing on, the trace id out.
   connection is the only cancellation.
 - **Traces.** The chat handler's attempt spans are children of `POST /mcp`. A `traceparent` in `_meta` (SEP-414)
   is recorded as a **link** on that span, not as its parent, so the caller's trace and ours point at each other
-  but each request still starts its own trace. **Open (Harshan):** this departs from the Consequences line above,
-  because ADR 0007 decision 9 refuses incoming traceparents (a caller could force our sampling, or put our spans
-  into a trace id of its choosing). Making it the parent instead is a two-line change plus a sampler that ignores
-  the caller's flag.
+  but each request still starts its own trace. **Decided (Harshan, 29 Dec 2026): the link stays.** It departs from
+  the Consequences line as first written, because ADR 0007 decision 9 refuses incoming traceparents (a caller could
+  force our sampling, or put our spans into a trace id of its choosing). Making it the parent would have been a
+  two-line change plus a sampler that ignores the caller's flag.
 
 ## What M1 to M4 measured
 
