@@ -34,7 +34,7 @@ import { createGatewayServer } from "../src/api/server.ts";
 import { createChatHandler } from "../src/chat-handler.ts";
 import { compileSchema } from "../src/checks/schema.ts";
 import type { Scalar } from "../src/checks/types.ts";
-import { isLocal, loadConfig, parseConfig } from "../src/config.ts";
+import { isLocal, loadConfig, parseConfig, resolveRoute } from "../src/config.ts";
 import type { LogFields } from "../src/log.ts";
 import { loadPrompts, promptKey } from "../src/prompts/registry.ts";
 import type { Prompt } from "../src/prompts/registry.ts";
@@ -75,13 +75,14 @@ interface Ticket {
 async function modelsToRun(): Promise<string[]> {
   if (values.route === undefined) return (values.models ?? values.model ?? "mistral").split(",").map((model) => model.trim()).filter(Boolean);
   const routed = await loadConfig(values.config, process.env);
-  const route = Object.hasOwn(routed.routes, values.route) ? routed.routes[values.route] : undefined;
+  const route = resolveRoute(routed, values.route);
   if (route === undefined) throw new Error(`no route "${values.route}" in ${values.config}`);
   const models: string[] = [];
-  for (const target of route.targets) {
-    const provider = routed.providers[target.provider];
-    if (provider !== undefined && isLocal(provider) && new URL(provider.baseUrl).port === "11434") models.push(target.model);
-    else console.error(`Not run here: ${target.provider}/${target.model} isn't in Ollama. Evaluate it where it runs before a pin on this route moves.`);
+  // A tiered route's prompts can run on either tier, so both chains are evaluated.
+  const targets = route.difficulty === undefined ? route.targets : [...route.difficulty.fast.targets, ...route.difficulty.strong.targets];
+  for (const target of targets) {
+    if (isLocal(target.provider) && new URL(target.provider.baseUrl).port === "11434") models.push(target.model);
+    else console.error(`Not run here: ${target.providerName}/${target.model} isn't in Ollama. Evaluate it where it runs before a pin on this route moves.`);
   }
   return models;
 }

@@ -39,6 +39,7 @@ export function createMemoryKeyStore(): MemoryKeyStore {
         routes: spec.routes ?? null,
         ratePerMinute: spec.ratePerMinute ?? null,
         label: spec.label ?? null,
+        mayChooseTier: spec.mayChooseTier ?? false,
         createdAt: new Date(),
         expiresAt: spec.expiresAt ?? null,
         revokedAt: null,

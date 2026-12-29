@@ -130,6 +130,7 @@ function createInstruments() {
     cost: meter.createCounter("failoverlm.cost", { unit: "{micro_usd}", description: "Cost in micro-USD on the budget basis (shadow or real), for spend velocity" }),
     promptRuns: meter.createCounter("failoverlm.prompt.runs", { unit: "{run}", description: "Prompt runs by version and how they ended (ok, repaired, output_check_failed…)" }),
     suspicious: meter.createCounter("failoverlm.suspicious_inputs", { unit: "{request}", description: "Requests with signs of prompt injection (detection only)" }),
+    routeDecisions: meter.createCounter("failoverlm.route_decisions", { unit: "{request}", description: "Tier choices on routes that route by difficulty, by route, tier and scorer (heuristic, override, repair)" }),
   };
 }
 

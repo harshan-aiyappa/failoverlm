@@ -25,8 +25,9 @@
 import type { ChatMessage, ChatRequest } from "../api/chat-request.ts";
 import { captureResponse } from "../api/capture.ts";
 import type { ChatHandler, ResponseSink } from "../api/server.ts";
-import { sendError } from "../api/server.ts";
-import type { ResolvedRoute } from "../config.ts";
+import { sendError, TIER_HEADER, TIER_ROUTE_HEADER } from "../api/server.ts";
+import type { ResolvedRoute, Tier } from "../config.ts";
+import type { PresetTier } from "../routing/difficulty/choose.ts";
 import type { Logger } from "../log.ts";
 import type { Payer } from "../money/money.ts";
 import { checkOutput as defaultCheck } from "../checks/output-checks.ts";
@@ -45,6 +46,8 @@ export interface PromptRunContext {
   selectedBy: "request" | "pin" | "canary" | "latest";
   route: ResolvedRoute;
   variables: Readonly<Record<string, string>>;
+  /** On a tiered route: the tier the caller picked (already checked by the server). Without it the scorer chooses. */
+  tier?: Tier;
   payer: Payer;
   res: ResponseSink;
   signal: AbortSignal;
@@ -78,7 +81,7 @@ interface Completion {
 }
 
 type Called =
-  | { ok: true; completion: Completion }
+  | { ok: true; completion: Completion; headers: Record<string, string> }
   | { ok: false; status: number; headers: Record<string, string>; body: string; outcome: string | undefined };
 
 export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerOptions): PromptRunHandler {
@@ -122,7 +125,7 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
       ...(prompt.params.temperature !== undefined ? { temperature: prompt.params.temperature } : {}),
       ...(prompt.params.max_tokens !== undefined ? { max_tokens: prompt.params.max_tokens } : {}),
     };
-    const call = async (messages: ChatMessage[], requestId: string): Promise<Called> => {
+    const call = async (messages: ChatMessage[], requestId: string, tier: PresetTier | undefined): Promise<Called> => {
       const sink = captureResponse();
       const traced: Traced = { span };
       await chat({
@@ -134,6 +137,7 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
         // Only the caller's values are untrusted: the template around them is ours.
         untrustedText: Object.values(context.variables),
         ...(redactor !== undefined ? { redactor } : {}),
+        ...(tier !== undefined ? { tier } : {}),
         res: sink,
         signal: context.signal,
         log,
@@ -141,7 +145,7 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
       });
       const { status, headers, body } = sink.captured();
       if (status !== 200) return { ok: false, status, headers, body, outcome: traced.outcome };
-      return { ok: true, completion: completionOf(body) };
+      return { ok: true, completion: completionOf(body), headers };
     };
     const relay = (failed: Extract<Called, { ok: false }>, repairs: number) => {
       if (failed.status === 0) return trace("client_closed", { repairs }); // the client left: nothing to send
@@ -160,8 +164,12 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
       return verdict;
     };
 
-    const first = await call(rendered.messages, context.requestId);
+    const first = await call(rendered.messages, context.requestId, context.tier !== undefined ? { tier: context.tier, by: "override" } : undefined);
     if (!first.ok) return relay(first, 0);
+    // On a tiered route the repair keeps the first answer's tier, so one run stays on one chain (D3 escalates it instead).
+    const firstTier = first.headers[TIER_HEADER];
+    const repairTier: PresetTier | undefined = firstTier === "fast" || firstTier === "strong" ? { tier: firstTier, by: "repair" } : undefined;
+    let lastHeaders = first.headers;
     let result = checked(first.completion);
     const completions = [first.completion];
 
@@ -172,9 +180,10 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
         { role: "assistant", content: first.completion.text },
         { role: "user", content: repairMessage(errors, prompt.format) },
       ];
-      const second = await call(messages, `${context.requestId}.repair`);
+      const second = await call(messages, `${context.requestId}.repair`, repairTier);
       if (!second.ok) return relay(second, 1);
       completions.push(second.completion);
+      lastHeaders = second.headers;
       result = checked(second.completion);
     }
 
@@ -207,11 +216,14 @@ export function createPromptRunner({ chat, check = defaultCheck }: PromptRunnerO
       repairs,
       cheapFix: result.cheapFix,
       model: last.model,
+      ...(lastHeaders[TIER_HEADER] !== undefined ? { tier: lastHeaders[TIER_HEADER] } : {}),
       // Only when redaction ran and found something, so a plain run logs what it always did.
       ...(restored !== undefined && restored.restored > 0 ? { placeholdersRestored: restored.restored } : {}),
       ...(restored !== undefined && restored.unmatched > 0 ? { placeholdersUnmatched: restored.unmatched } : {}),
     });
-    res.writeHead(200, { "content-type": "application/json" });
+    // The tier headers the chat handler set on the last answer, so a prompt run says what a chat would.
+    const tierHeaders = Object.fromEntries([TIER_HEADER, TIER_ROUTE_HEADER].flatMap((name) => (lastHeaders[name] !== undefined ? [[name, lastHeaders[name]]] : [])));
+    res.writeHead(200, { "content-type": "application/json", ...tierHeaders });
     res.end(
       JSON.stringify({
         id: `prompt-${context.requestId}`,

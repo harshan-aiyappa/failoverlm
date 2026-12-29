@@ -198,6 +198,9 @@ npm run keys -- create --tenant demo --routes test --rate 60          # a tenant
 
 npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini first (60 s for its first token), local mistral behind it (needs GEMINI_API_KEY; its only route is gemini-free)
 
+npm run measure:routing    # v1.1: both tiers (mistral, qwen3:8b) on the 200 items of evals/difficulty.jsonl, through Ollama (hours; --resume carries on)
+npm run measure:curve      # v1.1: a scorer's routing curve from that table, offline
+
 docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway    # traces and metrics on; Grafana at http://127.0.0.1:3300
 npm run measure:telemetry  # S7's numbers: 180 prompt runs (60 tickets on three local models) + failing chats, checked in the ledger, Tempo, Prometheus and the logs
@@ -265,6 +268,16 @@ The reply's `output` is the checked value (parsed JSON, or text); `checks` says 
 or the one repair was needed. Output that still fails its checks is a 502 that lists why, never a
 200. `"prompt": "ticket-triage@2"` runs exactly version 2; without a version, the config's pin
 decides (or its canary, for the share it sets), and with no pin, the latest released version.
+
+**Routing by difficulty (v1.1).** A route can name two ordinary routes as tiers instead of a chain:
+`"helpdesk": { "difficulty": { "tiers": { "fast": "helpdesk-fast", "strong": "helpdesk-strong" } } }`. Each
+request is scored from 0 (easy) to 1 (hard) before the first token, and a score at or above `threshold`
+(default 0.5) goes to the strong tier; failover, money and checks then run on that tier's chain. The reply says
+which in `x-failoverlm-tier` and `x-failoverlm-route`. A key that may use `helpdesk` reaches its tiers only
+through it. Callers can't pick the tier unless the route sets `"override": true` and their key was made with
+`--choose-tier`. A target can also set `"reasoning": "none"` (or `low`, `medium`, `high`), sent as
+`reasoning_effort`, so a thinking model doesn't spend a small output cap on thinking
+([ADR 0010](docs/decisions/0010-routing-by-difficulty.md)).
 
 ## Repo map
 

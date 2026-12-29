@@ -42,6 +42,18 @@ describe("tenant keys in Postgres", { skip }, () => {
     assert.equal(found?.ratePerMinute, 120);
   });
 
+  it("stores whether a key may pick the tier (v1.1), false unless asked", async () => {
+    const plain = await store.create({ tenant: "acme" });
+    const chooser = await store.create({ tenant: "acme", routes: ["help"], mayChooseTier: true });
+    assert.equal(plain.record.mayChooseTier, false);
+    assert.equal(chooser.record.mayChooseTier, true);
+    assert.equal((await store.findByHash(hashKey(chooser.key)))?.mayChooseTier, true);
+    // migrate adds the column to a table made before v1.1, as false for the keys already in it.
+    await admin.query(`alter table ${SCHEMA}.tenant_keys drop column may_choose_tier`);
+    await store.migrate();
+    assert.equal((await store.findByHash(hashKey(chooser.key)))?.mayChooseTier, false);
+  });
+
   it("revokes by prefix or id; a second revoke keeps the first time", async () => {
     const { key, record } = await store.create({ tenant: "acme" });
     const first = await store.revoke(record.prefix);

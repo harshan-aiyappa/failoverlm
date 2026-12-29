@@ -57,3 +57,34 @@ starts cheap, measures against baselines, and treats "routing didn't pay" as a p
 
 The per-tier table (fast and strong on every item) is the next record in `docs/measurements/`, written
 by `node scripts/measure-routing.ts`. This section is filled in from it.
+
+## What D1 built (29 Dec 2026)
+
+The tiered route, the heuristic scorer and the reasoning setting, with the choices the decisions above
+left open:
+
+- **Config.** `"difficulty": { "tiers": { "fast": "<route>", "strong": "<route>" }, "scorer": "heuristic",
+  "threshold": 0.5, "override": false }` on a route with no `targets`. The tiers own `maxOutputTokens`,
+  `deadlineMs`, `personalData` and `onRefusal`; setting one on the tiered route is refused, because it would
+  be ignored. `localOnly` is allowed there as a promise both tiers keep. Startup also refuses tiers that
+  disagree on `personalData` (the request is redacted before the tier is chosen), the same route twice, and
+  `reasoning` on a Gemini target. `scorer` takes only `"heuristic"` until D2.
+- **The scorer** (`src/routing/difficulty/heuristic.ts`): length, numbers, step words and asks for
+  reasoning or code, weighted by reasoning rather than fitted; English words only, so Hindi and Kannada are
+  scored on length and numbers. It reads the last user message, or a prompt run's variables (the template is
+  the same every time), through a throwaway redactor so it sees placeholders. `score >= threshold` is strong;
+  the exercise's `decideTier` takes over that line in D2.
+- **Records.** Response headers `x-failoverlm-tier` and `x-failoverlm-route`; root-span attributes
+  `failoverlm.tier`, `.tier_route`, `.scorer`, `.difficulty`, `.scorer_ms`; the counter
+  `failoverlm.route_decisions` by route, tier and scorer; log fields `tieredRoute`, `tier`, `scorer`,
+  `difficulty`. A ledger row's `route` is the tier's route, the chain the money was spent on; new columns
+  `tiered_route`, `tier`, `scorer` and `difficulty` say how it got there.
+- **Overrides** (decision 6): a key made with `npm run keys -- create … --choose-tier`, on a route with
+  `"override": true`, may send `x-failoverlm-tier: fast | strong`. Otherwise: 400 `invalid_tier` or
+  `route_not_tiered`, 403 `tier_override_off` or `tier_not_allowed`. Recorded with scorer `override`.
+- **Prompt runs.** The repair keeps the first answer's tier (scorer `repair`) until D3 sends it to strong
+  (decision 8). The run's response carries the tier headers of its last answer.
+- **Reasoning** (decision 10): a target's `reasoning` is sent as `reasoning_effort`. Checked against Ollama
+  only, in D0.
+- **Not yet:** the console's config reader expects `targets` on every route, so a config with a tiered route
+  can't be shown there until D3; no example config has one for that reason.

@@ -102,6 +102,22 @@ describe("the ledger in Postgres", { skip }, () => {
     assert.deepEqual(rows, [{ trace_id: "4bf92f3577b34da6a3ce929d0e0e4736" }, { trace_id: null }]);
   });
 
+  it("records how a tiered route chose its tier (v1.1), and nulls on rows of routes without tiers", async () => {
+    const tiered = row({ route: "help-strong", tier: { tieredRoute: "help", tier: "strong", scorer: "heuristic", difficulty: 0.612 } });
+    const override = row({ route: "help-fast", tier: { tieredRoute: "help", tier: "fast", scorer: "override" } });
+    const plain = row();
+    for (const each of [tiered, override, plain]) await ledger.record(each);
+    const { rows } = await admin.query(
+      `select route, tiered_route, tier, scorer, difficulty from ${SCHEMA}.attempts where attempt_id = any($1) order by tier nulls last`,
+      [[tiered.attemptId, override.attemptId, plain.attemptId]],
+    );
+    assert.deepEqual(rows, [
+      { route: "help-fast", tiered_route: "help", tier: "fast", scorer: "override", difficulty: null },
+      { route: "help-strong", tiered_route: "help", tier: "strong", scorer: "heuristic", difficulty: 0.612 },
+      { route: plain.route, tiered_route: null, tier: null, scorer: null, difficulty: null },
+    ]);
+  });
+
   it("records reasoning tokens, 0 when a provider doesn't say; the never-written cached column is gone (checkpoint 2)", async () => {
     const thinking = row({ outputTokens: 400, reasoningTokens: 300 });
     await ledger.record(thinking);

@@ -22,6 +22,7 @@
  * numbers is refused at startup, so a row's price id always means one price.
  */
 import pg from "pg";
+import type { TierChoice } from "./money.ts";
 
 export type UsageSource = "exact" | "estimated";
 /** What happened to the attempt's own stream. Whether another target continued a broken one is a later row of the same request. */
@@ -47,6 +48,8 @@ export interface AttemptRow {
   suspicious?: readonly string[];
   /** The request's trace (S7), when tracing is on. */
   traceId?: string;
+  /** On a tiered route (v1.1): the name the caller used, the tier, and how it was chosen. `route` is the tier's own route. */
+  tier?: TierChoice;
   inputTokens: number;
   outputTokens: number;
   /** How many of the output tokens were thinking, when the provider said. */
@@ -154,6 +157,11 @@ alter table attempts add column if not exists suspicious text[] not null default
 create index if not exists attempts_budget on attempts (budget_day, tenant_id, feature);
 -- Never written by anything (checkpoint 2): providers that report cached input tokens can add it back.
 alter table attempts drop column if exists cached_tokens;
+-- Routing by difficulty (v1.1, ADR 0010): null on rows of routes without tiers.
+alter table attempts add column if not exists tiered_route text;
+alter table attempts add column if not exists tier text check (tier in ('fast', 'strong'));
+alter table attempts add column if not exists scorer text;
+alter table attempts add column if not exists difficulty double precision;
 
 create table if not exists prices (
   price_id               text primary key,
@@ -176,8 +184,9 @@ insert into attempts (
   attempt_id, request_id, attempt_no, tenant_id, feature, route, provider, model,
   input_tokens, output_tokens, usage_source, price_id, cost_micros, shadow_price_id, shadow_micros,
   budget_basis, budget_day, hold_micros, outcome, detail, started_at, ended_at, prompt_id, prompt_version,
-  key_id, suspicious, trace_id, reasoning_tokens
-) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
+  key_id, suspicious, trace_id, reasoning_tokens, tiered_route, tier, scorer, difficulty
+) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28,
+  $29, $30, $31, $32)
 on conflict (attempt_id) do nothing
 `;
 
@@ -239,6 +248,10 @@ export function createPostgresLedger({ url, schema = "public", statementTimeoutM
         row.suspicious ?? [],
         row.traceId ?? null,
         row.reasoningTokens ?? 0,
+        row.tier?.tieredRoute ?? null,
+        row.tier?.tier ?? null,
+        row.tier?.scorer ?? null,
+        row.tier?.difficulty ?? null,
       ]);
       return result.rowCount === 1;
     },

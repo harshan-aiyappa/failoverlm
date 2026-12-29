@@ -68,8 +68,8 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ChatRequest } from "./api/chat-request.ts";
-import type { ChatHandler, ResponseSink } from "./api/server.ts";
-import { sendError } from "./api/server.ts";
+import type { ChatContext, ChatHandler, ResponseSink } from "./api/server.ts";
+import { sendError, TIER_HEADER, TIER_ROUTE_HEADER } from "./api/server.ts";
 import type { DialectName, Env, ResolvedTarget } from "./config.ts";
 import type { LogFields } from "./log.ts";
 import type { Hold, Money } from "./money/money.ts";
@@ -77,6 +77,7 @@ import type { LimitScope } from "./providers/dialect.ts";
 import { createRedactor } from "./security/redact.ts";
 import { suspicionsIn } from "./security/suspicious.ts";
 import { startAttempt } from "./routing/attempt.ts";
+import { chooseTier } from "./routing/difficulty/choose.ts";
 import type { OpenStream } from "./routing/attempt.ts";
 import type { CircuitBreaker } from "./routing/circuit-breaker.ts";
 import { continuationCandidates, continuationRequest, targetKey } from "./routing/continuation.ts";
@@ -195,16 +196,29 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
   const budget = options.retryBudget ?? createRetryBudget();
 
   return async (context) => {
-    const { route, res, signal, payer } = context;
+    const { res, signal, payer } = context;
     // Personal data is replaced before any provider sees it; the mapping lives only in this request
     // (or in the caller's run, if it brought a redactor: then the reply stays in placeholder form).
+    // A tiered route's two tiers agree on personalData (startup checks it), so this holds whichever is chosen.
     const ownRedactor = context.redactor === undefined;
-    const redactor = context.redactor ?? (route.personalData === "redact" ? createRedactor() : undefined);
+    const redactor = context.redactor ?? (context.route.personalData === "redact" ? createRedactor() : undefined);
     const messages = redactor === undefined ? context.request.messages : context.request.messages.map((message) => ({ ...message, content: redactor.redact(message.content) }));
     const untrusted = context.untrustedText ?? context.request.messages.filter((message) => message.role === "user").map((message) => message.content);
+    const parent = context.traced?.span;
+    // A tiered route picks its tier here: after redaction, before the first hold (ADR 0010). From here on
+    // `route` is the tier's own route, so failover, money and checks run on its chain as on any route.
+    const decision = context.route.difficulty === undefined ? undefined : chooseTier(context.route.difficulty, scoredText(context), context.tier);
+    const route = decision?.route ?? context.route;
+    if (decision !== undefined) {
+      res.setHeader(TIER_HEADER, decision.tier);
+      res.setHeader(TIER_ROUTE_HEADER, route.name);
+      meters().routeDecisions.add(1, { route: context.route.name, tier: decision.tier, scorer: decision.scorer });
+      parent?.setAttributes(asAttributes({ tier: decision.tier, tierRoute: route.name, scorer: decision.scorer, difficulty: decision.difficulty, scorerMs: decision.scorerMs }));
+    }
+    /** What the ledger records about the tier choice, on every row of this request. */
+    const tierChoice = decision === undefined ? undefined : { tieredRoute: context.route.name, tier: decision.tier, scorer: decision.scorer, ...(decision.difficulty !== undefined ? { difficulty: decision.difficulty } : {}) };
     const suspicious = [...new Set(untrusted.flatMap(suspicionsIn))];
     for (const flag of suspicious) meters().suspicious.add(1, { route: route.name, flag });
-    const parent = context.traced?.span;
     /** Every ledger row of this request points at its trace. */
     const traceId = traceIdOf(parent);
     // The route's output cap bounds every call, so a budget hold is a real worst case.
@@ -230,6 +244,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         model: target?.model,
         stream: streaming,
         prompt: context.prompt === undefined ? undefined : `${context.prompt.id}@${context.prompt.version}`,
+        ...(tierChoice !== undefined ? { tieredRoute: tierChoice.tieredRoute, tier: tierChoice.tier, scorer: tierChoice.scorer, difficulty: tierChoice.difficulty } : {}),
         outcome,
         totalMs: elapsed(),
         attempts,
@@ -342,6 +357,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
               ...(context.prompt !== undefined ? { prompt: context.prompt } : {}),
               ...(suspicious.length > 0 ? { suspicious } : {}),
               ...(traceId !== undefined ? { traceId } : {}),
+              ...(tierChoice !== undefined ? { tier: tierChoice } : {}),
             });
             if (reservation.status === "denied") {
               tried.push({ target, skipped: "budget", scope: reservation.scope, resetsAt: reservation.resetsAt });
@@ -963,4 +979,14 @@ function sendCompletion(
       ...(answer.failovers.length > 0 ? { failovers: answer.failovers } : {}),
     }),
   );
+}
+
+/**
+ * The text a tiered route's scorer reads: a prompt run's variables (its template is the same every time),
+ * else the last user message. The scorer sees placeholders where a provider would (design doc §5); a
+ * throwaway redactor makes them, so the request's own redaction counts stay as they are.
+ */
+function scoredText(context: ChatContext): string {
+  const text = context.untrustedText !== undefined ? context.untrustedText.join("\n") : (context.request.messages.findLast((message) => message.role === "user")?.content ?? "");
+  return context.route.personalData === "redact" ? createRedactor().redact(text) : text;
 }

@@ -26,7 +26,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { ChatRequest } from "../api/chat-request.ts";
-import type { MoneyConfig, ResolvedRoute, ResolvedTarget } from "../config.ts";
+import type { MoneyConfig, ResolvedRoute, ResolvedTarget, Tier } from "../config.ts";
 import type { Logger } from "../log.ts";
 import type { Usage } from "../usage.ts";
 import { estimateInputTokens, isTokenCount } from "../usage.ts";
@@ -57,6 +57,17 @@ export interface AttemptToReserve extends Payer {
   suspicious?: readonly string[];
   /** The request's trace (S7), so a ledger row leads to its spans. */
   traceId?: string;
+  /** On a tiered route: the name the caller used and how its tier was chosen (ADR 0010). `route` is the tier's own route. */
+  tier?: TierChoice;
+}
+
+/** How a tiered route's tier was chosen, as every ledger row of the request records it. */
+export interface TierChoice {
+  tieredRoute: string;
+  tier: Tier;
+  scorer: string;
+  /** The score, when a scorer ran. */
+  difficulty?: number;
 }
 
 export interface AttemptResult {
@@ -198,6 +209,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               ...(attempt.keyId !== undefined ? { keyId: attempt.keyId } : {}),
               ...(attempt.suspicious !== undefined && attempt.suspicious.length > 0 ? { suspicious: attempt.suspicious } : {}),
               ...(attempt.traceId !== undefined ? { traceId: attempt.traceId } : {}),
+              ...(attempt.tier !== undefined ? { tier: attempt.tier } : {}),
               inputTokens: usage.inputTokens,
               outputTokens: usage.outputTokens,
               ...(usage.reasoningTokens !== undefined ? { reasoningTokens: usage.reasoningTokens } : {}),
@@ -246,5 +258,12 @@ function errorName(error: unknown): string {
 }
 
 function flatten(row: AttemptRow): Record<string, string | number | undefined> {
-  return { ...row, startedAt: row.startedAt.toISOString(), endedAt: row.endedAt.toISOString(), suspicious: row.suspicious?.join(",") };
+  const { tier, ...rest } = row;
+  return {
+    ...rest,
+    startedAt: row.startedAt.toISOString(),
+    endedAt: row.endedAt.toISOString(),
+    suspicious: row.suspicious?.join(","),
+    ...(tier !== undefined ? { tieredRoute: tier.tieredRoute, tier: tier.tier, scorer: tier.scorer, difficulty: tier.difficulty } : {}),
+  };
 }

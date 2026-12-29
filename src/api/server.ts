@@ -39,6 +39,7 @@ import type { Payer } from "../money/money.ts";
 import type { PromptRegistry } from "../prompts/registry.ts";
 import { selectPrompt } from "../prompts/registry.ts";
 import type { PromptRunHandler } from "../prompts/runner.ts";
+import type { PresetTier } from "../routing/difficulty/choose.ts";
 import type { KeyAuth, TenantKey } from "../security/keys.ts";
 import type { RateLimiter } from "../security/rate-limit.ts";
 import type { Redactor } from "../security/redact.ts";
@@ -80,6 +81,11 @@ export interface ChatContext {
    * caller restores the values after them. Without it, the route's personalData setting decides.
    */
   redactor?: Redactor;
+  /**
+   * On a tiered route: a tier already chosen, by the caller's x-failoverlm-tier header (checked here
+   * against the route and the key) or by a prompt run's repair. Without it the scorer chooses.
+   */
+  tier?: PresetTier;
   res: ResponseSink;
   /** Aborts when the client disconnects. */
   signal: AbortSignal;
@@ -117,6 +123,12 @@ const CLIENT_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
  */
 export const TENANT_HEADER = "x-failoverlm-tenant";
 export const FEATURE_HEADER = "x-failoverlm-feature";
+/**
+ * On a tiered route (ADR 0010): in a response, the tier chosen and its route; in a request, the tier the
+ * caller picks, honoured only where the route allows overrides and the key was made with --choose-tier.
+ */
+export const TIER_HEADER = "x-failoverlm-tier";
+export const TIER_ROUTE_HEADER = "x-failoverlm-route";
 const PAYER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Per server: requests not yet fully done, and who is waiting for none to be left (see whenIdle). */
@@ -257,15 +269,17 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
         return sendError(res, 400, "invalid_request_error", "body is not valid JSON");
       }
 
-      let dispatch: (payer: Payer, signal: AbortSignal) => Promise<void>;
+      let dispatch: (payer: Payer, signal: AbortSignal, tier: PresetTier | undefined) => Promise<void>;
+      let resolved: ResolvedRoute;
       if (kind === "chat") {
         const parsed = parseChatRequest(json);
         if (!parsed.ok) return sendError(res, 400, "invalid_request_error", parsed.message, parsed.param);
         const route = resolveRoute(config, parsed.request.model);
         if (route === undefined) return unknownRoute(parsed.request.model, "model");
         routeName = route.name;
+        resolved = route;
         span.setAttributes({ "failoverlm.route": route.name, "gen_ai.request.model": parsed.request.model, "failoverlm.stream": parsed.request.stream === true });
-        dispatch = (payer, signal) => chat({ requestId, request: parsed.request, route, payer, res, signal, log, traced: own });
+        dispatch = (payer, signal, tier) => chat({ requestId, request: parsed.request, route, payer, ...(tier !== undefined ? { tier } : {}), res, signal, log, traced: own });
       } else {
         const parsed = parsePromptRun(json);
         if (!parsed.ok) return sendError(res, 400, "invalid_request_error", parsed.message, parsed.param);
@@ -273,6 +287,7 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
         const route = resolveRoute(config, request.route);
         if (route === undefined) return unknownRoute(request.route, "route");
         routeName = route.name;
+        resolved = route;
         span.setAttribute("failoverlm.route", route.name);
         const registered = prompts as NonNullable<typeof prompts>;
         // A canary is chosen per caller when keys are on (checkpoint 2), so one caller sees one version.
@@ -282,7 +297,7 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
           ...(key !== undefined ? { caller: key.id } : {}),
         });
         if (!selected.ok) return sendError(res, selected.code === "prompt_retired" ? 410 : 404, "invalid_request_error", selected.message, "prompt", selected.code);
-        dispatch = (payer, signal) =>
+        dispatch = (payer, signal, tier) =>
           registered.run({
             requestId,
             prompt: selected.prompt,
@@ -290,6 +305,7 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
             route,
             variables: request.variables,
             payer,
+            ...(tier !== undefined ? { tier: tier.tier } : {}),
             res,
             signal,
             log,
@@ -300,6 +316,8 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
       if (key !== undefined && key.routes !== null && !key.routes.includes(routeName ?? "")) {
         return sendError(res, 403, "permission_error", `this key may not use route "${routeName ?? ""}"`, kind === "chat" ? "model" : "route", "route_not_allowed");
       }
+      const tier = chosenTier(resolved);
+      if (typeof tier === "object" && "status" in tier) return sendError(res, tier.status, tier.status === 400 ? "invalid_request_error" : "permission_error", tier.message, undefined, tier.code);
       let payer = payerOf(req);
       if (typeof payer === "string") return sendError(res, 400, "invalid_request_error", payer, undefined, "invalid_payer");
       if (key !== undefined) {
@@ -319,7 +337,21 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
       res.on("close", () => {
         if (!res.writableFinished) clientGone.abort();
       });
-      await dispatch(payer, clientGone.signal);
+      await dispatch(payer, clientGone.signal, tier);
+    }
+
+    /**
+     * The tier the caller picked with x-failoverlm-tier, if any: allowed only on a tiered route that lets
+     * callers override, and (with keys on) only for a key made with --choose-tier (ADR 0010, decision 6).
+     */
+    function chosenTier(route: ResolvedRoute): PresetTier | undefined | { status: 400 | 403; message: string; code: string } {
+      const header = req.headers[TIER_HEADER];
+      if (header === undefined) return undefined;
+      if (header !== "fast" && header !== "strong") return { status: 400, message: `${TIER_HEADER} must be "fast" or "strong"`, code: "invalid_tier" };
+      if (route.difficulty === undefined) return { status: 400, message: `route "${route.name}" has no tiers; leave out ${TIER_HEADER}`, code: "route_not_tiered" };
+      if (!route.difficulty.override) return { status: 403, message: `route "${route.name}" doesn't let callers pick the tier`, code: "tier_override_off" };
+      if (key !== undefined && !key.mayChooseTier) return { status: 403, message: `this key may not pick the tier (keys made with --choose-tier may)`, code: "tier_not_allowed" };
+      return { tier: header, by: "override" };
     }
 
     /** A key limited to some routes learns only about those (checkpoint 2). */

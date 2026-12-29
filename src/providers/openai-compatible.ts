@@ -43,6 +43,9 @@ export function buildUpstreamCall(target: ResolvedTarget, request: ChatRequest, 
   for (const name of FORWARDED_PARAMETERS) {
     if (request[name] !== undefined) body[name] = request[name];
   }
+  // The target's setting, never the caller's (ADR 0010, decision 10). Checked against Ollama, where
+  // "none" turns Qwen3's thinking off (D0); other OpenAI-compatible providers aren't checked yet.
+  if (target.reasoning !== undefined) body.reasoning_effort = target.reasoning;
 
   return {
     url: `${target.provider.baseUrl.replace(/\/+$/, "")}/chat/completions`,
