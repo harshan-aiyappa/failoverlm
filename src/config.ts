@@ -173,9 +173,9 @@ const MoneySchema = z.strictObject({
 
 /**
  * The MCP tools built so far, in the order every tools/list shows them (ADR 0011, decision 4).
- * `ask` joins in slice M2 and one `prompt.<id>` per pinned prompt in M3.
+ * One `prompt.<id>` per pinned prompt joins in slice M3.
  */
-export const MCP_TOOLS = ["list_routes", "budget_status"] as const;
+export const MCP_TOOLS = ["list_routes", "budget_status", "ask"] as const;
 export type McpToolName = (typeof MCP_TOOLS)[number];
 
 const McpSchema = z.strictObject({

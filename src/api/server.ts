@@ -88,12 +88,24 @@ export interface ChatContext {
    * against the route and the key) or by a prompt run's repair. Without it the scorer chooses.
    */
   tier?: PresetTier;
+  /** How the request came in, when not over the HTTP API: `mcp:<tool>`, recorded on every ledger row (ADR 0011). */
+  via?: string;
+  /** Filled in by the chat handler before it returns, for a caller that reads no HTTP response of its own (MCP's ask). */
+  tally?: ChatTally;
   res: ResponseSink;
   /** Aborts when the client disconnects. */
   signal: AbortSignal;
   log: Logger;
   /** The parent for this handler's spans, and where it says how the request ended (S7). */
   traced?: Traced;
+}
+
+/** What a chat request used, as its handler counted it. */
+export interface ChatTally {
+  /** Calls sent upstream, retries and continuations included. */
+  attempts: number;
+  /** What its attempts counted against the budget, in micro-dollars on the budget basis (0 with budgets off). */
+  spentMicros: number;
 }
 
 export type ChatHandler = (context: ChatContext) => Promise<void>;
@@ -134,7 +146,8 @@ export const FEATURE_HEADER = "x-failoverlm-feature";
  */
 export const TIER_HEADER = "x-failoverlm-tier";
 export const TIER_ROUTE_HEADER = "x-failoverlm-route";
-const PAYER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+/** A tenant or feature name. */
+export const PAYER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Per server: requests not yet fully done, and who is waiting for none to be left (see whenIdle). */
 const inFlight = new WeakMap<Server, { count: number; waiters: (() => void)[] }>();
@@ -394,8 +407,9 @@ export function createGatewayServer({ config, chat, log, prompts, auth, mcp }: G
       res.on("close", () => {
         if (!res.writableFinished) clientGone.abort();
       });
-      const exchange = await endpoint.handle({ req, res, raw, caller: { ...(key !== undefined ? { key } : {}), payer }, signal: clientGone.signal });
+      const exchange = await endpoint.handle({ req, res, raw, caller: { ...(key !== undefined ? { key } : {}), payer }, requestId, signal: clientGone.signal, span: own.span });
       own.outcome = exchange.outcome;
+      if (exchange.route !== undefined) routeName = exchange.route;
       own.span.setAttributes({
         "mcp.protocol.version": typeof req.headers["mcp-protocol-version"] === "string" ? req.headers["mcp-protocol-version"].slice(0, 20) : "none",
         ...(exchange.method !== undefined ? { "mcp.method.name": exchange.method } : {}),

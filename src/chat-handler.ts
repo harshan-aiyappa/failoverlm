@@ -236,6 +236,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     /** Called once, as the request ends: the log line, and the outcome and a summary for the span above. */
     const trace = (outcome: Outcome, target: ResolvedTarget | undefined, fields: LogFields = {}) => {
       if (context.traced !== undefined) context.traced.outcome = outcome;
+      if (context.tally !== undefined) context.tally.attempts = attempts;
       parent?.addEvent("failoverlm.chat", asAttributes({ outcome, attempts, model: target?.model, ...securityFields(), ...fields }));
       context.log("chat", {
         requestId: context.requestId,
@@ -278,6 +279,11 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         result,
         ...fields,
       });
+    };
+    /** Writes an attempt's row and settles its hold, counting what it spent for a caller that asked (MCP's ask). */
+    const settleHold = async (hold: Hold | undefined, result: Parameters<Hold["settle"]>[0]) => {
+      const spent = (await hold?.settle(result)) ?? 0;
+      if (context.tally !== undefined) context.tally.spentMicros += spent;
     };
     /** Reports a call the breaker let through. Neutral results are only reported for a probe, which must be resolved. */
     const report = (target: ResolvedTarget, breaker: CircuitBreaker, probe: boolean, result: "success" | "failure" | "neutral", probeVerdict: "success" | "failure") => {
@@ -358,6 +364,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
               ...(suspicious.length > 0 ? { suspicious } : {}),
               ...(traceId !== undefined ? { traceId } : {}),
               ...(tierChoice !== undefined ? { tier: tierChoice } : {}),
+              ...(context.via !== undefined ? { via: context.via } : {}),
             });
             if (reservation.status === "denied") {
               tried.push({ target, skipped: "budget", scope: reservation.scope, resetsAt: reservation.resetsAt });
@@ -404,7 +411,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           const refusalIsAnswer = start.status === "refused" && route.onRefusal === "stop";
           if (start.status === "failed" && start.failure.kind === "first_token_timeout") {
             // The provider had the request and may bill its input: an estimated, input-only row.
-            await hold?.settle({ usage: { inputTokens: estimateInputTokens(sent.messages), outputTokens: 0, estimated: true }, outcome: "broken", detail: "first_token_timeout" });
+            await settleHold(hold, { usage: { inputTokens: estimateInputTokens(sent.messages), outputTokens: 0, estimated: true }, outcome: "broken", detail: "first_token_timeout" });
           } else if (start.status !== "answering" && !refusalIsAnswer) {
             await hold?.release(); // no answer, no cost
           }
@@ -727,7 +734,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       usages.push(result.usage);
       const { target, breaker, probe, hold } = current;
       const settle = () =>
-        hold?.settle({
+        settleHold(hold, {
           usage: result.usage,
           outcome: result.kind === "finished" ? "ok" : result.kind,
           detail: result.kind === "finished" ? result.finishReason : result.kind === "broken" ? result.outcome : "client_closed",

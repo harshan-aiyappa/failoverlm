@@ -118,6 +118,16 @@ describe("the ledger in Postgres", { skip }, () => {
     ]);
   });
 
+  it("records how the request came in (v1.1): http unless it says mcp:<tool>, and nothing else", async () => {
+    const viaMcp = row({ via: "mcp:ask" });
+    const viaHttp = row();
+    for (const each of [viaMcp, viaHttp]) await ledger.record(each);
+    const { rows } = await admin.query(`select via from ${SCHEMA}.attempts where attempt_id = any($1) order by via`, [[viaMcp.attemptId, viaHttp.attemptId]]);
+    assert.deepEqual(rows, [{ via: "http" }, { via: "mcp:ask" }]);
+    await assert.rejects(ledger.record(row({ via: "carrier pigeon" })));
+    await assert.rejects(ledger.record(row({ via: "mcp:" })));
+  });
+
   it("records reasoning tokens, 0 when a provider doesn't say; the never-written cached column is gone (checkpoint 2)", async () => {
     const thinking = row({ outputTokens: 400, reasoningTokens: 300 });
     await ledger.record(thinking);
@@ -140,7 +150,7 @@ describe("the ledger in Postgres", { skip }, () => {
       const columns = await admin.query("select column_name from information_schema.columns where table_schema = $1 and table_name = 'attempts'", [OLD]);
       const names = columns.rows.map((column: { column_name: string }) => column.column_name);
       assert.ok(!names.includes("cached_tokens"));
-      assert.ok(names.includes("key_id") && names.includes("suspicious"));
+      assert.ok(names.includes("key_id") && names.includes("suspicious") && names.includes("via"));
       assert.deepEqual(await old.registerPrices([{ id: "p", inputMicrosPerMTok: 1, outputMicrosPerMTok: 2 }]), [], "the prices table was made too");
     } finally {
       await old.close();

@@ -161,7 +161,7 @@ let mcp: McpEndpoint | undefined;
 if (config.mcp?.enabled === true) {
   try {
     const lock = JSON.parse(await readFile(`${root}${TOOLS_LOCK_FILE}`, "utf8")) as Record<string, string>;
-    mcp = await createMcpEndpoint({ config, ...(money !== undefined ? { money } : {}), log, lock, maxBodyBytes: MAX_BODY_BYTES });
+    mcp = await createMcpEndpoint({ config, chat, ...(money !== undefined ? { money } : {}), log, lock, maxBodyBytes: MAX_BODY_BYTES });
   } catch (error) {
     console.error(error instanceof McpLockError ? error.message : `MCP can't start: ${error instanceof Error ? error.message : "unknown error"}`);
     process.exit(1);

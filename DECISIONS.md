@@ -197,4 +197,7 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
   decisions are in the ADR's "What M1 built": MCP off unless the config has an `"mcp"` block, a separate MCP rate
   per key (60 a minute by default), browser origins on an allow list, a tool list per key (`--tools`), 2025-era
   clients refused, and every MCP method but `tools/call` excluded from the SLI.
+- **M2 built the same day** (`ask`, ledger `via`, cancellation by closing the connection, attempt spans under
+  `POST /mcp`; ADR 0011, "What M2 built"). One choice waits for Harshan: a caller's `traceparent` in `_meta` is
+  recorded as a span link, not as the parent, to keep ADR 0007 decision 9 (incoming traceparents aren't trusted).
 

@@ -59,6 +59,8 @@ export interface AttemptToReserve extends Payer {
   traceId?: string;
   /** On a tiered route: the name the caller used and how its tier was chosen (ADR 0010). `route` is the tier's own route. */
   tier?: TierChoice;
+  /** How the request came in, when not over the HTTP API: `mcp:<tool>` (ADR 0011). */
+  via?: string;
 }
 
 /** How a tiered route's tier was chosen, as every ledger row of the request records it. */
@@ -80,8 +82,11 @@ export interface AttemptResult {
 export interface Hold {
   attemptId: string;
   micros: number;
-  /** Records the attempt in the ledger, then settles its hold. Never throws. */
-  settle(result: AttemptResult): Promise<void>;
+  /**
+   * Records the attempt in the ledger, then settles its hold. Never throws. Resolves to what the attempt
+   * counted against the budget, in micro-dollars on the budget basis (0 if it was already settled or released).
+   */
+  settle(result: AttemptResult): Promise<number>;
   /** The attempt got no answer: frees the hold, writes no row. Never throws. */
   release(): Promise<void>;
 }
@@ -239,7 +244,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
             await settleCounters(0, "release");
           },
           async settle({ usage: reported, outcome, detail }) {
-            if (done) return;
+            if (done) return 0;
             done = true;
             // The parsers drop counts they can't trust, so this shouldn't happen. If one ever gets through, it's
             // billed at this hold's worst case (what the tenant already agreed to), marked estimated and logged:
@@ -266,6 +271,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               ...(attempt.suspicious !== undefined && attempt.suspicious.length > 0 ? { suspicious: attempt.suspicious } : {}),
               ...(attempt.traceId !== undefined ? { traceId: attempt.traceId } : {}),
               ...(attempt.tier !== undefined ? { tier: attempt.tier } : {}),
+              ...(attempt.via !== undefined ? { via: attempt.via } : {}),
               inputTokens: usage.inputTokens,
               outputTokens: usage.outputTokens,
               ...(usage.reasoningTokens !== undefined ? { reasoningTokens: usage.reasoningTokens } : {}),
@@ -297,6 +303,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
             // Spend velocity on the budget's basis. No tenant label: per-tenant spend is the ledger's job.
             meters().cost.add(counted, { route: route.name, provider: target.providerName, model: target.model, basis: config.budgetBasis });
             await settleCounters(counted, "settle");
+            return counted;
           },
         },
       };

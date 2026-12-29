@@ -50,6 +50,8 @@ export interface AttemptRow {
   traceId?: string;
   /** On a tiered route (v1.1): the name the caller used, the tier, and how it was chosen. `route` is the tier's own route. */
   tier?: TierChoice;
+  /** How the request came in (v1.1): `mcp:<tool>`; absent means the HTTP API, written as `http`. */
+  via?: string;
   inputTokens: number;
   outputTokens: number;
   /** How many of the output tokens were thinking, when the provider said. */
@@ -162,6 +164,9 @@ alter table attempts add column if not exists tiered_route text;
 alter table attempts add column if not exists tier text check (tier in ('fast', 'strong'));
 alter table attempts add column if not exists scorer text;
 alter table attempts add column if not exists difficulty double precision;
+-- Tools over MCP (v1.1, ADR 0011): how the request came in. Rows from before it came over HTTP.
+alter table attempts add column if not exists via text not null default 'http'
+  check (via = 'http' or via ~ '^mcp:[a-z][a-z0-9_.-]{0,80}$');
 
 create table if not exists prices (
   price_id               text primary key,
@@ -184,9 +189,9 @@ insert into attempts (
   attempt_id, request_id, attempt_no, tenant_id, feature, route, provider, model,
   input_tokens, output_tokens, usage_source, price_id, cost_micros, shadow_price_id, shadow_micros,
   budget_basis, budget_day, hold_micros, outcome, detail, started_at, ended_at, prompt_id, prompt_version,
-  key_id, suspicious, trace_id, reasoning_tokens, tiered_route, tier, scorer, difficulty
+  key_id, suspicious, trace_id, reasoning_tokens, tiered_route, tier, scorer, difficulty, via
 ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28,
-  $29, $30, $31, $32)
+  $29, $30, $31, $32, $33)
 on conflict (attempt_id) do nothing
 `;
 
@@ -252,6 +257,7 @@ export function createPostgresLedger({ url, schema = "public", statementTimeoutM
         row.tier?.tier ?? null,
         row.tier?.scorer ?? null,
         row.tier?.difficulty ?? null,
+        row.via ?? "http",
       ]);
       return result.rowCount === 1;
     },

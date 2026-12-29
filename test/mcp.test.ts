@@ -81,7 +81,7 @@ describe("tools over MCP (M1)", () => {
     store = createMemoryBudgetStore();
     const money = createMoney({ config: config.money as MoneyConfig, store, ledger: createMemoryLedger(), log, now: () => Date.parse("2026-12-29T10:00:00Z") });
     const chat = createChatHandler({ env: {}, health: createHealth(), random: () => 0, money });
-    const mcp = await createMcpEndpoint({ config, money, log, lock: await lockFile(), maxBodyBytes: MAX_BODY_BYTES });
+    const mcp = await createMcpEndpoint({ config, chat, money, log, lock: await lockFile(), maxBodyBytes: MAX_BODY_BYTES });
     gateway = createGatewayServer({ config, log, chat, auth: { keys: createKeyAuth({ store: keyStore, cacheMs: 0 }), limiter: createRateLimiter() }, mcp });
     gateway.listen(0, "127.0.0.1");
     await once(gateway, "listening");
@@ -208,7 +208,7 @@ describe("tools over MCP (M1)", () => {
   });
 
   it("lists the tools this key may see, in a fixed order", async () => {
-    assert.deepEqual(toolNames(await rpc("tools/list")), ["list_routes", "budget_status"]);
+    assert.deepEqual(toolNames(await rpc("tools/list")), ["list_routes", "budget_status", "ask"]);
     assert.deepEqual(toolNames(await rpc("tools/list", {}, { key: keys.listOnly })), ["list_routes"]);
     const [listRoutes] = (await rpc("tools/list")).body.result?.tools as { name: string; annotations: unknown; inputSchema: unknown }[];
     assert.deepEqual(listRoutes?.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
@@ -304,18 +304,20 @@ describe("MCP config and the tools lock", () => {
 
   it("serves every built tool that can work: budget_status only with money", () => {
     const keyless = { payer: { tenant: "default", feature: "unspecified" } };
-    assert.deepEqual(visibleTools(parseConfig({ providers, routes, mcp: {} }, ENV), keyless), ["list_routes"]);
+    assert.deepEqual(visibleTools(parseConfig({ providers, routes, mcp: {} }, ENV), keyless), ["list_routes", "ask"]);
     const scoped = { ...keyless, key: { tools: ["budget_status", "ask"] } as TenantKey };
     const money = { shadowPrice: { id: "ref", inputMicrosPerMTok: 1, outputMicrosPerMTok: 1 }, tenants: {} };
     const prices = { "local/m": { id: "free", inputMicrosPerMTok: 0, outputMicrosPerMTok: 0 } };
-    assert.deepEqual(visibleTools(parseConfig({ providers, routes, prices, money, mcp: {} }, ENV), keyless), ["list_routes", "budget_status"]);
-    assert.deepEqual(visibleTools(parseConfig({ providers, routes, prices, money, mcp: {} }, ENV), scoped), ["budget_status"]);
+    assert.deepEqual(visibleTools(parseConfig({ providers, routes, prices, money, mcp: {} }, ENV), keyless), ["list_routes", "budget_status", "ask"]);
+    assert.deepEqual(visibleTools(parseConfig({ providers, routes, prices, money, mcp: {} }, ENV), scoped), ["budget_status", "ask"]);
+    // The config can serve fewer, and a key's list can't add one the config doesn't serve.
+    assert.deepEqual(visibleTools(parseConfig({ providers, routes, prices, money, mcp: { tools: ["list_routes", "budget_status"] } }, ENV), scoped), ["budget_status"]);
   });
 
   it("refuses budget_status without money, a tool listed twice, a tool not built, and an origin with a path", () => {
     assert.deepEqual(problems({ mcp: { tools: ["budget_status"] } }), ["mcp.tools: budget_status needs money (budgets are off, so there is nothing to report)"]);
     assert.deepEqual(problems({ mcp: { tools: ["list_routes", "list_routes"] } }), ["mcp.tools: list_routes listed twice"]);
-    assert.equal(problems({ mcp: { tools: ["ask"] } }).length, 1);
+    assert.equal(problems({ mcp: { tools: ["cost_report"] } }).length, 1);
     assert.deepEqual(problems({ mcp: { allowedOrigins: ["http://localhost:5173/app"] } }), ['mcp.allowedOrigins: "http://localhost:5173/app" is not an origin; give scheme, host and port only, like "http://localhost:5173"']);
   });
 
@@ -330,7 +332,7 @@ describe("MCP config and the tools lock", () => {
   it("won't start with a definition the lock doesn't know", async () => {
     const lock = { ...(await lockFile()), list_routes: "0".repeat(64) };
     const config = parseConfig({ providers, routes, mcp: {} }, ENV);
-    await assert.rejects(createMcpEndpoint({ config, log: memoryLogger(), lock, maxBodyBytes: MAX_BODY_BYTES }), (error: unknown) => {
+    await assert.rejects(createMcpEndpoint({ config, chat: async () => {}, log: memoryLogger(), lock, maxBodyBytes: MAX_BODY_BYTES }), (error: unknown) => {
       assert.ok(error instanceof McpLockError);
       assert.deepEqual(error.problems, ["list_routes changed since tools.lock.json was written", "review the change, then run npm run tools:lock"]);
       return true;

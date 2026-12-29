@@ -281,10 +281,12 @@ through it. Callers can't pick the tier unless the route sets `"override": true`
 ([ADR 0010](docs/decisions/0010-routing-by-difficulty.md)).
 
 **Tools over MCP (v1.1, in progress).** With an `"mcp": {}` block in the config, `POST /mcp` serves MCP clients
-that speak the 2026-07-28 revision; 2025-era clients are refused with a reply naming it. Two read-only tools so
-far: `list_routes` (the routes your key may use) and `budget_status` (what your tenant has left today); `ask` and
-`prompt.<id>` come next. A client signs in with a tenant key as its bearer token, checked exactly as on the chat
-API, so **a key given to an MCP client is a spending grant**; there is no OAuth sign-in. A key made with
+that speak the 2026-07-28 revision; 2025-era clients are refused with a reply naming it. Three tools so far:
+`list_routes` (the routes your key may use), `budget_status` (what your tenant has left today) and `ask` (a chat
+through one of your routes, answered whole, with the model, attempts, failovers, tokens and cost); `prompt.<id>`
+comes next. `ask` is the chat API underneath: the same failover, budget holds, redaction and ledger rows, marked
+`via: mcp:ask`. A client signs in with a tenant key as its bearer token, checked exactly as on the chat API, so
+**a key given to an MCP client is a spending grant**; there is no OAuth sign-in. A key made with
 `--tools list_routes` sees only that tool. Browsers may call only from `mcp.allowedOrigins`, and MCP beyond
 loopback needs keys. Tool definitions are locked in `tools.lock.json`, which the gateway checks at startup
 ([ADR 0011](docs/decisions/0011-tools-over-mcp.md)).

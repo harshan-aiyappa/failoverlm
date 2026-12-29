@@ -13,7 +13,8 @@
 import { createHash } from "node:crypto";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { MCP_TOOLS } from "../config.ts";
-import { registerTool } from "./tools.ts";
+import { registerTools } from "./tools.ts";
+import type { ToolResult } from "./tools.ts";
 
 export const TOOLS_LOCK_FILE = "tools.lock.json";
 
@@ -35,7 +36,8 @@ export async function toolDefinitions(): Promise<Record<string, unknown>[]> {
   const handler = createMcpHandler(
     () => {
       const server = new McpServer({ name: "failoverlm-lock", version: "0" }, { capabilities: { tools: { listChanged: false } }, logger: silent });
-      for (const tool of MCP_TOOLS) registerTool(server, tool, async () => ({ content: [], isError: true }));
+      const refuse = async (): Promise<ToolResult> => ({ content: [], isError: true });
+      registerTools(server, MCP_TOOLS, { list_routes: refuse, budget_status: refuse, ask: refuse });
       return server;
     },
     { legacy: "reject", responseMode: "json", logger: silent },
