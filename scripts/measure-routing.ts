@@ -18,11 +18,11 @@
  *   "Answer: <number>" (scripts/evals/answers.ts).
  * - Each tier gets the output room it needs. The fast tier keeps the prompt's
  *   own 150 tokens for tickets and has 512 for maths. The strong tier is a
- *   thinking model: Ollama counts its thinking inside max_tokens, and the
- *   gateway doesn't yet see thinking as a sign of life (found in D0, fixed in
- *   D1), so it gets 3,584 tokens and a 5-minute first-token limit. 3,584
- *   because Ollama runs it with a 4,096-token context by default, and the
- *   prompt has to fit beside the answer.
+ *   thinking model: Ollama counts its thinking inside max_tokens, and v1 has no
+ *   way to turn thinking down per target (D1 adds one, ADR 0010 decision 10),
+ *   so it gets 3,584 tokens and a 5-minute first-token limit. 3,584 because
+ *   Ollama runs it with a 4,096-token context by default, and the prompt has to
+ *   fit beside the answer.
  * - The fast tier runs first on every item, then the strong tier, so Ollama
  *   doesn't swap models between requests. Each result is appended as it lands,
  *   and --resume skips what is already there.

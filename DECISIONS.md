@@ -184,3 +184,10 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
     hand-written JSON-RPC; (12) tenant keys as bearer tokens, OAuth later; (13) `list_routes`, `budget_status`,
     `ask`, `prompt.<id>`, with `cost_report` later; (14) `ask` not streamed; (15) Streamable HTTP plus a stdio
     bridge; (16) difficulty routing is built first.
+- **ADR 0010 decisions 10 and 11 approved** (Harshan), from what slice D0 measured. (10) A target may set
+  `reasoning` (`none`, `low`, `medium`, `high`), sent as `reasoning_effort`, because thinking counts inside
+  `max_tokens` and a prompt's small cap was spent on thinking alone. (11) A local embedder only, warmed at
+  startup and kept loaded; a multilingual one measured in D2; non-English text scored by the heuristic until
+  then. Decision 10 was first written as also making reasoning chunks a sign of life; the parser has done that
+  since checkpoint 2, so the record was corrected the same day.
+
