@@ -9,6 +9,7 @@
 **Updated:** 28 Dec 2026, after the fifth batch (motion and performance, QA report §18.6): the open findings, the risks, the test counts and the load numbers.
 **Updated:** 28 Dec 2026, after the bento Overview (F-28, QA report §19): the feature table, the pending tasks, the test counts and the next steps.
 **Updated:** 29 Dec 2026, after Harshan's scope decisions, the commit rewrite (F-25) and the second review round (QA report §20): the scope, the commits, the feature table, the reviews, the pending tasks, the risks, the test counts and the next steps.
+**Updated:** 29 Dec 2026, after a check against real providers (`docs/measurements/2026-12-29-live-providers.md`): §5.2.
 
 **Method.** Every fact below was checked for the audit or for the update, not copied from an earlier report:
 - `git` on the repository and its worktrees;
@@ -24,6 +25,7 @@ Where something comes only from an earlier record, it says so.
 - **All 13 P1 review findings were fixed and verified**, each with a regression test and before and after numbers. The console also has a Content-Security-Policy, a CI job (not yet run on GitHub), and its first Firefox and WebKit runs. Those runs found two more bugs, and a review of the change found a third; all three are fixed. All of it is in the commit that adds this update.
 - **23 Dec: the four real-backend tests pass** (F-09, F-10, F-11, F-19): keys switched on, gateway and Prometheus outages, budget exhaustion and a breaker trip, each through the console against the real gateway. They found 4 bugs, all fixed with tests (QA report §17): Budgets counted skipped attempts as refused requests, and three wording bugs in the playground's refusals and the outage states.
 - **29 Dec:** Harshan set v1.1's scope: all three parts (this console, routing by task difficulty, and tools over MCP), with the blocked console pages shipping as known gaps. The branch was rewritten so no commit names a local tool file (F-25). The three UI reviews were held again; their 35 new findings, and BUG-27 from the full run, are fixed (QA report §20).
+- **29 Dec, real providers:** five requests through the release gateway to Ollama, Gemini and OpenRouter all got full answers. Gemini answered directly. OpenRouter's free models gave two 429s and an empty answer, and a made-up key got a 401; each time the next target took over before the first token ([record](docs/measurements/2026-12-29-live-providers.md)).
 - Nothing was pushed, merged, tagged or deployed. No GitHub setting changed.
 
 ---
@@ -315,6 +317,7 @@ Each review ran read-only on the code and screenshots of the afternoon. All thre
 
   The key builder itself uses no fixture.
 - **Traffic:** synthetic only, from `traffic.mjs` and the playground. No real provider was called, so no number here is production evidence.
+- **Real providers, separately (29 Dec):** the gateway the console reads was checked against Ollama, Gemini and OpenRouter: a rate limit, a rejected key and an empty answer each ended in a fallback that answered, logged as such ([record](docs/measurements/2026-12-29-live-providers.md)). That run fed no console page.
 
 ### 5.3 The six tests that failed at the audit: all fixed
 
