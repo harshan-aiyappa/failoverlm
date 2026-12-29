@@ -91,7 +91,7 @@ function Frame({ pending = false, stale = false, children }: { pending?: boolean
 
 export function NotConnected({ reason, howToConnect }: { reason: string; howToConnect?: string }) {
   return (
-    <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed bg-muted/30 p-4 text-sm">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed bg-card p-4 text-sm">
       <p className="flex items-center gap-2 font-medium">
         <PlugZap aria-hidden="true" className="size-4 text-muted-foreground" />
         {reason}

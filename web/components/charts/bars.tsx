@@ -20,9 +20,12 @@ export interface Bar {
   key?: string;
 }
 
-/** Room for bar labels: 210 px, or 40% of a narrower chart. 0 (not measured yet) counts as wide. */
+/**
+ * Room for bar labels: 40% of a phone-width chart, half of a wider one, at most 280 px, so a desktop
+ * label reads whole instead of cutting off beside empty space. 0 (not measured yet) gets 210 px.
+ */
 export function labelWidth(chartWidth: number): number {
-  return chartWidth <= 0 ? 210 : Math.min(210, Math.round(chartWidth * 0.4));
+  return chartWidth <= 0 ? 210 : Math.min(280, Math.round(chartWidth * (chartWidth < 480 ? 0.4 : 0.5)));
 }
 
 /**

@@ -121,7 +121,7 @@ export function BudgetsView() {
                   {c.money.budgets.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Prices are set, but no tenant has a cap: spend is counted and nothing is refused.</p>
                   ) : (
-                    <DataTable columns={columns} data={capRows(c.money)} label="Budget caps" searchLabel="Search tenants and features" pageSize={10} />
+                    <DataTable columns={columns} data={capRows(c.money)} label="Budget caps" noun={["cap", "caps"]} searchLabel="Search tenants and features" pageSize={10} />
                   )}
                 </div>
               )
@@ -144,7 +144,7 @@ export function BudgetsView() {
       </div>
       <section aria-labelledby="refusals" className="mt-6">
         <h2 id="refusals" className="mb-3 font-mono text-[11px] tracking-[0.08em] text-muted-foreground uppercase">
-          Refused for budget, in the window
+          Spend today, and refusals in the window
         </h2>
         <DataState query={metrics} skeleton={<Refusals range={range} />}>
           {(m, meta) => <Refusals range={range} m={m} meta={meta} smallestCapMicros={config.data?.state === "ok" ? smallestCap(config.data.data.money) : null} />}

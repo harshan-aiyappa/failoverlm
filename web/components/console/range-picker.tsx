@@ -1,5 +1,6 @@
 "use client";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
+import { memo } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RANGES, type Range } from "@/lib/contracts";
 
@@ -17,7 +18,18 @@ export function useRange(): [Range, (range: Range) => void] {
   return [range, (next) => void setRange(next)];
 }
 
-export function RangePicker() {
+/** Pages whose numbers follow the picker. A link between two of them keeps the window, so following
+ *  Overview → Routing to explain a spike shows the same counts. */
+const RANGE_PAGES = new Set(["/", "/providers", "/routing", "/usage", "/budgets"]);
+
+/** Turns a console path into a link that carries the current ?range= when the target uses it. */
+export function useRangeHref(): (href: string) => string {
+  const [range] = useRange();
+  return (href) => (range === "1h" || !RANGE_PAGES.has(href) ? href : `${href}?range=${range}`);
+}
+
+/** Memoised: it has no props, so only a change of ?range= renders it again, not every poll above it. */
+export const RangePicker = memo(function RangePicker() {
   const [range, setRange] = useRange();
   return (
     <ToggleGroup
@@ -28,7 +40,8 @@ export function RangePicker() {
       value={range}
       onValueChange={(value) => value && setRange(value as Range)}
       aria-label="Time window"
-      className="max-w-full overflow-x-auto"
+      // Room inside the scroller, so it doesn't clip the 3 px focus ring; the negative margin keeps it in place.
+      className="-m-[3px] max-w-[calc(100%+6px)] overflow-x-auto p-[3px]"
     >
       {RANGES.map((value) => (
         <ToggleGroupItem key={value} value={value} className="px-2.5 font-mono text-xs">
@@ -38,4 +51,4 @@ export function RangePicker() {
       ))}
     </ToggleGroup>
   );
-}
+});

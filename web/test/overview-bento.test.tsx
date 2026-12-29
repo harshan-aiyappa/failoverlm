@@ -63,8 +63,8 @@ describe("the hero", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it.each([
-    [0.999, "meets", "On target"],
-    [0.9, "below", "Below target"],
+    [0.999, "meets", "Meets SLO"],
+    [0.9, "below", "Below SLO"],
     [null, "none", "Nothing to judge"],
   ] as const)("goodRatio %s: verdict %s, said in words beside an icon", (goodRatio, verdict, words) => {
     const { container } = renderOverview(metrics({ stats: { requests: 40, goodRatio, failovers: 7 } }));
@@ -90,7 +90,7 @@ describe("the hero", () => {
     const rows = within(list).getAllByRole("listitem").map((li) => li.textContent);
     // One kind in the window: no "chat ·" on every row (UX-3).
     expect(rows).toEqual(["answered · good36", "caller left · excluded4"]);
-    expect(hero(container).textContent).toContain("36 of 36 judged requests went well, and 4 requests were excluded.");
+    expect(hero(container).textContent).toContain("36 of 36 judged requests went well in the last hour, and 4 requests were excluded.");
   });
 
   it("names the kind when the window has more than one, never folds a rare outcome away, and words 'abandoned'", () => {
@@ -183,7 +183,7 @@ describe("a query that failed", () => {
     );
     expect(hero(container).textContent).not.toContain("No requests in this window");
     // Without the outcomes the hint keeps to the target; it can't say what the share is made of.
-    expect(hero(container).textContent).toContain("The target is 99.5% of judged requests over 30 days");
+    expect(hero(container).textContent).toContain("The SLO is 99.5% of judged requests over 30 days");
     expect(screen.getAllByText("Couldn't load: its query failed (the notice above says why).")).toHaveLength(2);
     expect(screen.queryByText("None in this window.")).toBeNull();
     expect(container.querySelector(".border-failover p")?.textContent).toBe("Mid-answer failovers: —");

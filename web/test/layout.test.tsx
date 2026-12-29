@@ -53,10 +53,11 @@ describe("ux-13: the break panel says when a break would wait or never fire", ()
   });
 });
 
-describe("visual-22: bar labels take at most 40% of the chart", () => {
-  it("caps at 210 px, and counts an unmeasured chart as wide", () => {
+describe("visual-22 and VIS2-7: bar labels take 40% of a phone chart, half of a wider one, at most 280 px", () => {
+  it("caps at 280 px, and gives an unmeasured chart 210 px", () => {
     expect(labelWidth(0)).toBe(210);
-    expect(labelWidth(1000)).toBe(210);
+    expect(labelWidth(1000)).toBe(280);
+    expect(labelWidth(480)).toBe(240);
     expect(labelWidth(320)).toBe(128);
   });
 
@@ -65,7 +66,7 @@ describe("visual-22: bar labels take at most 40% of the chart", () => {
     const theme = { series: ["#000"], ink: "#000", ink2: "#000", axis: "#000", border: "#000", popover: "#fff", font: "sans-serif", motion: false } as unknown as ChartTheme;
     const axis = (width: number) => (built.build?.(theme, width) as { yAxis: { axisLabel: { width: number } } }).yAxis.axisLabel.width;
     expect(axis(326)).toBe(130);
-    expect(axis(900)).toBe(210);
+    expect(axis(900)).toBe(280);
   });
 });
 

@@ -100,15 +100,22 @@ export function hasPoints(lines: Line[]): boolean {
  */
 export function toBars(rows: Breakdown | undefined, labels: string[], { limit = 12, colorBy }: { limit?: number; colorBy?: string } = {}): Bar[] {
   if (rows === undefined) return [];
-  const bars: Bar[] = rows
-    .filter((row) => row.value > 0)
-    .map((row) => {
-      const raw = labels.map((l) => row.labels[l] ?? "–").join(" · ");
-      const label = labels.map((l) => shortLabel(l, row.labels[l] ?? "–")).join(" · ");
-      const key = colorBy === undefined ? undefined : row.labels[colorBy];
-      return { label, ...(label !== raw ? { raw } : {}), ...(key !== undefined ? { key } : {}), value: row.value };
-    })
-    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+  // Rows that differ only in a label left out here are one bar: their values add up, so a category
+  // never appears twice (Routing names route and reason, not the method behind them).
+  const merged = new Map<string, Bar>();
+  for (const row of rows) {
+    if (row.value <= 0) continue;
+    const raw = labels.map((l) => row.labels[l] ?? "–").join(" · ");
+    const seen = merged.get(raw);
+    if (seen !== undefined) {
+      seen.value += row.value;
+      continue;
+    }
+    const label = labels.map((l) => shortLabel(l, row.labels[l] ?? "–")).join(" · ");
+    const key = colorBy === undefined ? undefined : row.labels[colorBy];
+    merged.set(raw, { label, ...(label !== raw ? { raw } : {}), ...(key !== undefined ? { key } : {}), value: row.value });
+  }
+  const bars = [...merged.values()].sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
   if (bars.length <= limit) return bars;
   const kept = bars.slice(0, limit - 1);
   const rest = bars.slice(limit - 1);

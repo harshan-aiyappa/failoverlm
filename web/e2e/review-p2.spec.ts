@@ -125,8 +125,8 @@ test("a11y-15: clicking a legend entry doesn't hide its series", async ({ page }
 test("a11y-16 and ux-4: the SLI tile says in words whether the window meets the SLO", async ({ page }) => {
   await settled(page, "/");
   const tile = page.locator("[data-rise]").filter({ hasText: "Went well (SLI)" });
-  // Since F-28 the verdict's words are the chip's (On target, Below target, Nothing to judge); the hint names the 30 days.
-  await expect(tile.locator("[data-verdict-chip]")).toHaveText(/^(On target|Below target|Nothing to judge)$/);
+  // Since F-28 the verdict's words are the chip's; since UX2-1 they say SLO (Meets SLO, Below SLO, Nothing to judge).
+  await expect(tile.locator("[data-verdict-chip]")).toHaveText(/^(Meets SLO|Below SLO|Nothing to judge)$/);
   await expect(tile).toContainText(/judged requests over 30 days|No good or bad/);
 });
 
@@ -193,7 +193,7 @@ test("ux-20: one name for the request log, and attempts that failed say failed",
 
 test("ux-10: Models opens with the route names a caller sends", async ({ page }) => {
   await settled(page, "/models");
-  await expect(page.getByText(/^Callers send a route name as model \(relay, relay-instruction\)\./)).toBeVisible();
+  await expect(page.getByText(/^Callers put a route name in the request's model field \(relay, relay-instruction\)\./)).toBeVisible();
 });
 
 test("ux-9: Providers puts failures beside answers, with the hints in view", async ({ page }) => {
@@ -206,7 +206,8 @@ test("ux-8: spend says how it's counted, and that it isn't a bill", async ({ pag
   await settled(page, "/");
   await expect(page.locator("main").getByText(/not a bill/).first()).toBeVisible();
   await settled(page, "/usage");
-  await expect(page.locator("main").getByText(/not a bill/).first()).toBeVisible();
+  // UX2-4: the page's basis note says it once; the Spend tile no longer repeats it.
+  await expect(page.locator("main").getByText(/not what a provider will bill|not a provider's invoice/).first()).toBeVisible();
 });
 
 test("ux-6 and ux-25: a route card keeps the config's facts apart from the window's live numbers, and dates the config", async ({ page }) => {
@@ -247,7 +248,8 @@ test("ux-24: the break panel arms and disarms in those words", async ({ page }) 
   await page.getByRole("option", { name: "Don't break (disarm)" }).click();
   await expect(page.getByRole("button", { name: "Disarm" })).toBeVisible();
   await page.getByRole("button", { name: /More options/ }).click();
-  await expect(page.getByPlaceholder("default (if empty)")).toBeVisible();
+  // UX2-9: the placeholder is one word now; "(if empty)" clipped at 360 px.
+  await expect(page.getByPlaceholder("default", { exact: true })).toBeVisible();
 });
 
 // ---------- batch 3: layout ----------
@@ -381,7 +383,7 @@ test("visual-21: at 1280 px the overview tiles sit in two even rows of two, besi
 
 test("visual-25: a section heading is an eyebrow, and a gap notice sits on the card colour", async ({ page }) => {
   await settled(page, "/budgets");
-  const heading = page.getByRole("heading", { name: "Refused for budget, in the window" });
+  const heading = page.getByRole("heading", { name: "Spend today, and refusals in the window" });
   await expect(heading).toHaveCSS("text-transform", "uppercase");
   await expect(heading).toHaveCSS("font-size", "11px");
   const card = await page.locator('[data-slot="card"]').first().evaluate((el) => getComputedStyle(el).backgroundColor);

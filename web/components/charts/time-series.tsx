@@ -16,7 +16,21 @@ export interface Line {
   points: [number, number | null][];
   /** A status series (good, bad) takes its status colour, an excluded one the neutral; others take the categorical order. */
   tone?: "good" | "bad" | "warn" | "failover" | "neutral";
+  /** Lines of one tone (the failover violet) told apart by their stroke; the legend draws the same stroke. */
+  dash?: Dash;
 }
+
+export type Dash = "solid" | "dashed" | "dotted" | "dashDot" | "long";
+const DASH_STROKE: Record<Dash, "solid" | number[]> = { solid: "solid", dashed: [6, 4], dotted: [2, 3], dashDot: [8, 3, 2, 3], long: [12, 4] };
+const DASH_ICON: Record<Dash, string> = {
+  solid: "path://M0,4 L16,4 L16,6 L0,6 Z",
+  dashed: "path://M0,4 L6,4 L6,6 L0,6 Z M10,4 L16,4 L16,6 L10,6 Z",
+  dotted: "path://M0,4 L2,4 L2,6 L0,6 Z M5,4 L7,4 L7,6 L5,6 Z M10,4 L12,4 L12,6 L10,6 Z M14,4 L16,4 L16,6 L14,6 Z",
+  dashDot: "path://M0,4 L7,4 L7,6 L0,6 Z M10,4 L12,4 L12,6 L10,6 Z M14,4 L16,4 L16,6 L14,6 Z",
+  long: "path://M0,4 L11,4 L11,6 L0,6 Z M14,4 L16,4 L16,6 L14,6 Z",
+};
+/** A stroke for each of several lines that share one colour, in a fixed order. */
+export const DASHES: Dash[] = ["solid", "dashed", "dotted", "dashDot", "long"];
 
 /** Points with no neighbour on either side: a line can't draw them, so they get a dot of their own. */
 export function isolatedPoints(points: [number, number | null][]): [number, number][] {
@@ -97,11 +111,10 @@ export function TimeSeries({
               pageIconColor: theme.ink2,
               pageIconInactiveColor: theme.grid,
               pageTextStyle: { color: theme.ink2 },
-              icon: "path://M0,4 L16,4 L16,6 L0,6 Z",
               itemWidth: 16,
               itemHeight: 6,
               textStyle: { color: theme.ink2, fontSize: 12 },
-              data: lines.map((line) => line.name),
+              data: lines.map((line) => ({ name: line.name, icon: DASH_ICON[line.dash ?? "solid"] })),
             }
           : { show: false },
         tooltip: {
@@ -146,7 +159,7 @@ export function TimeSeries({
             showSymbol: false,
             symbolSize: 8,
             connectNulls: false,
-            lineStyle: { width: 2, cap: "round", join: "round" },
+            lineStyle: { width: 2, cap: "round", join: "round", type: DASH_STROKE[line.dash ?? "solid"] },
             color: colorOf(line, n),
             areaStyle: area ? { opacity: 0.1 } : undefined,
             emphasis: { focus: "series" },

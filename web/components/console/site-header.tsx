@@ -16,7 +16,7 @@ export function SiteHeader() {
   const group = NAV.find((g) => g.items.some((i) => i.href === item?.href));
   const crumbs = [group?.label, item?.title].filter((value): value is string => value !== undefined);
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-3 md:px-4">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 md:px-4">
       <SidebarTrigger aria-label="Show or hide the navigation" />
       {/* Below lg the sidebar is a sheet, so the mark lives here too. */}
       <Link href="/" aria-label="FailoverLM Console, Overview" className="-mx-2.5 grid size-11 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden">

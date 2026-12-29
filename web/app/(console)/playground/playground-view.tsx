@@ -105,8 +105,9 @@ export function PlaygroundView({ stackSet = false }: { stackSet?: boolean }) {
                     // target. Otherwise it may still be waiting, so the armed line stays.
                     if (armed !== null && c.routes.find((r) => r.name === input.route)?.targets[0]?.model === armed.model) setArmed(null);
                     void send(input).then(setSelectedId);
-                    // On a phone the answer is below the form: bring it into view (a no-op when it already is).
-                    requestAnimationFrame(() => answerRef.current?.scrollIntoView({ block: "nearest", behavior: motionReduced() ? "auto" : "smooth" }));
+                    // On a phone the answer is below the form: bring its top into view, so the streamed text has the
+                    // screen below it. From lg the answer is beside the form, so the page stays put.
+                    if (!window.matchMedia("(min-width: 64rem)").matches) requestAnimationFrame(() => answerRef.current?.scrollIntoView({ block: "start", behavior: motionReduced() ? "auto" : "smooth" }));
                   }}
                 />
               )
@@ -139,6 +140,12 @@ function AnswerColumn({
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
   return (
     <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+      {/* One short line for screen readers when something worth hearing happens, not every word. In the
+          page before the first run (a region that arrives already speaking is often not read), and about
+          the newest run only, so picking an old run from the list doesn't repeat its ending. */}
+      <p className="sr-only" aria-live="polite">
+        {runs[0] ? announcement(runs[0]) : ""}
+      </p>
       <div ref={answerRef} className="scroll-mt-20">
         <Panel title="Answer" description={selected ? `Route ${selected.route}` : "Nothing sent yet"} actions={selected ? <RunStatus run={selected} /> : undefined}>
           {selected ? <Answer run={selected} /> : <EmptyAnswer />}
@@ -229,7 +236,7 @@ function RunForm({
       <FieldDescription>
         {keysOn
           ? "This gateway checks keys: paste a tenant key. It stays in this tab's memory and goes only with your requests; nothing stores it."
-          : "Only if the gateway asks for one. It stays in this tab's memory and goes only with your requests; nothing stores it."}
+          : "This gateway doesn't check keys (no auth section), so leave it empty."}
       </FieldDescription>
       <FieldError errors={[errors.key]} />
     </Field>
@@ -313,7 +320,7 @@ function RunForm({
               </Field>
               <Field data-invalid={errors.tenant !== undefined || undefined}>
                 <FieldLabel htmlFor="pg-tenant">Tenant</FieldLabel>
-                <Input id="pg-tenant" autoComplete="off" spellCheck={false} placeholder="default (if empty)" aria-invalid={errors.tenant !== undefined} {...form.register("tenant")} />
+                <Input id="pg-tenant" autoComplete="off" spellCheck={false} placeholder="default" aria-invalid={errors.tenant !== undefined} {...form.register("tenant")} />
                 {/* With a key the gateway takes the tenant from the key, and refuses a different one (403). */}
                 {keysOn ? <FieldDescription>Leave empty with a key: the key decides the tenant.</FieldDescription> : null}
                 <FieldError errors={[errors.tenant]} />
@@ -321,7 +328,7 @@ function RunForm({
             </div>
             <Field data-invalid={errors.feature !== undefined || undefined}>
               <FieldLabel htmlFor="pg-feature">Feature</FieldLabel>
-              <Input id="pg-feature" autoComplete="off" spellCheck={false} placeholder="unspecified (if empty)" aria-invalid={errors.feature !== undefined} {...form.register("feature")} />
+              <Input id="pg-feature" autoComplete="off" spellCheck={false} placeholder="unspecified" aria-invalid={errors.feature !== undefined} {...form.register("feature")} />
               <FieldError errors={[errors.feature]} />
             </Field>
             {keysOn ? null : keyField}
@@ -456,7 +463,16 @@ function BreakForm({ models, route, onArmed }: { models: string[]; route: RouteV
             {failure}
           </p>
         ) : null}
-        <Button type="button" variant="outline" onClick={() => void arm()} disabled={busy || !afterValid}>
+        {/* aria-disabled, not disabled: a disabled button drops keyboard focus to the page while it arms (as Send). */}
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            if (!busy && afterValid) void arm();
+          }}
+          aria-disabled={busy || !afterValid || undefined}
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        >
           {busy ? <Spinner aria-hidden="true" /> : <Zap aria-hidden="true" />}
           {mode === "none" ? "Disarm" : "Break it"}
         </Button>
@@ -495,7 +511,6 @@ function EmptyAnswer() {
 function Answer({ run }: { run: PlaygroundRun }) {
   const models = run.segments.map((segment) => segment.model);
   const failovers = run.events.filter((event) => event.kind === "failover").length;
-  const lastFailover = run.events.findLast((event) => event.kind === "failover");
   return (
     <div className="space-y-3">
       {models.length > 0 ? (
@@ -551,7 +566,7 @@ function Answer({ run }: { run: PlaygroundRun }) {
         )}
       </div>
       {run.error ? (
-        // Not role="alert": the status line below already announces the failure once.
+        // Not role="alert": the column's live region already announces the failure once.
         <p className="rounded-md border border-bad/40 bg-bad-tint px-3 py-2 text-sm text-bad">{run.error}</p>
       ) : null}
       <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
@@ -580,20 +595,18 @@ function Answer({ run }: { run: PlaygroundRun }) {
           </div>
         ) : null}
       </dl>
-      {/* One short line for screen readers when something worth hearing happens, not every word. */}
-      <p className="sr-only" aria-live="polite">
-        {run.status === "done"
-          ? "Answer complete."
-          : run.status === "failed"
-            ? `Failed. ${run.error ?? ""}`
-            : run.status === "stopped"
-              ? "Stopped."
-              : lastFailover
-                ? `${lastFailover.label}: another model took over.`
-                : `Sending to ${run.route}…`}
-      </p>
     </div>
   );
+}
+
+/** What the live region says about a run: its ending, else its latest failover, else that it's on its way. */
+function announcement(run: PlaygroundRun): string {
+  if (run.status === "done") return "Answer complete.";
+  // The only place a failure is announced: the toast that also said it is gone.
+  if (run.status === "failed") return `Failed. ${run.error ?? ""}`;
+  if (run.status === "stopped") return "Stopped.";
+  const lastFailover = run.events.findLast((event) => event.kind === "failover");
+  return lastFailover ? `${lastFailover.label}. Another model took over.` : `Sending to ${run.route}…`;
 }
 
 const DOT: Record<PlaygroundEvent["kind"], string> = {
@@ -635,9 +648,14 @@ const HistoryRow = memo(function HistoryRow({ run, current, onSelect }: { run: P
         className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-muted"
       >
         <RunStatus run={run} />
-        <span className="min-w-0 flex-1 truncate">{run.prompt}</span>
-        {failovers > 0 ? <span className="shrink-0 font-mono text-xs text-failover">{failovers} failover{failovers > 1 ? "s" : ""}</span> : null}
-        <span className="shrink-0 font-mono text-xs text-muted-foreground">{run.route}</span>
+        {/* The prompt gets the row's width; the route and failovers wrap under it rather than squeeze it. */}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{run.prompt}</span>
+          <span className="flex flex-wrap gap-x-3 font-mono text-xs">
+            <span className="text-muted-foreground">{run.route}</span>
+            {failovers > 0 ? <span className="text-failover">{failovers} failover{failovers > 1 ? "s" : ""}</span> : null}
+          </span>
+        </span>
       </button>
     </li>
   );

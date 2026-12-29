@@ -3,7 +3,7 @@ import { rowPaginationFeature, tableFeatures, useTable, createColumnHelper } fro
 import { useQueryStates } from "nuqs";
 import { cn } from "cn";
 import { Search, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { createContext, use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DataState } from "@/components/console/data-state";
 import { Pager } from "@/components/console/data-table";
 import { GapNotice } from "@/components/console/gap-notice";
@@ -29,8 +29,14 @@ const columns = col.columns([
   col.accessor("requestId", {
     header: "Request",
     cell: (info) => (
-      <span className="font-mono text-xs">
-        {info.getValue()} <span className="text-muted-foreground">#{info.row.original.attemptNo}</span>
+      <span className="text-xs">
+        <span className="font-mono">
+          {info.getValue()} <span className="text-muted-foreground">#{info.row.original.attemptNo}</span>
+        </span>
+        {/* The Tenant · feature column only fits from 1536 px; below that it rides here. */}
+        <span className="block text-muted-foreground 2xl:hidden">
+          {info.row.original.tenant} · {info.row.original.feature}
+        </span>
       </span>
     ),
   }),
@@ -73,12 +79,23 @@ const columns = col.columns([
   }),
 ]);
 
+/** Attempts on this page that a later attempt of the same request carried on from ("request#attempt"). */
+const HandedOn = createContext<ReadonlySet<string>>(new Set());
+
+function handedOn(rows: AttemptRow[]): ReadonlySet<string> {
+  const last = new Map<string, number>();
+  for (const row of rows) last.set(row.requestId, Math.max(last.get(row.requestId) ?? 0, row.attemptNo));
+  return new Set(rows.filter((row) => row.attemptNo < (last.get(row.requestId) ?? 0)).map((row) => `${row.requestId}#${row.attemptNo}`));
+}
+
 function Outcome({ row }: { row: AttemptRow }) {
+  const handed = use(HandedOn).has(`${row.requestId}#${row.attemptNo}`);
   if (row.outcome === "ok") return <Badge variant="outline" className="border-good/40 text-good">answered</Badge>;
   if (row.outcome === "client_closed") return <Badge variant="outline">caller left</Badge>;
   return (
     // "failed", as on Providers, with the reason in plain words; the raw reason is in the tooltip and the search.
-    <Badge variant="outline" className="border-failover/40 bg-failover-tint text-failover" title={row.detail}>
+    // Violet (the failover colour) only when a later attempt on this page took over; otherwise red, as on Providers.
+    <Badge variant="outline" className={handed ? "border-failover/40 bg-failover-tint text-failover" : "border-bad/40 text-bad"} title={row.detail}>
       failed · {shortLabel("reason", row.detail)}
     </Badge>
   );
@@ -89,6 +106,7 @@ const ANY = "__any";
 export function RequestsView() {
   const [params, setParams] = useQueryStates(requestParams, { history: "replace" });
   const [draft, setDraft] = useState(params.q);
+  const searchRef = useRef<HTMLInputElement>(null);
   // The search box updates the URL 300 ms after typing stops; filters reset to the first page.
   useEffect(() => {
     if (draft === params.q) return;
@@ -103,7 +121,7 @@ export function RequestsView() {
 
   return (
     <>
-      <PageHeader title="Request log" lead="Each attempt that got an answer: which model, how it ended, its tokens and cost. A request that failed over mid-answer has two or more attempts." />
+      <PageHeader title="Request log" lead="Each attempt that started to answer, and each first-token timeout: which model, how it ended, its tokens and cost. A request that failed over mid-answer has two or more attempts." />
       <Panel title="Attempts" description="Newest first" source={query.data?.state === "ok" ? query.data.source : undefined}>
         <DataState query={query}>
           {(page, meta) => (
@@ -118,10 +136,10 @@ export function RequestsView() {
                   <InputGroupAddon>
                     <Search aria-hidden="true" />
                   </InputGroupAddon>
-                  <InputGroupInput type="search" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Request id, tenant, model…" aria-label="Search attempts" />
+                  <InputGroupInput ref={searchRef} type="search" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Request id, tenant, model…" aria-label="Search attempts" />
                 </InputGroup>
                 <Select value={params.route ?? ANY} onValueChange={(value) => void setParams({ route: value === ANY ? null : value, page: 0 })}>
-                  <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-40" aria-label="Route">
+                  <SelectTrigger className="w-full min-[25rem]:w-[calc(50%-0.25rem)] sm:w-40" aria-label="Route">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -134,7 +152,7 @@ export function RequestsView() {
                   </SelectContent>
                 </Select>
                 <Select value={params.outcome ?? ANY} onValueChange={(value) => void setParams({ outcome: value === ANY ? null : (value as (typeof OUTCOMES)[number]), page: 0 })}>
-                  <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-40" aria-label="Outcome">
+                  <SelectTrigger className="w-full min-[25rem]:w-[calc(50%-0.25rem)] sm:w-40" aria-label="Outcome">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -151,6 +169,8 @@ export function RequestsView() {
                     onClick={() => {
                       setDraft("");
                       void setParams({ q: "", route: null, outcome: null, page: 0 });
+                      // The button disappears with the filters; keep keyboard focus in the filter bar.
+                      searchRef.current?.focus();
                     }}
                   >
                     <X aria-hidden="true" /> Clear filters
@@ -160,8 +180,10 @@ export function RequestsView() {
                   {count(page.total)} {page.total === 1 ? "attempt" : "attempts"}
                 </p>
               </div>
-              <AttemptList rows={page.rows} />
-              <AttemptTable rows={page.rows} total={page.total} />
+              <HandedOnRows rows={page.rows}>
+                <AttemptList rows={page.rows} />
+                <AttemptTable rows={page.rows} total={page.total} />
+              </HandedOnRows>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Select value={String(pageSize)} onValueChange={(value) => void setParams({ size: Number(value), page: 0 })}>
                   <SelectTrigger size="sm" className="w-32" aria-label="Rows per page">
@@ -192,6 +214,11 @@ export function RequestsView() {
       </Panel>
     </>
   );
+}
+
+function HandedOnRows({ rows, children }: { rows: AttemptRow[]; children: ReactNode }) {
+  const value = useMemo(() => handedOn(rows), [rows]);
+  return <HandedOn value={value}>{children}</HandedOn>;
 }
 
 const metaClass = (meta: unknown) => (meta as { className?: string } | undefined)?.className;
@@ -263,6 +290,7 @@ function AttemptList({ rows }: { rows: AttemptRow[] }) {
               {count(row.inputTokens)} / {count(row.outputTokens)} tokens
             </span>
             <span>{microsToUsd(row.costMicros)}</span>
+            <span>took {ms(new Date(row.endedAt).getTime() - new Date(row.startedAt).getTime())}</span>
           </p>
         </li>
       ))}

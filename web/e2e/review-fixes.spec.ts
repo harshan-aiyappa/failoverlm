@@ -11,6 +11,7 @@ import { PAGES } from "./pages";
 interface Colour {
   backgrounds: (a: Element, b: Element) => number;
   text: (el: Element) => number;
+  underline: (el: Element) => number;
   outline: (el: Element) => { style: string; width: number; alpha: number; contrast: number };
 }
 // Inside page.evaluate callbacks (they run in the browser): the helpers installColourHelpers put on window.
@@ -36,12 +37,14 @@ test.describe("labels and honest data", () => {
     await expect(main.getByText("Mid-answer failovers", { exact: true })).toBeVisible();
     await expect(main.getByText("Fallbacks", { exact: true })).toBeVisible();
     await expect(main.getByText(/One answer can fail over more than once/)).toBeVisible();
-    await expect(main.getByText(/answered from the start/)).toBeVisible();
+    // VIS2-10: Overview's tile gives the short form; Routing has the whole definition, on screen (UX2-7).
+    await expect(main.getByText(/the first target couldn.t answer, so a later one did/)).toBeVisible();
     await expect(main.getByText("From a fallback", { exact: true })).toHaveCount(0);
 
     await settled(page, "/routing");
     await expect(main.getByText("Mid-answer failovers").first()).toBeVisible();
     await expect(main.getByText("Fallbacks").first()).toBeVisible();
+    await expect(main.locator("p").filter({ has: page.getByText("Fallback:", { exact: true }) })).toContainText("a later one answered from the start");
     await expect(main.getByText("From a fallback", { exact: true })).toHaveCount(0);
   });
 
@@ -62,7 +65,10 @@ for (const scheme of ["light", "dark"] as const) {
     test("P1-4: a pressed toggle stands out from an unpressed one by at least 3:1", async ({ page }) => {
       await settled(page, "/");
       expect(await onOffContrast(page.getByRole("radiogroup", { name: "Time window" }))).toBeGreaterThanOrEqual(3);
-      expect(await onOffContrast(page.getByRole("radiogroup", { name: /show as$/ }).first())).toBeGreaterThanOrEqual(3);
+      // VIS2-4: a chart card's switch shows its pressed state with a 2 px underline over a light tint, so
+      // the underline is what must reach 3:1 (WCAG 1.4.11), not the tint.
+      const pressed = page.getByRole("radiogroup", { name: /show as$/ }).first().locator('[data-state="on"]');
+      expect(await pressed.evaluate((el) => (window as unknown as ColourWindow).__colour.underline(el))).toBeGreaterThanOrEqual(3);
       await settled(page, "/settings");
       await expect(page.getByRole("radiogroup", { name: "Theme" }).locator('[data-state="on"]')).toHaveCount(1);
       expect(await onOffContrast(page.getByRole("radiogroup", { name: "Theme" }))).toBeGreaterThanOrEqual(3);

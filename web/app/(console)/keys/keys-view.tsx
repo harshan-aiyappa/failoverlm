@@ -159,6 +159,7 @@ function KeyTable({ rows, fetchedAt, onRevoke }: { rows: KeyRow[]; fetchedAt: st
       columns={columns}
       data={rows}
       label="Keys"
+      noun={["key", "keys"]}
       searchLabel="Search keys"
       initialSort={[{ id: "createdAt", desc: true }]}
       empty="No keys yet. Make one below."
@@ -280,6 +281,8 @@ function CreateKeyForm({ routes }: { routes: string[] }) {
 
 function RevokeForm({ prefill }: { prefill: string }) {
   const [value, setValue] = useState(prefill);
+  // Judged once the field is left (or arrives filled in), not on every key: "flm_live_Ab" mid-typing isn't an error yet.
+  const [judged, setJudged] = useState(prefill !== "");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (prefill === "") return;
@@ -287,7 +290,7 @@ function RevokeForm({ prefill }: { prefill: string }) {
     input.current?.scrollIntoView({ block: "center", behavior: motionReduced() ? "auto" : "smooth" });
   }, [prefill]);
   const parsed = revokeTargetSchema.safeParse(value);
-  const showError = value.trim() !== "" && !parsed.success;
+  const showError = judged && value.trim() !== "" && !parsed.success;
   return (
     <div className="space-y-3">
       <Field data-invalid={showError || undefined}>
@@ -297,9 +300,10 @@ function RevokeForm({ prefill }: { prefill: string }) {
           id="revoke-target"
           autoComplete="off"
           spellCheck={false}
-          placeholder="flm_live_AbC12xYz"
+          placeholder="e.g. flm_live_AbC12xYz"
           value={value}
           onChange={(event) => setValue(event.target.value)}
+          onBlur={() => setJudged(true)}
           aria-invalid={showError}
           className="font-mono"
         />

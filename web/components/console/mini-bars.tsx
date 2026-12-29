@@ -17,6 +17,7 @@ export const MiniBars = memo(function MiniBars({
   format,
   label,
   colorOf,
+  show = "words",
   className,
 }: {
   bars: Bar[];
@@ -24,6 +25,8 @@ export const MiniBars = memo(function MiniBars({
   /** The list's accessible name. */
   label: string;
   colorOf?: (bar: Bar) => string | undefined;
+  /** "values": each row shows its machine value (bar.raw) in mono, with the words in its title. */
+  show?: "words" | "values";
   className?: string;
 }) {
   const max = Math.max(0, ...bars.map((bar) => bar.value));
@@ -32,9 +35,15 @@ export const MiniBars = memo(function MiniBars({
       {bars.map((bar) => (
         <li key={bar.raw ?? bar.label} data-mini-bar className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 text-xs">
           {/* Wraps rather than truncates: the whole label without a pointer (the title holds the machine value). */}
-          <span className="break-words text-muted-foreground" title={bar.raw}>
-            {bar.label}
-          </span>
+          {show === "values" && bar.raw !== undefined ? (
+            <span className="font-mono break-words text-muted-foreground" title={bar.label}>
+              {bar.raw}
+            </span>
+          ) : (
+            <span className="break-words text-muted-foreground" title={bar.raw}>
+              {bar.label}
+            </span>
+          )}
           <span className="font-medium tabular-nums">{format(bar.value)}</span>
           <span aria-hidden="true" className="col-span-2 block h-1 overflow-hidden rounded-full bg-muted">
             {/* In forced colours the fill would turn into the track's Canvas; it takes the text colour instead. */}

@@ -25,7 +25,7 @@ export const ENV_VARS = [
   { name: "FAILOVERLM_GATEWAY_URL", what: "The gateway the playground sends to; its /health is checked every 15 s.", unset: "http://127.0.0.1:8080" },
   { name: "FAILOVERLM_PROMETHEUS_URL", what: "Prometheus's HTTP API, for every chart and live number.", unset: "Charts say “not connected”." },
   { name: "FAILOVERLM_CONFIG_PATH", what: "The gateway's JSON config file, read-only: routes, providers, prices, budgets.", unset: "Config panels say “not connected”." },
-  { name: "FAILOVERLM_CONSOLE_FIXTURES", what: "1 shows labelled synthetic rows where the gateway has no endpoint yet (the request log, keys).", unset: "0: those pages explain the gap instead." },
+  { name: "FAILOVERLM_CONSOLE_FIXTURES", what: "1 shows labelled synthetic rows where the gateway has no endpoint yet (the request log, keys).", unset: "off; those pages explain the gap instead." },
   { name: "FAILOVERLM_LOCAL_STACK_URL", what: "The local test stack's control port, for breaking an answer on purpose in the playground.", unset: "No failure scripting." },
 ] as const;
 
@@ -143,14 +143,15 @@ export function SettingsView() {
                   })}
                 </ul>
                 <div className="hidden overflow-hidden rounded-lg border sm:block">
-                  <Table aria-label="Data sources">
+                  {/* Fixed layout: the columns keep their widths when the status check answers (BUG-23, a 0.017 layout shift). */}
+                  <Table aria-label="Data sources" className="table-fixed">
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Source</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Where</TableHead>
-                        <TableHead className="text-right">Answered in</TableHead>
-                        <TableHead>Detail</TableHead>
+                        <TableHead className="w-[25%]">Source</TableHead>
+                        <TableHead className="w-[14%]">Status</TableHead>
+                        <TableHead className="w-[19%]">Where</TableHead>
+                        <TableHead className="w-[12%] text-right">Answered in</TableHead>
+                        <TableHead className="w-[30%]">Detail</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -159,16 +160,16 @@ export function SettingsView() {
                         const h = source === undefined ? "off" : health(source);
                         return (
                           <TableRow key={key}>
-                            <TableCell>
+                            <TableCell className="whitespace-normal">
                               <p className="font-medium">{name}</p>
                               <p className="text-xs text-muted-foreground">{role}</p>
                             </TableCell>
                             <TableCell>
                               <StatusDot health={h} label={source === undefined ? "checking" : h === "ok" ? "connected" : h === "off" ? "not set" : "unreachable"} />
                             </TableCell>
-                            <TableCell className="font-mono text-xs">{source?.target ?? "—"}</TableCell>
+                            <TableCell className="font-mono text-xs break-all whitespace-normal">{source?.target ?? "—"}</TableCell>
                             <TableCell className="text-right tabular-nums">{source === undefined ? "—" : ms(source.latencyMs)}</TableCell>
-                            <TableCell className="max-w-72 text-xs whitespace-normal text-muted-foreground">{source?.detail ?? ""}</TableCell>
+                            <TableCell className="text-xs whitespace-normal text-muted-foreground">{source?.detail ?? ""}</TableCell>
                           </TableRow>
                         );
                       })}

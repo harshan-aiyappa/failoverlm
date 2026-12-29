@@ -2,9 +2,11 @@
 import { Copy, Monitor, Moon, Pause, Play, Sun } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Fragment, useState, type ReactNode } from "react";
+import { useCommandState } from "cmdk";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { toast } from "sonner";
-import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from "@/components/ui/command";
+import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command";
+import { useRangeHref } from "@/components/console/range-picker";
 import { commandFilter } from "@/lib/command-filter";
 import { useMotion } from "@/lib/motion";
 import { NAV } from "@/lib/nav";
@@ -27,6 +29,7 @@ export function PaletteDialog() {
   const router = useRouter();
   const { setTheme } = useTheme();
   const [motion, setMotion] = useMotion();
+  const rangeHref = useRangeHref();
 
   const run = (action: () => void) => {
     setOpen(false);
@@ -40,7 +43,7 @@ export function PaletteDialog() {
         id: item.href,
         value: item.title,
         keywords: item.keywords,
-        select: () => router.push(item.href),
+        select: () => router.push(rangeHref(item.href)),
         content: (
           <>
             <item.icon aria-hidden="true" />
@@ -111,6 +114,7 @@ interface Section {
  */
 function PaletteBody({ sections, run }: { sections: Section[]; run: (action: () => void) => void }) {
   const [search, setSearch] = useState("");
+  const root = useRef<HTMLDivElement>(null);
   const item = (entry: Entry) => (
     <CommandItem key={entry.id} value={entry.value} keywords={entry.keywords} onSelect={() => run(entry.select)}>
       {entry.content}
@@ -118,19 +122,42 @@ function PaletteBody({ sections, run }: { sections: Section[]; run: (action: () 
   );
   return (
     // cmdk's input, list and items read their state from this root; without it they crash on open.
-    <Command loop label="Command palette" filter={commandFilter}>
+    <Command ref={root} loop label="Command palette" filter={commandFilter}>
       <CommandInput placeholder="Go to, switch, copy…" value={search} onValueChange={setSearch} />
       <CommandList>
         <CommandEmpty>Nothing matches. Try a page name, “dark” or “keys”.</CommandEmpty>
         {search.trim() === ""
           ? sections.map((section, index) => (
               <Fragment key={section.heading}>
-                {index >= NAV.length ? <CommandSeparator /> : null}
+                {/* Not cmdk's separator: role="separator" isn't allowed inside a listbox. */}
+                {index >= NAV.length ? <div role="none" className="-mx-1 h-px bg-border" /> : null}
                 <CommandGroup heading={section.heading}>{section.entries.map(item)}</CommandGroup>
               </Fragment>
             ))
           : sections.flatMap((section) => section.entries).map(item)}
       </CommandList>
+      <ActiveOptionSync root={root} />
     </Command>
   );
+}
+
+/**
+ * Points the input's aria-activedescendant at the option that is really highlighted, which is what a
+ * screen reader announces. cmdk 1.1.1 works the id out before the options re-render: on open it's empty,
+ * and when the list switches between grouped and flat (the options remount with new ids) it keeps an id
+ * that no longer exists or names the previous option. Rendered after the input, so this runs after cmdk
+ * has written its own value, and reads the answer from the page.
+ */
+function ActiveOptionSync({ root }: { root: RefObject<HTMLDivElement | null> }) {
+  const value = useCommandState((state) => state.value);
+  const search = useCommandState((state) => state.search);
+  const fromCmdk = useCommandState((state) => state.selectedItemId);
+  useLayoutEffect(() => {
+    const input = root.current?.querySelector("[cmdk-input]");
+    if (!input) return;
+    const active = root.current?.querySelector('[cmdk-item][aria-selected="true"]');
+    if (active?.id) input.setAttribute("aria-activedescendant", active.id);
+    else input.removeAttribute("aria-activedescendant");
+  }, [root, value, search, fromCmdk]);
+  return null;
 }

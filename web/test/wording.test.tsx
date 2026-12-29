@@ -75,9 +75,9 @@ describe("budgets", () => {
 describe("pages", () => {
   it("leads Models with the route names a caller sends", () => {
     expect(modelsLead(["relay", "relay-instruction"])).toBe(
-      "Callers send a route name as model (relay, relay-instruction). These are the targets those routes send to, where each runs, and its price per million tokens.",
+      "Callers put a route name in the request's model field (relay, relay-instruction). These are the targets those routes send to, where each runs, and its price per million tokens.",
     );
-    expect(modelsLead(null)).toMatch(/^Callers send a route name as model\. /);
+    expect(modelsLead(null)).toMatch(/^Callers put a route name in the request's model field\. /);
   });
 
   it("puts a provider's failures beside its answers, leaving out attempts the caller walked away from", () => {

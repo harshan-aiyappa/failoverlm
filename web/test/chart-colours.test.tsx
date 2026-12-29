@@ -175,12 +175,15 @@ describe("visual-9: one colour per model or route across a page", () => {
     const outcomeBars = container.querySelectorAll<HTMLElement>('[aria-label^="How requests ended"] [data-mini-bar] [style]');
     expect(outcomeBars).toHaveLength(1);
     expect(outcomeBars[0]?.style.getPropertyValue("--bar")).toBe("var(--chart-neutral)");
-    // F-28's review (VIS-4): each reason's bar beside the chart takes that reason's colour in the chart.
-    const reasonBars = [...container.querySelectorAll<HTMLElement>('[aria-label^="Mid-answer failovers by reason"] [data-mini-bar]')].map((li) => [
-      li.querySelector("span")?.textContent ?? "",
-      li.querySelector<HTMLElement>("[style]")?.style.getPropertyValue("--bar").replace(/^var\(--chart-(\d)\)$/, "#s$1") ?? "",
-    ]);
-    expect(Object.fromEntries(reasonBars)).toEqual(reasons);
+    // Second review (VIS2-5): reasons are failovers, so the lines are all the failover violet, told apart by their
+    // stroke (as Routing draws them violet), and the bars beside the chart are violet too: never a model's colour.
+    expect(new Set(Object.values(reasons))).toEqual(new Set(["#failover"]));
+    const option = charts.find((c) => c.label.startsWith("Mid-answer failovers a minute by reason"))!.build(theme, 900) as unknown as Option;
+    const strokes = option.series.filter((s) => s.type === "line").map((s) => JSON.stringify((s as { lineStyle?: { type?: unknown } }).lineStyle?.type));
+    expect(new Set(strokes).size).toBe(strokes.length);
+    const reasonBars = [...container.querySelectorAll<HTMLElement>('[aria-label^="Mid-answer failovers by reason"] [data-mini-bar] [style]')].map((bar) => bar.style.getPropertyValue("--bar"));
+    expect(reasonBars.length).toBeGreaterThan(0);
+    expect(new Set(reasonBars)).toEqual(new Set(["var(--failover)"]));
   });
 
   it("Routing: routes take their colours in config order", () => {

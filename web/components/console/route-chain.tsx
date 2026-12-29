@@ -10,10 +10,10 @@ import { METHOD } from "@/lib/labels";
  * only: Tailwind finds classes by reading the source.
  */
 const ROW = {
-  sm: { ol: "@sm:flex-row @sm:items-stretch", li: "@sm:flex-row @sm:items-center", link: "@sm:flex-col @sm:justify-center @sm:px-2 @sm:py-0", svg: "@sm:rotate-0", text: "@sm:max-w-28 @sm:text-center" },
-  lg: { ol: "@lg:flex-row @lg:items-stretch", li: "@lg:flex-row @lg:items-center", link: "@lg:flex-col @lg:justify-center @lg:px-2 @lg:py-0", svg: "@lg:rotate-0", text: "@lg:max-w-28 @lg:text-center" },
-  "3xl": { ol: "@3xl:flex-row @3xl:items-stretch", li: "@3xl:flex-row @3xl:items-center", link: "@3xl:flex-col @3xl:justify-center @3xl:px-2 @3xl:py-0", svg: "@3xl:rotate-0", text: "@3xl:max-w-28 @3xl:text-center" },
-  "5xl": { ol: "@5xl:flex-row @5xl:items-stretch", li: "@5xl:flex-row @5xl:items-center", link: "@5xl:flex-col @5xl:justify-center @5xl:px-2 @5xl:py-0", svg: "@5xl:rotate-0", text: "@5xl:max-w-28 @5xl:text-center" },
+  sm: { ol: "@sm:flex-row @sm:items-stretch", li: "@sm:flex-row @sm:items-center", link: "@sm:grid @sm:grid-rows-[1fr_auto_1fr] @sm:justify-items-center @sm:px-2 @sm:py-0", spacer: "@sm:block", svg: "@sm:rotate-0", text: "@sm:max-w-28 @sm:text-center" },
+  lg: { ol: "@lg:flex-row @lg:items-stretch", li: "@lg:flex-row @lg:items-center", link: "@lg:grid @lg:grid-rows-[1fr_auto_1fr] @lg:justify-items-center @lg:px-2 @lg:py-0", spacer: "@lg:block", svg: "@lg:rotate-0", text: "@lg:max-w-28 @lg:text-center" },
+  "3xl": { ol: "@3xl:flex-row @3xl:items-stretch", li: "@3xl:flex-row @3xl:items-center", link: "@3xl:grid @3xl:grid-rows-[1fr_auto_1fr] @3xl:justify-items-center @3xl:px-2 @3xl:py-0", spacer: "@3xl:block", svg: "@3xl:rotate-0", text: "@3xl:max-w-28 @3xl:text-center" },
+  "5xl": { ol: "@5xl:flex-row @5xl:items-stretch", li: "@5xl:flex-row @5xl:items-center", link: "@5xl:grid @5xl:grid-rows-[1fr_auto_1fr] @5xl:justify-items-center @5xl:px-2 @5xl:py-0", spacer: "@5xl:block", svg: "@5xl:rotate-0", text: "@5xl:max-w-28 @5xl:text-center" },
 } as const;
 
 /** The narrowest container a chain of `count` targets fits in as a row: a target card is about 8 rem, a labelled link about 8 rem, a bare one 3 rem. */
@@ -36,15 +36,20 @@ export function rowFrom(count: number, compact: boolean): keyof typeof ROW {
  * A route as a track: the first target, then each one that takes over when the one before breaks,
  * with how it carries on.
  */
-export function RouteChain({ route, compact = false }: { route: RouteView; compact?: boolean }) {
-  const row = ROW[rowFrom(route.targets.length, compact)];
+export function RouteChain({ route, compact = false, longest }: { route: RouteView; compact?: boolean; longest?: number }) {
+  // The page's longest chain sets the width every chain turns into a row at, so one page never shows a
+  // column next to a row.
+  const from = rowFrom(Math.max(route.targets.length, longest ?? 0), compact);
+  const row = ROW[from];
   return (
     <div className="@container space-y-2">
-      <ol aria-label={`Route ${route.name}: ${route.targets.length} targets in order`} data-row-from={rowFrom(route.targets.length, compact)} className={cn("flex flex-col gap-0", row.ol)}>
+      <ol aria-label={`Route ${route.name}: ${route.targets.length} targets in order`} data-row-from={from} className={cn("flex flex-col gap-0", row.ol)}>
         {route.targets.map((target, index) => (
           <li key={`${target.provider}/${target.model}/${index}`} className={cn("flex min-w-0 flex-col", row.li)}>
             {index > 0 ? (
               <div className={cn("flex items-center gap-2 py-1.5 pl-4", row.link)} aria-hidden={compact || undefined}>
+                {/* In a row: an empty cell as tall as the label, above the glyph, so the glyph sits on the boxes' midline. */}
+                {compact ? null : <span aria-hidden="true" className={cn("hidden", row.spacer)} />}
                 <SwitchGlyph className={cn("h-5 w-8 rotate-90", row.svg)} />
                 {compact ? null : (
                   <span className={cn("text-[11px] text-muted-foreground", row.text)}>

@@ -43,7 +43,7 @@ export function applyEvent(run: PlaygroundRun, event: StreamEvent, at: number): 
       const f = event.failover;
       return push(
         { ...run, pendingHandover: f },
-        { at, kind: "failover", label: `${f.from} → ${f.to}`, detail: `${humanReason(f.reason)}; the next model ${METHOD[f.method]?.did ?? `carried on (${f.method})`}, after ${f.seenChars.toLocaleString("en")} characters` },
+        { at, kind: "failover", label: `Failover: ${f.from} → ${f.to}`, detail: `${humanReason(f.reason)}; the next model ${METHOD[f.method]?.did ?? `carried on (${f.method})`}, after ${f.seenChars.toLocaleString("en")} characters` },
       );
     }
     case "usage":

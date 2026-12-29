@@ -34,7 +34,7 @@ export function Backdrop() {
     >
       <div className="backdrop-glow" />
       {/* Tracks fade in from the middle, so they run on the right and stay clear of the page title. */}
-      <div data-tracks className="absolute inset-0 hidden [mask-image:linear-gradient(to_right,transparent_0,transparent_38%,black_72%)] md:block">
+      <div data-tracks className="absolute inset-0 hidden [mask-image:linear-gradient(to_right,transparent_0,transparent_38%,black_72%)] xl:block">
         <svg className="absolute inset-x-0 top-0 h-[16rem] w-full" preserveAspectRatio="none" viewBox="0 0 1000 256">
           {TRACKS.map((y) => (
             <line key={y} x1="0" x2="1000" y1={y} y2={y} stroke="var(--border)" strokeWidth="1" vectorEffect="non-scaling-stroke" />

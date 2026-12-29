@@ -8,6 +8,7 @@
 **Updated:** 28 Dec 2026, after the fourth batch (charts, QA report §18.5): the open findings, the risks and the test counts.
 **Updated:** 28 Dec 2026, after the fifth batch (motion and performance, QA report §18.6): the open findings, the risks, the test counts and the load numbers.
 **Updated:** 28 Dec 2026, after the bento Overview (F-28, QA report §19): the feature table, the pending tasks, the test counts and the next steps.
+**Updated:** 29 Dec 2026, after Harshan's scope decisions, the commit rewrite (F-25) and the second review round (QA report §20): the scope, the commits, the feature table, the reviews, the pending tasks, the risks, the test counts and the next steps.
 
 **Method.** Every fact below was checked for the audit or for the update, not copied from an earlier report:
 - `git` on the repository and its worktrees;
@@ -22,6 +23,7 @@ Where something comes only from an earlier record, it says so.
 - The command palette and the five other failing browser tests were fixed, and `FAILOVERLM_E2E_QA_REPORT.md` was written: 5d1c344.
 - **All 13 P1 review findings were fixed and verified**, each with a regression test and before and after numbers. The console also has a Content-Security-Policy, a CI job (not yet run on GitHub), and its first Firefox and WebKit runs. Those runs found two more bugs, and a review of the change found a third; all three are fixed. All of it is in the commit that adds this update.
 - **23 Dec: the four real-backend tests pass** (F-09, F-10, F-11, F-19): keys switched on, gateway and Prometheus outages, budget exhaustion and a breaker trip, each through the console against the real gateway. They found 4 bugs, all fixed with tests (QA report §17): Budgets counted skipped attempts as refused requests, and three wording bugs in the playground's refusals and the outage states.
+- **29 Dec:** Harshan set v1.1's scope: all three parts (this console, routing by task difficulty, and tools over MCP), with the blocked console pages shipping as known gaps. The branch was rewritten so no commit names a local tool file (F-25). The three UI reviews were held again; their 35 new findings, and BUG-27 from the full run, are fixed (QA report §20).
 - Nothing was pushed, merged, tagged or deployed. No GitHub setting changed.
 
 ---
@@ -36,22 +38,26 @@ Where something comes only from an earlier record, it says so.
   - The closing PR (#42) is merged.
   - On a public repo, secret scanning, push protection, Dependabot alerts and a branch rule on `main` are all still **off**.
   - 39 merged branches are still on GitHub.
-- **The v1.1 console works, and no P1 review finding is open. It still isn't ready to merge.**
-  - All 10 pages exist, and the production build passes. 8 pages read live data, and their numbers match Prometheus exactly. The Request log and the key list show only labelled fixtures, because the v1.0.0 gateway has no endpoint for them.
+- **v1.1 is three parts (Harshan, 29 Dec):** the console, routing by task difficulty, and tools over MCP.
+  - **Part 1, the console: built, reviewed twice, every review finding fixed; not merged.**
+    - All 10 pages exist, and the production build passes. 8 pages read live data, and their numbers match Prometheus exactly.
+    - The Request log, the key list and Budgets' balance have no gateway endpoint. They ship as known gaps (Harshan's call), with labelled fixtures when `FAILOVERLM_CONSOLE_FIXTURES=1`.
   - **Fixed since the audit:**
-    - the command-palette crash and the five other failing tests (5d1c344);
+    - the command-palette crash and the five other failing tests;
     - **all 13 P1 findings from the three UI role reviews**, each with before and after numbers and a regression test (QA report §16);
     - a nonce-based Content-Security-Policy;
     - three bugs found by the first Firefox and WebKit runs and by reviewing the change (QA report §16.6);
-    - all 58 P2 and P3 findings, in five batches (structure and accessibility, words, layout, charts, motion and performance), each with a regression test that failed on the code before it (QA report §18);
-    - two chart bugs found in the chart batch: tooltips gave the wrong time, and an axis could repeat its labels (BUG-19, BUG-20);
-    - two found in the motion and performance batch: the lone-point dots from the chart batch never drew in a browser, and the provider cards grew when their counts arrived (BUG-21, BUG-22).
-  - **Open:**
-    - **none of the three UI reviews has been held again on the fixed console,** though all 58 of their P2 and P3 findings are fixed;
-    - BUG-23: the data sources table on Settings widens its columns when the status check answers (a layout shift of 0.017 in about half of loads, under the 0.1 limit);
-    - six data gaps that need gateway endpoints, and 12 decisions on the endpoint proposal (F-27);
-    - the console's CI job has never run on GitHub.
-  - All v1.1 work is committed on the local branch `feature/v1.1-web`. Nothing is uncommitted, and nothing is pushed.
+    - all 58 P2 and P3 findings, in five batches, each with a regression test that failed on the code before it (QA report §18);
+    - BUG-19 to BUG-22, found in the chart and motion batches;
+    - **the second review round** (29 Dec): the three reviews, held again on the whole console, found 35 new findings (2 P1, 10 P2, 23 P3). All are fixed, each with a regression test that fails on the code before it (QA report §20);
+    - BUG-23 (Settings' column widths) and BUG-27 (Disarm didn't cancel an armed break, found by the full run).
+  - **Open for part 1:**
+    - ADR 0009 is still Proposed (F-13);
+    - the product owner's walkthrough (F-21);
+    - the console's CI job has never run on GitHub: it needs a push;
+    - six data gaps need gateway endpoints; with the pages shipping as gaps, they wait past v1.1 (F-14, F-27).
+  - **Parts 2 and 3: designed, not built.** One design draft covers both, with 16 open decisions and a recommended default for each. About 44 hours of build after the decisions (F-30, F-31).
+  - All v1.1 work is committed on the local branch `feature/v1.1-web`. Nothing is pushed.
 - **E2E testing:**
   - Playwright, four projects (Chromium desktop, Chromium phone, Firefox, WebKit; 146 tests): **146 of 146** in each of the last three full runs: two on the development server and one on the production build with `CI=1`. 0 skipped, no retries. Earlier in the pass, one intermittent WebKit failure (QA report §16.8).
   - Vitest: **16 files, **82 of 82**, 0 skipped**. Repository root (the v1 gateway's suite, stores required): **653 of 653**, 0 skipped.
@@ -62,15 +68,17 @@ Where something comes only from an earlier record, it says so.
   - After the fourth (charts, 28 Dec): Playwright, four projects, **260 of 260** (9.8 min, development server); Vitest **145 of 145** in 23 files; typecheck and lint clean (QA report §18.5).
   - After the fifth (motion and performance, 28 Dec): Playwright, four projects, **269 of 269** (9.4 min, development server; one intermittent Firefox wait in the first run, QA report §18.6); Vitest **158 of 158** in 27 files; typecheck and lint clean. Load numbers on the production build: 3 to 9 KB less JS on every page but Budgets, 43 KB less on the Playground, the first chart sooner on the four chart pages, idle compositing on Overview 31% lower (QA report §18.6).
   - After the bento Overview (F-28, 28 Dec): Playwright, four projects, **290 of 290** (10.2 min, development server); Vitest **179 of 179** in 28 files; typecheck and lint clean. Its pre-ship review by the three UI roles found 1 P1 and 13 distinct P2s; all are fixed, three P2s partly, with the rest left to the product owner (QA report §19).
-- **`FAILOVERLM_E2E_QA_REPORT.md`** is updated: §16 has the before and after of every P1, the cross-browser runs and the stability record; §17 has the real-backend tests; §18 has the P2 and P3 batches, with a tracker.
+  - After the second review round (29 Dec): Playwright, four projects, **368 of 368 (11.7 min)** on the development server and **368 of 368 (10.1 min)** on the production build with `CI=1`; Vitest **179 of 179** in 28 files; typecheck and lint clean (QA report §20.5).
+- **`FAILOVERLM_E2E_QA_REPORT.md`** is updated: §16 has the before and after of every P1, the cross-browser runs and the stability record; §17 has the real-backend tests; §18 has the P2 and P3 batches, with a tracker; §19 the bento Overview; §20 the second review round.
 
 | Area | Done | How it's counted (§9) |
 |---|---|---|
 | v1.0.0 release closure | **98%** | 48 of 49 checklist items |
 | v1.0.0 maintenance | **20%** | 1 of 5 post-release items |
-| v1.1 frontend | **73%** | 15 features, half credit for in progress. Was 67%: the real-backend tests moved Providers and the playground to COMPLETED |
+| v1.1 part 1, the console | **73%** | 15 features, half credit for in progress. The 3 BLOCKED pages ship as known gaps (Harshan, 29 Dec), so every review finding is fixed and what's left waits on gateway work or his decisions |
+| v1.1 parts 2 and 3: difficulty routing, MCP tools | **0% built** | Designed: one draft, 16 decisions open, about 44 hours of build after them |
 | E2E testing | **100%** | 14 test areas, half credit for areas run with failures. Was 71%. 4 scenarios outside them are still NOT TESTED |
-| Documentation and QA reporting | **63%** | 8 documents, half credit for a proposal awaiting decisions. Was 64% of 7: the endpoint proposal was added, unfinished until it's decided |
+| Documentation and QA reporting | **75%** | 8 documents, half credit for one awaiting decisions. Was 63%: the handbook's console chapter is written |
 
 ---
 
@@ -99,30 +107,31 @@ Verified at the audit. At the update, `main` and the tag were re-checked with `g
 |---|---|---|---|
 | `workspace/failoverlm` (Harshan's) | `feature/exercise-4-lua` | 3824689 (14 Dec, merge of PR #18) | Untracked `.vscode/` only. The branch is local only (not on GitHub). Its tip is already in `main`, 66 commits behind. Not touched |
 | The same repo's local `main` | `main` | 0f82a94 (14 Dec) | 63 commits behind `origin/main`. Not touched |
-| Worktree `failoverlm-web` (a temporary local worktree) | `feature/v1.1-web` | 5d1c344, plus the commit that adds this update | The v1.1 console. 5 commits ahead of `origin/main`, never pushed |
+| Worktree `failoverlm-web` (a temporary local worktree) | `feature/v1.1-web` | c3aff1d, plus the commit that adds this update | The v1.1 console. 13 commits ahead of `origin/main` before this update, never pushed |
 | Worktree `failoverlm-close` (a temporary local worktree) | `release/v1-close` | 41c1559 | Merged as PR #42; nothing left in it |
 | Worktree `failoverlm-day` (a temporary local worktree) | `release/v1-day` | 1d98220 | Merged as PR #41; nothing left in it |
 
 ### 2.3 The v1.1 branch in detail
 
-- **Commits, local only.** The author and committer of all five is harshan.aiyappa (gmail). No trailers.
+- **Commits, local only.** The author and committer of every one is harshan.aiyappa (gmail). No trailers.
 
-  | Commit | Message | Content |
-  |---|---|---|
-  | 1f92a0b | `build(web): v1.1 console package, design tokens and UI kit` | — |
-  | 36cb54b | `feat(web): console pages over the gateway's published interfaces` | — |
-  | c1394c4 | `test(web): console test suites, accessibility fixes and the v1.1 status report` | The 42 paths that were uncommitted at the audit, plus this report's first version |
-  | 5d1c344 | `fix(web): command palette, error pages, keyboard-scrollable tables and touch sizes; QA report` | The palette fix, root error pages, scroll regions, touch sizes, the 404 title, the palette search filter, test fixes, and the QA report's first version |
-  | (this update) | — | The 13 P1 fixes, the CSP, the CI job, the Firefox and WebKit projects and their fixes, the endpoint proposal, and this update and the QA report's §16 |
+  | Commit | Message |
+  |---|---|
+  | 14edea9 | `build(web): v1.1 console package, design tokens and UI kit` |
+  | edde05b | `feat(web): console pages over the gateway's published interfaces` |
+  | 2615a31 | `test(web): console test suites, accessibility fixes and the v1.1 status report` |
+  | 450c509 | `fix(web): command palette, error pages, keyboard-scrollable tables and touch sizes; QA report` |
+  | daec5d4 | `fix(web): close the 13 P1 review findings; CSP, console CI job, Firefox and WebKit` |
+  | 7584c94 | `fix(web): real-backend tests; refused requests counted right, refusal and outage wording` |
+  | 31a5cec, ad4fd91, 58ca7c3, 329fd0f, c7fb705 | `fix(web): P2 batch 1` to `batch 5` (structure and accessibility; words; layout; charts; motion and performance) |
+  | 6658321 | `feat(web): bento layout for the Overview` |
+  | c3aff1d | `docs(handbook): the operator console chapter, and a cover fix for print` |
+  | (this update) | The second review round's fixes, BUG-23, BUG-27, QA report §20 and this update |
 
-- **Uncommitted:** nothing, once the update is committed.
+- **F-25 is done (29 Dec, Harshan's approval).** The first commit's message and two of its code comments named local tool-instruction files. The branch was rebuilt from deb7141: that commit with the wording changed, then every later commit replayed on it, each keeping its author and date. The final tree is identical to the one before (`git diff --quiet` between the old and new heads). The old commits remain only in this machine's reflog. A scan of every commit's message and patch on the branch: 0 matches for the attribution and tool-file patterns.
 - **Where the commits live:** the worktree is a temporary local folder, but its commits are stored in the main checkout's repository, so they survive if the folder is cleaned. They exist on this one machine only.
-- **Scans, before this update was committed:**
-  - gitleaks 8.30.1 on the staged change and on the 74 changed files: no leaks;
-  - attribution, tool-reference, employer-name and local-path patterns: 0 matches in the 2,463 added lines and in the commit message;
-  - no tool-instruction, `.env` or key files, and no generated output (build, reports, test results) staged;
-  - no gateway file changed (`src/`, `scripts/`, `config/`, the root test suite, `package*.json`, `docker-compose.yml`): empty diff. The CI change only adds the `console` job.
-- **Before any push:** 36cb54b's message and two of its code comments name local tool-instruction files. The current tree is clean, because c1394c4 reworded both comments. But pushing the branch as it is would publish 36cb54b as it stands. Rewording it means rewriting that commit, which needs Harshan's decision.
+- **Scans, before this update was committed:** gitleaks 8.30.1 on the 45 changed files: no leaks. The attribution, tool-reference, employer-name and local-path patterns: 0 matches in the 990 added lines and in the commit message. No tool-instruction, `.env` or key file staged, and no generated output (build, reports, test results, the handbook's HTML and PDF). The gateway's files are unchanged.
+- **The gateway is unchanged:** no file in `src/`, `scripts/`, `config/`, the root test suite, `package*.json` or `docker-compose.yml` differs from `main`, apart from the CI file's `console` job.
 
 ---
 
@@ -192,34 +201,36 @@ Verified at the audit. At the update, `main` and the tag were re-checked with `g
 
 | Feature | Status | Evidence | What's missing |
 |---|---|---|---|
-| Overview | **COMPLETED** | Live: gateway `/health`, Prometheus SLI, request rate, failovers, TTFT, spend. All six tiles equal Prometheus at the same time. Axe passes in light and dark. P1s fixed: the two counters are now "Mid-answer failovers" and "Fallbacks", each defined; chart names written from the data; layout shift 0 at 390 and 1280. **28 Dec: a bento layout** (F-28): the SLI hero with a verdict in words and how requests ended, four tiles, and mid-answer failovers across the width with their reasons. A failed query shows "—" or says so, never a zero. Its pre-ship role review is fixed (QA report §19) | Four product choices from that review (QA report §19.4) |
+| Overview | **COMPLETED** | Live: gateway `/health`, Prometheus SLI, request rate, failovers, TTFT, spend. All six tiles equal Prometheus at the same time. Axe passes in light and dark. P1s fixed: the two counters are now "Mid-answer failovers" and "Fallbacks", each defined; chart names written from the data; layout shift 0 at 390 and 1280. **28 Dec: a bento layout** (F-28): the SLI hero with a verdict in words and how requests ended, four tiles, and mid-answer failovers across the width with their reasons. A failed query shows "—" or says so, never a zero. Its pre-ship role review is fixed (QA report §19). **29 Dec:** a Words / Values toggle shows the gateway's own outcome values (Harshan's choice, §19.4 item 1); the chip says "Meets SLO" or "Below SLO" and that it judges this window only | The other §19.4 choices (items 2 to 6) |
 | Providers | **COMPLETED** | Live per-provider attempts, TTFT, breaker transitions (Prometheus). Axe passes. Its P1s (toggles, chart names, empty state, layout shift) are fixed. **A real breaker trip shows:** closed → open, the skipped attempts, then half_open → closed (QA report §17.1) | Live breaker state is a gap (`breaker-state`) |
 | Models | **COMPLETED** | Targets and prices from the config, equal to the gateway's own parser. Axe passes, no console errors | `/v1/models` is a gap. (Its UX P2, the lead text and the 390 px columns, is fixed: QA report §18.3) |
-| Routing and failover | **COMPLETED** | Route chains from the config; failovers by reason and method (Prometheus). Axe passes. The label P1 and the chart and layout P1s are fixed (layout shift 0.289 → 0 at 390) | — (the chart P2s and P3s are fixed, §18.5; the stranded connector at 768 px is fixed: a chain is all in a row or all in a column, §18.4) |
-| Request logs | **BLOCKED** | Table, server-side filters and paging, URL state and keyboard scrolling all work, **on fixtures only**. Now drawn in the server's HTML. At 1280 nothing is cut off (P1-6 fixed) | Backend: `GET /v1/admin/attempts` (proposal in `docs/console/gateway-endpoints.md`) |
+| Routing and failover | **COMPLETED** | Route chains from the config; failovers by route and reason (Prometheus). Axe passes. The label P1 and the chart and layout P1s are fixed (layout shift 0.289 → 0 at 390). **29 Dec:** failover and fallback are defined on screen; with Prometheus down, each card says so | — (the chart P2s and P3s are fixed, §18.5; the stranded connector at 768 px is fixed: a chain is all in a row or all in a column, §18.4) |
+| Request logs | **BLOCKED**; ships as a known gap (Harshan, 29 Dec) | Table, server-side filters and paging, URL state and keyboard scrolling all work, **on fixtures only**. Now drawn in the server's HTML. At 1280 nothing is cut off (P1-6 fixed) | Backend: `GET /v1/admin/attempts` (proposal in `docs/console/gateway-endpoints.md`) |
 | Usage and costs | **COMPLETED** | Live spend and tokens by model and route, on the budget basis (shadow price). Spend and tokens equal Prometheus at the same time. Its P1s are fixed | Per-tenant spend is a gap. (The spend wording P2 is fixed: §18.3) |
-| Budgets and limits | **BLOCKED** | Caps from the config and refusals from Prometheus are live, checked against a real budget exhaustion: refused requests now equal the gateway's 402s (BUG-15 fixed, QA report §17.2). The rate-limit panel no longer points at fixtures: it explains per-key limits and gives `npm run keys -- list` (P1-3 fixed) | Remaining balance has no endpoint (`budget-balance`; proposal written) |
-| API key management | **BLOCKED** | The key, revoke and list command builders work and are tested. Fixture rows no longer offer Revoke (P1-2 fixed). Layout shift 0.428 → 0.019 at 390 | No key-admin endpoint (`key-admin`; proposal written) |
-| Failover Playground | **COMPLETED** | **A real failover through the real gateway passes E2E** in Chromium, Firefox and WebKit. On phones and tablets the answer is now on screen and Send scrolls to it (P1-7); the "streaming" badge is 5.71:1 (P1-11). **With keys on**, 12 cases answer or refuse correctly, and each refusal names what to change (QA report §17.3) | Review P2s and P3s |
-| Settings | **COMPLETED** | Theme, **motion** (new), data sources (live status), config summary, environment variable names. Selected options now stand out (P1-4) | Writing settings is out of scope by design. (At 390 px the sources are now cards with the reason in view: §18.4) |
+| Budgets and limits | **BLOCKED**; ships as a known gap (Harshan, 29 Dec) | Caps from the config and refusals from Prometheus are live, checked against a real budget exhaustion: refused requests now equal the gateway's 402s (BUG-15 fixed, QA report §17.2). The rate-limit panel no longer points at fixtures: it explains per-key limits and gives `npm run keys -- list` (P1-3 fixed) | Remaining balance has no endpoint (`budget-balance`; proposal written) |
+| API key management | **BLOCKED**; ships as a known gap (Harshan, 29 Dec) | The key, revoke and list command builders work and are tested. Fixture rows no longer offer Revoke (P1-2 fixed). Layout shift 0.428 → 0.019 at 390 | No key-admin endpoint (`key-admin`; proposal written) |
+| Failover Playground | **COMPLETED** | **A real failover through the real gateway passes E2E** in Chromium, Firefox and WebKit. On phones and tablets the answer is now on screen and Send scrolls to it (P1-7); the "streaming" badge is 5.71:1 (P1-11). **With keys on**, 12 cases answer or refuse correctly, and each refusal names what to change (QA report §17.3). **29 Dec:** Disarm cancels an armed break (BUG-27); a screen reader hears each run once | — |
+| Settings | **COMPLETED** | Theme, **motion** (new), data sources (live status), config summary, environment variable names. Selected options now stand out (P1-4) | Writing settings is out of scope by design. (At 390 px the sources are now cards with the reason in view: §18.4; BUG-23, the table's column widths, fixed: §20) |
 | App shell (sidebar, header, breadcrumbs, palette) | **COMPLETED** | Sidebar, mobile sheet, breadcrumbs, skip link, palette, error pages. P1s fixed: focus returns when the mobile sheet closes (P1-8); full-strength focus outlines (P1-10); a Motion setting that stops every endless animation (P1-12). Safari's focus return after clicking Search fixed | — (the nested `<main>` is fixed: one `main`, a banner and a named nav, §18.2) |
 | Responsive design | **COMPLETED** | No sideways scroll at 360, 390, 768 or 1280. Every visible control ≥ 44 px on touch. Layout shift under 0.1 on every page at 390 and 1280 (P1-13) | Emulated sizes only; no real device (T9). (Below 1024 px the sidebar is now a sheet, and phone tables are cards: §18.4) |
 | Dark and light | **COMPLETED** | The switch persists across reloads. Axe passes on all 10 pages in each theme | — |
 | Backend integration | IN PROGRESS | Gateway, Prometheus and config are wired and live; numbers equal Prometheus exactly. The config, the key list and the request log are now fetched on the server and are in the first HTML. Keys on, outages, budget exhaustion and a breaker trip pass against the real backend (QA report §17) | 6 data gaps need gateway endpoints |
 | Authentication and security | IN PROGRESS | Loopback only; cross-origin POSTs refused; no secrets in any API response; security headers. **New: a nonce-based Content-Security-Policy** on every page, 0 violations in development and production | **No sign-in** (`console-login` gap; ADR 0009 Proposed). The playground's key path is now tested with keys on: no key string in any log, nothing in browser storage (QA report §17.3) |
 
-**Count:** 10 COMPLETED, 2 IN PROGRESS, 3 BLOCKED, 0 NOT STARTED (22 Dec: 8, 4, 3; at the audit: 2, 10, 3). The status rule counts open P1s, and none is open. All 58 P2 and P3 findings are fixed (QA report §18.1); the three reviews are still to be held again on the fixed console (F-18).
+**Count:** 10 COMPLETED, 2 IN PROGRESS, 3 BLOCKED, 0 NOT STARTED (22 Dec: 8, 4, 3; at the audit: 2, 10, 3). The 3 BLOCKED pages ship as known gaps (Harshan, 29 Dec). No review finding is open: the first round's 58 P2 and P3 findings are fixed (QA report §18), and so are the second round's 35 (QA report §20).
 
 ### 4.3 UI role reviews (the project's front-end standard)
 
-Each review ran read-only on the code and screenshots of the afternoon. None has been held again on the fixed console.
+Each review ran read-only on the code and screenshots of the afternoon. All three were held again on 29 Dec (below).
 
 | Role | P1 | P2 | P3 | Fixed since | Still open |
 |---|---|---|---|---|---|
-| UX researcher and UX writer | 3 | 16 | 6 | 3 (all P1s) | 22 (16 P2, 6 P3) |
-| UI / visual and motion designer | 4 | 12 | 9 | 4 (all P1s) | 21 (12 P2, 9 P3) |
-| Accessibility (WCAG 2.2 AA) and front-end performance | 9 | 11 | 5 | 9 P1s and 1 P2 | 15 (10 P2, 5 P3) |
+| UX researcher and UX writer | 3 | 16 | 6 | all 25 | 0 |
+| UI / visual and motion designer | 4 | 12 | 9 | all 25 | 0 |
+| Accessibility (WCAG 2.2 AA) and front-end performance | 9 | 11 | 5 | all 25 | 0 |
 | Product owner (Harshan) | — | — | — | — | Hasn't reviewed the console yet |
+
+**Second round (29 Dec).** The three reviews were held again, read-only, on the whole console. Every first-round finding was fixed or fixed in part; each partly fixed one came back as a new finding. New findings, P1 / P2 / P3: UX 0 / 3 / 6; visual and motion 0 / 3 / 10; accessibility and performance 2 / 4 / 7. That is 35 in all. The two P1s: no visible keyboard focus in forced colours, and the command palette pointing screen readers at the wrong option. All 35 are fixed, each with a regression test that failed on the code before it. Four were done differently from the reviewer's suggestion, with the reason given (QA report §20.4). Axe: 0 violations in 40 scans.
 
 **The bento Overview (F-28) had its own pre-ship review** by the three roles on 28 Dec: 1 P1 (a failed query read as "nothing happened") and 13 distinct P2s. All are fixed, three P2s partly; the parts not done are product choices listed for Harshan (QA report §19.4).
 
@@ -243,6 +254,18 @@ Each review ran read-only on the code and screenshots of the afternoon. None has
 ## 5. E2E testing status
 
 ### 5.1 What was run, and the results
+
+**After the second review round** (29 Dec). Same projects as below.
+
+| Run | Result |
+|---|---|
+| Playwright, four projects, development server | **368 of 368** (11.7 min), 0 skipped, no retries |
+| Playwright, four projects, production build with `CI=1` | **368 of 368 (10.1 min)** |
+| The first full run, stopped at 152 of 365 | 4 failures: one from breaks left queued in the fake provider (BUG-27), three tests whose requirement the review changed (QA report §20.3) |
+| Vitest | 28 files, **179 of 179** |
+| TypeScript and ESLint, `web` | 0 errors / 0 problems |
+| Production build (`next build`) | Compiled, TypeScript clean, 21 routes plus the proxy |
+| Old-code check | Every new test fails on the code before its fix; two passed at first and were made stricter (QA report §20.5) |
 
 **After the P1 remediation** (22 Dec, 17:50–18:57). Logs are kept as local test logs (not committed). Projects: Chromium desktop (1280 × 900), Chromium phone (360 × 780, touch), and Playwright's builds of Firefox and WebKit (1280 × 900).
 
@@ -333,7 +356,8 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 - the bugs, root causes and fixes;
 - the open review findings and backend dependencies;
 - a readiness assessment;
-- **§16, the P1 remediation:** each finding's before and after numbers and regression test, the CSP, the CI job, the cross-browser runs and the stability record.
+- **§16, the P1 remediation:** each finding's before and after numbers and regression test, the CSP, the CI job, the cross-browser runs and the stability record;
+- §17, the real-backend tests; §18, the P2 and P3 batches; §19, the bento Overview; **§20, the second review round:** the re-check, each new finding and its fix, the changed tests, what was done differently and why, and the results.
 
 **Counts:** 62 PASS, 0 FAIL, 6 BLOCKED, 11 NOT TESTED. At 5d1c344 they were 49, 10, 6 and 11 of 76: the 10 FAILs were the open P1s, and the 3 new scenarios are motion (I7), the production-build run (T11) and CI on GitHub (T12, NOT TESTED).
 
@@ -354,7 +378,7 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 | M-02 | Branch rule on `main`: PRs only, `check` required, no force push or deletion | P0 | PENDING (needs Harshan) | API: not protected, 0 rulesets | His approval, then a ruleset |
 | F-01 | Command palette crashes the console | P0 | **DONE** | §5.3 T-1; palette e2e passes; 0 errors | — |
 | F-02 | 42 uncommitted v1.1 paths | P1 | **DONE** | Committed as c1394c4 | — |
-| F-25 | 36cb54b names local tool-instruction files in its message and two comments | P1 (blocks any push of the branch) | PENDING (needs Harshan) | §2.3 | His decision on rewording 36cb54b before the branch is pushed |
+| F-25 | 36cb54b named local tool-instruction files in its message and two comments | P1 (blocked any push of the branch) | **DONE** (29 Dec, his approval) | §2.3: rewritten, tree identical, 0 matches in every message and patch | — |
 | M-03 | Dependabot alerts and security updates | P1 | PENDING (needs Harshan) | API: disabled | His approval |
 | F-03 | Request log table not keyboard-scrollable (WCAG 2.1.1) | P1 | **DONE** | §5.3 T-2, T-3; axe clean | — |
 | F-04 | Header controls under 44 px on touch | P1 | **DONE** | §5.3 T-5; test widened to every page | — |
@@ -368,19 +392,22 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 | F-11 | Test real budget exhaustion (402) | P1 | **DONE** (23 Dec) | QA report §17.2: 402s 5 = Prometheus 5 = the console, after fixing BUG-15 | — |
 | F-12 | Run the console's checks in CI | P1 | **DONE locally; not yet run on GitHub** | `console` job in `.github/workflows/ci.yml`: typecheck, lint, Vitest, build, then Playwright against the production build with Prometheus (QA report §16.7) | It runs on the first push or PR. Check its first run |
 | F-13 | Decide ADR 0009 (console architecture) | P1 | PENDING (needs Harshan) | Status: Proposed | His review; Accept or change it |
-| F-14 | Backend endpoints for the gaps: request-log, key-admin, budget-balance, breaker-state, models, console-login | P1 | **BLOCKED** (needs gateway work and a scope decision) | `docs/console/integration-gaps.md` | Decide whether v1.1 adds operator endpoints to the gateway. Each needs an operator credential first |
+| F-14 | Backend endpoints for the gaps: request-log, key-admin, budget-balance, breaker-state, models, console-login | P1 | **DEFERRED past v1.1** (Harshan, 29 Dec: the pages ship as known gaps) | `docs/console/integration-gaps.md` | Pick up after v1.1. Each needs an operator credential first |
 | F-15 | Write `FAILOVERLM_E2E_QA_REPORT.md` | P1 | **DONE** | §6; §16 added for the P1 pass; §17 for the real-backend tests | — |
 | F-16 | 404 page title in browsers | P2 | **DONE** | §5.3 T-4 | — |
 | F-17 | No Content-Security-Policy header | P2 | **DONE** | Nonce-based policy in `proxy.ts`; 0 violations in development and production (QA report §16.4) | — |
-| F-18 | Review P2/P3: 58 at the start (UX 22, visual 21, accessibility and performance 15); all 58 fixed in five batches; the reviews not yet held again | P2 | IN PROGRESS | QA report §18 | Hold the three reviews again on the fixed console |
+| F-18 | Review P2/P3: 58 at the start (UX 22, visual 21, accessibility and performance 15); all 58 fixed in five batches | P2 | **DONE** | QA report §18; re-checked by the second round (§20) | — |
+| F-29 | The second review round: the three reviews held again; 35 new findings (2 P1, 10 P2, 23 P3), and BUG-27 from the full run | P1 | **DONE** (29 Dec, local commit) | QA report §20: each with a regression test that fails before its fix | — |
+| F-30 | v1.1 part 2: routing by task difficulty (a scorer picks a cheap or a strong tier; an exact-answer eval set; quality and cost targets) | P1 | PENDING (needs Harshan: the design's decisions) | Design draft, 16 decisions with defaults; about 22 hours of build | His answers, then build in slices with walkthroughs; his exercise stays his |
+| F-31 | v1.1 part 3: tools over MCP (an MCP endpoint on the gateway, tool permissions by tenant key, a stdio bridge) | P1 | PENDING (needs Harshan: the design's decisions) | Same draft; about 22 hours of build | After part 2, by the draft's default order |
 | F-19 | Circuit-breaker trip shown on Providers | P2 | **DONE** (23 Dec) | QA report §17.1: 12 resets, closed → open, 4 skips, half_open → closed, all shown on Providers | — |
 | F-20 | Firefox and WebKit runs | P2 | **DONE** (Playwright's engines, not real browsers on devices) | `E2E_ENGINES=firefox,webkit`; results in QA report §16.8 | Real Safari and Firefox on devices stay NOT TESTED (T9) |
 | F-21 | Product-owner review and teach-back walkthrough of v1.1 | P2 | PENDING (Harshan's time) | Never held | Walk through the code and the screens with him |
-| F-22 | Handbook chapter for v1.1 | P2 | PENDING (deferred) | No v1.1 chapter | After the console is accepted, then `npm run handbook` |
+| F-22 | Handbook chapter for v1.1 | P2 | **DONE** (c3aff1d; updated with this change) | `docs/handbook/src/chapters/25-console.html` | Keep it current as parts 2 and 3 land |
 | F-24 | The 404 page logs a React warning about the theme script in development | P3 | OPEN (development only); **root cause found** | QA report §16.5: React draws next-themes' script in the browser on the not-found path; it never runs; production is silent | Replace next-themes' script with the console's own, or wait for a fix upstream |
 | F-26 | Decide whether Back should step through request-log filters | P2 | PENDING (product decision) | Filters use `history: "replace"` | Keep, or switch paging to push |
-| F-27 | Decide the 12 open questions in `docs/console/gateway-endpoints.md` (request log, key admin and budget endpoints; operator credential; whether a tenant key may read its own rows) | P1 | PENDING (needs Harshan) | The proposal, marked Proposed; nothing built | His decisions; together with F-14 |
-| F-28 | Bento layout for the console's Overview | P2 | **DONE** (28 Dec, local commit) | QA report §19: the layout at four widths, the pre-ship role review and its fixes, layout shift 0.0004–0.012, axe in light and dark, touch sizes, contrast ≥ 5.3:1 on the tints | Harshan's four choices in QA report §19.4, and his look at the screens (F-21) |
+| F-27 | Decide the 12 open questions in `docs/console/gateway-endpoints.md` (request log, key admin and budget endpoints; operator credential; whether a tenant key may read its own rows) | P1 | **DEFERRED past v1.1**, with F-14 | The proposal, marked Proposed; nothing built | After v1.1 |
+| F-28 | Bento layout for the console's Overview | P2 | **DONE** (28 Dec, local commit) | QA report §19: the layout at four widths, the pre-ship role review and its fixes, layout shift 0.0004–0.012, axe in light and dark, touch sizes, contrast ≥ 5.3:1 on the tints | §19.4 item 1 done (the toggle, 29 Dec). Items 2 to 6 and his look at the screens (F-21) |
 | M-04 | Private vulnerability reporting and `SECURITY.md` | P2 | NOT STARTED | API: disabled | Turn it on and add a short `SECURITY.md`, on his approval |
 | M-05 | Delete the 39 merged branches on GitHub | P2 | PENDING (needs Harshan) | §2.1 | His call; no commits are lost |
 | M-06 | Bring Harshan's local `main` up to date (63 behind) | P2 | PENDING (needs Harshan) | §2.2 | `git fetch` then a fast-forward, on his word |
@@ -391,11 +418,12 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 ## 8. Blockers and risks
 
 1. **A public repo without guards.** Without push protection or a branch rule, one wrong push to `main` (a secret, a force push) is possible and wouldn't be blocked.
-2. **The v1.1 branch can't be pushed as it is.** 36cb54b has to be reworded first (F-25). Until it's pushed, the branch's twelve commits exist on this machine only.
-3. **Three of the ten console pages are capped by the backend.** The request log, key management and budget balance can't go live until the gateway has operator endpoints and an operator credential. That's gateway work outside the frontend, and a decision ADR 0009 leaves open. A proposal is written (F-27); nothing is built.
-4. **The fixes haven't been reviewed again.** All 58 P2 and P3 findings are fixed (QA report §18), but none of the three reviews has been held again on the fixed console, and BUG-23 (a 0.017 layout shift on Settings) is open. **No P1 is open.**
+2. **The v1.1 branch exists on this machine only.** F-25 is done, so nothing stops a push but Harshan's word. Until then its commits live in one local repository.
+3. **Three of the ten console pages are capped by the backend, and ship that way** (Harshan, 29 Dec). The request log, key management and budget balance can't go live until the gateway has operator endpoints and an operator credential. A proposal is written (F-27); it waits past v1.1.
+4. **The second round's fixes haven't had a third review.** The reviews were held again on 29 Dec and their 35 findings are fixed, each with a regression test and screenshots (QA report §20). **No review finding is open.**
 5. **The console's CI job has never run on GitHub.** Its steps pass on this machine, but the first real run happens only after a push (F-12).
-6. **Evidence level.**
+6. **v1.1 grew.** Parts 2 and 3 are about 44 hours of build after the 16 decisions: late February at 6 hours a week.
+7. **Evidence level.**
    - Everything comes from one machine on loopback, with synthetic traffic and the fake provider: **Project** level, not production.
    - Chromium, plus Playwright's own builds of Firefox and WebKit. Not real browsers on real devices, and only emulated sizes.
 
@@ -407,24 +435,19 @@ Keys on, real outages, budget exhaustion and a breaker trip were run on 23 Dec a
 |---|---|---|
 | v1.0.0 release closure | **98%** | `COMPLETION_CHECKLIST.md`: 48 of 49 complete. Only R6 (parked) is open |
 | v1.0.0 maintenance | **20%** | The 5 items in `docs/handover.md` "After the release", plus the closing PR: (1) closing PR ✔; (2) secret scanning and push protection ✘; (3) Dependabot ✘; (4) branch rule ✘; (5) old branches ✘. 1 of 5 |
-| v1.1 frontend | **73%** | 15 features (§4.2). COMPLETED = 1, IN PROGRESS = 0.5, BLOCKED = 0: (10 × 1 + 2 × 0.5 + 3 × 0) / 15 = 11 / 15. Was 67% (8, 4, 3): the real-backend tests closed the last item on Providers and the playground. The 2 still in progress depend on gateway work or a decision (endpoints, sign-in) |
+| v1.1 part 1, the console | **73%** | 15 features (§4.2). COMPLETED = 1, IN PROGRESS = 0.5, BLOCKED = 0: (10 × 1 + 2 × 0.5 + 3 × 0) / 15 = 11 / 15. Was 67% (8, 4, 3): the real-backend tests closed the last item on Providers and the playground. The 2 still in progress depend on gateway work or a decision (endpoints, sign-in) |
 | E2E testing | **100%** | 14 planned areas. **Run and green = 1** (all 14 areas): Playwright suite, re-run of fixed failures, Vitest, axe, console and network, responsive, real failover, production build, security (the CSP is in), other browsers (Playwright's Firefox and WebKit; real devices are T9, not one of the 14). Keys on, outages, budget exhaustion and the breaker trip were **run and green on 23 Dec** (QA report §17). 14 / 14 = 100%. Was 71%. Not among the 14, and still NOT TESTED: real devices (T9), INP (T10; LCP is measured on loopback, QA report §18.6), the CI job on GitHub (T12), the root-layout error page (A9) |
-| Documentation and QA reporting | **63%** | 8 documents: `web/README.md` with the library table ✔; integration gaps ✔; this status report ✔; `FAILOVERLM_E2E_QA_REPORT.md` ✔; ADR 0009 written but Proposed (0.5); the gateway endpoint proposal (`docs/console/gateway-endpoints.md`) written, 12 decisions open (0.5); handbook chapter ✘; v1.1 release notes ✘. 5 / 8. Was 4.5 / 7 (64%) before the proposal was added |
+| v1.1 parts 2 and 3 | **0% built** | Design drafted with 16 decisions open; nothing built |
+| Documentation and QA reporting | **75%** | 8 documents: `web/README.md` with the library table ✔; integration gaps ✔; this status report ✔; `FAILOVERLM_E2E_QA_REPORT.md` ✔; ADR 0009 written but Proposed (0.5); the gateway endpoint proposal written, 12 decisions open (0.5); handbook chapter ✔ (c3aff1d); v1.1 release notes ✘. 6 / 8. Was 5 / 8 (63%) |
 
 ---
 
 ## 10. Recommended next steps
 
 1. **Turn on the repo guards** (M-01, M-02, M-03). *(Needs Harshan's OK.)*
-2. **Harshan decides how to reword 36cb54b** (F-25). Until then the branch stays on this machine, and the console's CI job can't have its first run (F-12).
-3. ~~**Fix the last 7 P2 and P3 review findings**~~ **Done 28 Dec** (F-18; batch 5, QA report §18.6). Next: hold the three reviews again on the fixed console.
-4. ~~**Run the remaining real-backend tests**~~ **Done 23 Dec** (F-09 to F-11, F-19; QA report §17).
-5. **Harshan decides:**
-   - ADR 0009 (F-13);
-   - whether v1.1 includes the gateway operator endpoints, and the 12 questions in the endpoint proposal (F-14, F-27);
-   - whether Back should step through filters (F-26).
-
-   After that come the walkthrough (F-21) and the handbook chapter (F-22).
-6. ~~**The Overview bento layout**~~ **Done 28 Dec** (F-28, QA report §19). Next: Harshan's four choices in §19.4.
+2. **Harshan answers the 16 design decisions** for parts 2 and 3 (F-30, F-31). Building starts after that: difficulty routing first, in slices, each ending with a walkthrough; his exercise in each part stays his.
+3. **Harshan's walkthrough of the console** as product owner (F-21), and ADR 0009 (F-13).
+4. **Push the branch and open the PR,** on his word "push". The console's CI job then has its first run (F-12).
+5. Done since the last update: F-25 (the commit rewrite), F-18 and F-29 (both review rounds), F-22 (the handbook chapter), BUG-23 and BUG-27. F-14 and F-27 wait past v1.1, by his decision.
 
 Nothing in this audit or its update was pushed, merged, tagged or deployed. No GitHub setting was changed, and no branch was deleted.

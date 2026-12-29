@@ -48,6 +48,14 @@ export function installColourHelpers(): void {
       const bg = background(el);
       return contrast(over(rgba(getComputedStyle(el).color), bg), bg);
     },
+    /** A pressed state drawn as an inset underline (box-shadow): the line's contrast against the element's own background. */
+    underline: (el: Element) => {
+      const shadow = getComputedStyle(el).boxShadow.split(/,(?![^(]*\))/).find((part) => part.includes("inset"));
+      const colour = shadow?.trim().match(/^([a-z-]+\([^)]*\)|#[0-9a-f]+)/i)?.[1];
+      if (colour === undefined) return 0;
+      const bg = background(el);
+      return contrast(over(rgba(colour), bg), bg);
+    },
     /** The focus outline: its alpha, and its contrast against the background around the element. */
     outline: (el: Element) => {
       const cs = getComputedStyle(el);

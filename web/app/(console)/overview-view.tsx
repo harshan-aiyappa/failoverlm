@@ -2,34 +2,35 @@
 import { cn } from "cn";
 import { CircleCheck, CircleDashed, CircleHelp, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { Bar } from "@/components/charts/bars";
 import { SeriesTable } from "@/components/charts/tables";
 import { ChartCard } from "@/components/charts/chart-card";
-import { TimeSeries } from "@/components/charts/time-series";
+import { DASHES, TimeSeries } from "@/components/charts/time-series";
 import { DataState, type OkMeta } from "@/components/console/data-state";
 import { EmptyPlot, PlotLoading } from "@/components/console/empty-plot";
 import { PageHeader } from "@/components/console/page-header";
 import { Panel } from "@/components/console/panel";
 import { Freshness } from "@/components/console/freshness";
 import { MiniBars } from "@/components/console/mini-bars";
-import { RangePicker, useRange, windowWords } from "@/components/console/range-picker";
+import { RangePicker, useRange, useRangeHref, windowWords } from "@/components/console/range-picker";
 import { RouteChain } from "@/components/console/route-chain";
 import { StatusDot } from "@/components/console/source-badge";
 import { StatTile } from "@/components/console/stat-tile";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Metrics, Range, SourceStatus } from "@/lib/contracts";
-import { FAILOVER_HINT, FALLBACK_HINT } from "@/lib/counters";
+import { FAILOVER_HINT } from "@/lib/counters";
 import { count, ms, percent, perMinute, usd } from "@/lib/format";
 import { BREAKS, spendBasis } from "@/lib/labels";
 import { useColorOrder, useConfig, useMetrics, useStatus } from "@/lib/queries";
-import { colorSlots, hasPoints } from "@/lib/series";
+import { hasPoints } from "@/lib/series";
 import { useBars, useLines } from "@/lib/use-series";
 import { SLO } from "@/lib/slo";
 
 export function OverviewView() {
   const [range] = useRange();
-  const metrics = useMetrics("overview", range);
   const config = useConfig();
+  const rangeHref = useRangeHref();
   const basis = config.data?.state === "ok" ? config.data.data.money?.budgetBasis : undefined;
   return (
     <>
@@ -38,18 +39,13 @@ export function OverviewView() {
         lead="How the gateway is doing: requests, the share that went well, mid-answer failovers and fallbacks, and what it spent."
         actions={
           <>
-            <Freshness data={metrics.data} />
+            <OverviewFreshness range={range} />
             <RangePicker />
           </>
         }
       />
       <GatewayStrip />
-      <section aria-labelledby="traffic" className="mt-4">
-        <h2 id="traffic" className="sr-only">Traffic in the window</h2>
-        <DataState query={metrics} skeleton={<Traffic range={range} basis={basis} />}>
-          {(m, meta) => <Traffic range={range} m={m} meta={meta} basis={basis} />}
-        </DataState>
-      </section>
+      <TrafficSection range={range} basis={basis} />
       <section aria-labelledby="routes" className="mt-4">
         <Panel
           title="Routes"
@@ -57,7 +53,7 @@ export function OverviewView() {
           description="The order each route tries its targets in"
           source={config.data?.state === "ok" ? "config" : undefined}
           actions={
-            <Link href="/routing" className="text-xs text-primary underline-offset-4 hover:underline">
+            <Link href={rangeHref("/routing")} className="inline-flex items-center text-xs text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11">
               Routing and failover
             </Link>
           }
@@ -68,7 +64,7 @@ export function OverviewView() {
                 {c.routes.map((route) => (
                   <li key={route.name} className="space-y-2">
                     <p className="font-mono text-sm font-medium">{route.name}</p>
-                    <RouteChain route={route} compact />
+                    <RouteChain route={route} compact longest={Math.max(...c.routes.map((r) => r.targets.length))} />
                   </li>
                 ))}
               </ul>
@@ -77,6 +73,27 @@ export function OverviewView() {
         </Panel>
       </section>
     </>
+  );
+}
+
+/**
+ * The metrics are read here and in the freshness line, not in the page: a 30 s poll then renders
+ * these two again, not the header, the gateway strip or the routes. TanStack shares the one query.
+ */
+function OverviewFreshness({ range }: { range: Range }) {
+  const metrics = useMetrics("overview", range);
+  return <Freshness data={metrics.data} />;
+}
+
+function TrafficSection({ range, basis }: { range: Range; basis: string | undefined }) {
+  const metrics = useMetrics("overview", range);
+  return (
+    <section aria-labelledby="traffic" className="mt-4">
+      <h2 id="traffic" className="sr-only">Traffic in the window</h2>
+      <DataState query={metrics} skeleton={<Traffic range={range} basis={basis} />}>
+        {(m, meta) => <Traffic range={range} m={m} meta={meta} basis={basis} />}
+      </DataState>
+    </section>
   );
 }
 
@@ -97,14 +114,14 @@ const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 
  * window than the one on screen. The verdict itself is the chip's, so it isn't read twice. `undefined`:
  * the share couldn't be read.
  */
-export function sloHint(good: number | null | undefined, counts?: SliCounts): string {
-  const target = `The target is ${percent(SLO.goodRatio, 1)} of judged requests over ${SLO.window} (${SLO.source}).`;
+export function sloHint(good: number | null | undefined, counts: SliCounts | undefined, range: Range): string {
+  const target = `The SLO is ${percent(SLO.goodRatio, 1)} of judged requests over ${SLO.window} (${SLO.source}); this chip judges this window only.`;
   if (good === undefined) return "Couldn't read the share that went well: its query failed (the notice above says why).";
   const excluded = counts && counts.excluded > 0 ? `${plural(counts.excluded, "request was", "requests were")} excluded` : undefined;
   if (good === null) return excluded ? `No good or bad requests in this window; ${excluded}.` : "No good or bad requests in this window.";
   if (counts === undefined) return target;
   const judged = counts.good + counts.bad;
-  return `${count(counts.good)} of ${plural(judged, "judged request", "judged requests")} went well${excluded ? `, and ${excluded}` : ""}. ${target}`;
+  return `${count(counts.good)} of ${plural(judged, "judged request", "judged requests")} went well in ${windowWords(range)}${excluded ? `, and ${excluded}` : ""}. ${target}`;
 }
 
 /** The SLI classes summed from the outcomes breakdown (its rows carry the class as the `sli` label). */
@@ -118,7 +135,7 @@ export function sliCounts(rows: { labels: Record<string, string>; value: number 
 }
 
 // A sentence as long as a typical hint, held invisible while the numbers load, so the cell keeps its height.
-const LOADING_HINT = sloHint(0.99, { good: 100, bad: 1, excluded: 10 });
+const LOADING_HINT = sloHint(0.99, { good: 100, bad: 1, excluded: 10 }, "1h");
 
 // Excluded requests (refused, or the caller left) are neither good nor bad: the neutral, not a category colour.
 const SLI_TONES = { good: "good", bad: "bad", excluded: "neutral" } as const;
@@ -165,26 +182,16 @@ const QUERY_NAMES: Record<string, string> = {
 function Traffic({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: OkMeta; basis?: string }) {
   const { models } = useColorOrder();
   const sliLines = useLines(m?.series.requestsBySli, "sli", SLI_TONES, SLI_ORDER);
-  const failoverLines = useLines(m?.series.failoversByReason, "reason", undefined, BREAKS);
+  const reasonLines = useLines(m?.series.failoversByReason, "reason", undefined, BREAKS);
+  // Reasons are failovers, so they're drawn in the failover violet (as on Routing), each with its own stroke:
+  // no reason borrows a model's colour from the chart below it.
+  const failoverLines = useMemo(() => reasonLines.map((line) => ({ ...line, tone: "failover" as const, dash: DASHES[Math.max(0, BREAKS.indexOf(line.key)) % DASHES.length] })), [reasonLines]);
   const ttftLines = useLines(m?.series.ttftP95ByModel, "model", undefined, models);
-  // Reasons take the colours after the models', so no colour means a model in one chart and a reason in the next.
-  const reasonColors = useMemo(() => (models === undefined ? undefined : [...models, ...BREAKS]), [models]);
   const outcomeRows = m?.breakdowns.outcomes;
   const outcomeLabels = useMemo(() => (new Set(outcomeRows?.map((row) => row.labels.kind)).size > 1 ? OUTCOME_KIND_LABELS : OUTCOME_LABELS), [outcomeRows]);
   const outcomes = useBars(outcomeRows, outcomeLabels);
   const counts = useMemo(() => (outcomeRows === undefined ? undefined : sliCounts(outcomeRows)), [outcomeRows]);
   const reasons = useBars(m?.breakdowns.failoverReasons, REASON_LABELS, BY_REASON);
-  // Each reason's bar takes the colour its line has in the chart beside it (the same slots, lib/series.ts colorSlots).
-  const reasonColor = useMemo(() => {
-    const keys = failoverLines.map((line) => line.key);
-    const slots = colorSlots(keys, reasonColors ?? keys);
-    const slotOf = new Map(keys.map((key, n) => [key, slots[n]]));
-    return (bar: Bar) => {
-      if (bar.key === undefined || !slotOf.has(bar.key)) return undefined;
-      const slot = slotOf.get(bar.key);
-      return slot === null || slot === undefined ? "var(--chart-ink-2)" : `var(--chart-${slot + 1})`;
-    };
-  }, [failoverLines, reasonColors]);
   const source = meta?.source ?? "pending";
   const plot = (ready: boolean, chart: ReactNode, empty: ReactNode) => (m === undefined ? <PlotLoading height={PLOT} /> : ready ? chart : empty);
   const stat = (key: keyof Metrics["stats"], show: (stats: Metrics["stats"]) => string) => (m === undefined ? null : key in m.failed ? "—" : show(m.stats));
@@ -196,15 +203,15 @@ function Traffic({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: 
         <StatTile label="Requests" value={stat("requests", (s) => count(s.requests ?? 0))} hint={`in ${windowWords(range)}`} className="@2xl:col-span-3" />
         <StatTile label="Spend" value={stat("spendUsd", (s) => usd(s.spendUsd ?? 0))} hint={spendBasis(basis)} className="@2xl:col-span-3" />
         <StatTile label="Duration, p95" value={stat("p95Ms", (s) => ms(s.p95Ms))} hint="as the caller waited" className="@2xl:col-span-3" />
-        <StatTile label="Fallbacks" value={stat("fallbacks", (s) => count(s.fallbacks ?? 0))} hint={FALLBACK_HINT} className="@2xl:col-span-3" />
+        <StatTile label="Fallbacks" value={stat("fallbacks", (s) => count(s.fallbacks ?? 0))} hint="the first target couldn't answer, so a later one did" className="@2xl:col-span-3" />
         <ChartCard
           level={3}
           title="Mid-answer failovers"
           description="How many, why, and when in this window"
           source={source}
           className="col-span-2 @2xl:col-span-6 @4xl:col-span-12"
-          aside={<FailoverSummary m={m} range={range} reasons={reasons} colorOf={reasonColor} />}
-          chart={plot(hasPoints(failoverLines), <TimeSeries lines={failoverLines} format={perMinute} colorKeys={reasonColors} label="Mid-answer failovers a minute by reason" />, <NoData what="No mid-answer failovers in this window." />)}
+          aside={<FailoverSummary m={m} range={range} reasons={reasons} />}
+          chart={plot(hasPoints(failoverLines), <TimeSeries lines={failoverLines} format={perMinute} label="Mid-answer failovers a minute by reason" />, <NoData what="No mid-answer failovers in this window." />)}
           table={<SeriesTable lines={failoverLines} format={perMinute} />}
         />
         <ChartCard
@@ -241,6 +248,8 @@ type Verdict = "meets" | "below" | "none" | "unread";
  */
 function SloHero({ m, range, outcomes, counts, className }: { m?: Metrics; range: Range; outcomes: Bar[]; counts?: SliCounts; className?: string }) {
   const good = m?.stats.goodRatio;
+  // Words: the rows in plain words. Values: the gateway's own values (outcome · SLI class), as in its metrics and logs.
+  const [rowLabels, setRowLabels] = useState<"words" | "values">("words");
   const verdict: Verdict | undefined =
     m === undefined ? undefined : good === undefined || "goodRatio" in m.failed ? "unread" : good === null ? "none" : good >= SLO.goodRatio ? "meets" : "below";
   return (
@@ -272,24 +281,45 @@ function SloHero({ m, range, outcomes, counts, className }: { m?: Metrics; range
           {/* A span, not <Skeleton> (a div): it sits inside the value's <p>. */}
           {m === undefined ? <span aria-hidden="true" className="inline-block h-12 w-44 animate-pulse rounded-md bg-muted align-middle" /> : verdict === "unread" ? "—" : percent(good, 2)}
         </p>
-        <p className="mt-3 max-w-prose text-sm text-pretty text-muted-foreground">
+        <p className="mt-3 min-h-[3lh] max-w-prose text-sm text-pretty text-muted-foreground">
           {m === undefined ? (
             <span aria-hidden="true" className="invisible">
               {LOADING_HINT}
             </span>
           ) : (
-            sloHint(verdict === "unread" ? undefined : good, "outcomes" in m.failed ? undefined : counts)
+            sloHint(verdict === "unread" ? undefined : good, "outcomes" in m.failed ? undefined : counts, range)
           )}
         </p>
       </div>
       <div className="mt-auto @2xl:mt-0 @4xl:mt-auto">
-        <p className="mb-2 text-xs font-medium">How requests ended</p>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p id="outcome-rows" className="text-xs font-medium">
+            How requests ended
+          </p>
+          <ToggleGroup
+            type="single"
+            size="sm"
+            variant="outline"
+            spacing={0}
+            value={rowLabels}
+            onValueChange={(value) => value && setRowLabels(value as "words" | "values")}
+            aria-label="Label the rows with"
+            disabled={m === undefined || outcomes.length === 0}
+          >
+            <ToggleGroupItem value="words" className="px-2 text-xs">
+              Words
+            </ToggleGroupItem>
+            <ToggleGroupItem value="values" className="px-2 text-xs">
+              Values
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
         {m === undefined ? (
           <MiniBarsLoading rows={3} />
         ) : "outcomes" in m.failed ? (
           <Unread />
         ) : outcomes.length > 0 ? (
-          <MiniBars bars={outcomes} format={count} label={`How requests ended in ${windowWords(range)}`} />
+          <MiniBars bars={outcomes} format={count} show={rowLabels} label={`How requests ended in ${windowWords(range)}`} />
         ) : (
           <p className="text-xs text-muted-foreground">
             No requests in this window. Send one from the{" "}
@@ -305,8 +335,8 @@ function SloHero({ m, range, outcomes, counts, className }: { m?: Metrics; range
 }
 
 const VERDICT: Record<Verdict, { label: string; icon: typeof CircleCheck; className: string }> = {
-  meets: { label: "On target", icon: CircleCheck, className: "border-good/40 text-good" },
-  below: { label: "Below target", icon: TriangleAlert, className: "border-bad/40 text-bad" },
+  meets: { label: "Meets SLO", icon: CircleCheck, className: "border-good/40 text-good" },
+  below: { label: "Below SLO", icon: TriangleAlert, className: "border-bad/40 text-bad" },
   none: { label: "Nothing to judge", icon: CircleDashed, className: "text-muted-foreground" },
   unread: { label: "Couldn't judge", icon: CircleHelp, className: "border-warn/40 text-warn" },
 };
@@ -327,7 +357,8 @@ function VerdictChip({ verdict }: { verdict: Verdict }) {
  * in its colour from the chart. A rule in the failover colour marks it as the same story as the chart,
  * the backdrop and the playground's hand-over.
  */
-function FailoverSummary({ m, range, reasons, colorOf }: { m?: Metrics; range: Range; reasons: Bar[]; colorOf: (bar: Bar) => string | undefined }) {
+function FailoverSummary({ m, range, reasons }: { m?: Metrics; range: Range; reasons: Bar[] }) {
+  const rangeHref = useRangeHref();
   const unread = m !== undefined && "failovers" in m.failed;
   return (
     <div className="flex min-w-0 flex-col gap-4 border-l-2 border-failover pl-4">
@@ -347,17 +378,19 @@ function FailoverSummary({ m, range, reasons, colorOf }: { m?: Metrics; range: R
         ) : "failoverReasons" in m.failed ? (
           <Unread />
         ) : reasons.length > 0 ? (
-          <MiniBars bars={reasons} format={count} colorOf={colorOf} label={`Mid-answer failovers by reason in ${windowWords(range)}`} />
+          <MiniBars bars={reasons} format={count} colorOf={failoverViolet} label={`Mid-answer failovers by reason in ${windowWords(range)}`} />
         ) : (
           <p className="text-xs text-muted-foreground">None in this window.</p>
         )}
       </div>
-      <Link href="/routing" className="inline-flex min-h-6 items-center self-start text-xs text-primary underline-offset-4 hover:underline">
+      <Link href={rangeHref("/routing")} className="inline-flex min-h-6 items-center self-start text-xs text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11">
         Failovers by route
       </Link>
     </div>
   );
 }
+
+const failoverViolet = () => "var(--failover)";
 
 /** In place of a breakdown whose query failed: not "none", which would say nothing happened. */
 function Unread() {

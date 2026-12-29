@@ -57,6 +57,8 @@ export interface DataTableProps<Row extends object> {
   pageSize?: number;
   empty?: ReactNode;
   toolbar?: ReactNode;
+  /** What one row is, for the counter: ["key", "keys"] reads "4 keys", not "4 rows". */
+  noun?: [one: string, many: string];
   /**
    * Below sm, one stacked item per row instead of a table to scroll sideways: the same rows, search,
    * sort and pages, laid out so the columns a phone would cut off (and any action) stay in view.
@@ -64,7 +66,7 @@ export interface DataTableProps<Row extends object> {
   stacked?: (row: Row) => ReactNode;
 }
 
-export function DataTable<Row extends object>({ columns, data, label, searchLabel = "Search", initialSort = [], pageSize = 10, empty, toolbar, stacked }: DataTableProps<Row>) {
+export function DataTable<Row extends object>({ columns, data, label, searchLabel = "Search", initialSort = [], pageSize = 10, empty, toolbar, noun = ["row", "rows"], stacked }: DataTableProps<Row>) {
   const [globalFilter, setGlobalFilter] = useState("");
   const [sorting, setSorting] = useState<SortingState>(initialSort);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize });
@@ -100,7 +102,7 @@ export function DataTable<Row extends object>({ columns, data, label, searchLabe
         </InputGroup>
         {toolbar}
         <p className="ml-auto text-xs text-muted-foreground" aria-live="polite">
-          {filteredCount === data.length ? `${data.length} rows` : `${filteredCount} of ${data.length} rows`}
+          {filteredCount === data.length ? `${data.length} ${data.length === 1 ? noun[0] : noun[1]}` : `${filteredCount} of ${data.length} ${data.length === 1 ? noun[0] : noun[1]}`}
         </p>
       </div>
       {stacked ? (
@@ -200,7 +202,8 @@ const PAGER_OFF = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 export function Pager({ page, pages, onPrevious, onNext, canPrevious, canNext }: { page: number; pages: number; onPrevious: () => void; onNext: () => void; canPrevious: boolean; canNext: boolean }) {
   return (
     <nav aria-label="Pages" className="flex items-center justify-end gap-2">
-      <p className="text-xs text-muted-foreground tabular-nums">
+      {/* A status, so a screen reader hears the new page after Next or Previous. */}
+      <p role="status" className="text-xs text-muted-foreground tabular-nums">
         Page {page + 1} of {Math.max(1, pages)}
       </p>
       {/* aria-disabled, not disabled: on the last page a disabled Next would drop keyboard focus to the page. */}

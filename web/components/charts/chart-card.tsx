@@ -1,6 +1,6 @@
 "use client";
 import { ChartLine, Table2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Source } from "@/lib/contracts";
 import { Panel } from "@/components/console/panel";
@@ -20,6 +20,7 @@ export function ChartCard({
   aside,
   className,
   level,
+  align = "bottom",
 }: {
   title: string;
   /** The title's heading level; see Panel. */
@@ -31,6 +32,8 @@ export function ChartCard({
   table: ReactNode;
   aside?: ReactNode;
   className?: string;
+  /** "bottom" lines plots up side by side; "top" suits a bar chart, whose height follows its bar count. */
+  align?: "bottom" | "top";
 }) {
   const pending = source === "pending";
   const [view, setView] = useState<"chart" | "table">("chart");
@@ -54,18 +57,9 @@ export function ChartCard({
       source={source}
       className={className}
       // Cells in a row stretch to the tallest; the plot sits at the bottom, so plots side by side line up.
-      contentClassName="mt-auto"
+      contentClassName={align === "bottom" ? "mt-auto" : undefined}
       level={level}
-      actions={
-        <ToggleGroup type="single" size="sm" variant="outline" spacing={0} value={view} onValueChange={(value) => value && setView(value as "chart" | "table")} aria-label={`${title}: show as`} disabled={pending}>
-          <ToggleGroupItem value="chart" aria-label="Chart">
-            <ChartLine aria-hidden="true" />
-          </ToggleGroupItem>
-          <ToggleGroupItem value="table" aria-label="Table">
-            <Table2 aria-hidden="true" />
-          </ToggleGroupItem>
-        </ToggleGroup>
-      }
+      actions={<ViewSwitch title={title} view={view} onView={setView} pending={pending} />}
     >
       {aside === undefined ? (
         body
@@ -80,3 +74,22 @@ export function ChartCard({
     </Panel>
   );
 }
+
+/**
+ * Quiet when pressed (a tint and an underline, not the inverted block the range picker uses), so the
+ * switch stays below the data in weight. Memoised: a poll re-renders the card, not its switch.
+ */
+const PRESSED = "data-[state=on]:bg-accent data-[state=on]:text-foreground data-[state=on]:shadow-[inset_0_-2px_0_var(--foreground)] data-[state=on]:hover:bg-accent data-[state=on]:hover:text-foreground";
+
+const ViewSwitch = memo(function ViewSwitch({ title, view, onView, pending }: { title: string; view: "chart" | "table"; onView: (view: "chart" | "table") => void; pending: boolean }) {
+  return (
+    <ToggleGroup type="single" size="sm" variant="outline" spacing={0} value={view} onValueChange={(value) => value && onView(value as "chart" | "table")} aria-label={`${title}: show as`} disabled={pending}>
+      <ToggleGroupItem value="chart" aria-label="Chart" className={PRESSED}>
+        <ChartLine aria-hidden="true" />
+      </ToggleGroupItem>
+      <ToggleGroupItem value="table" aria-label="Table" className={PRESSED}>
+        <Table2 aria-hidden="true" />
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+});

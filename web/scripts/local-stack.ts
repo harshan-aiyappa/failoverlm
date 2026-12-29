@@ -97,12 +97,12 @@ const control = createServer((req, res) => {
     if (typeof failAfterTokens !== "number" || !Number.isInteger(failAfterTokens) || failAfterTokens < 0 || failAfterTokens > 200) {
       return send(400, { error: "failAfterTokens must be a whole number from 0 to 200" });
     }
-    if (body.failMode === "none") {
-      fake.script(model, steady);
-      return send(200, { scripted: model, failMode: "none" });
-    }
-    const failMode = FAIL_MODES.find((mode) => mode === body.failMode);
+    const failMode = body.failMode === "none" ? "none" : FAIL_MODES.find((mode) => mode === body.failMode);
     if (failMode === undefined) return send(400, { error: `failMode must be none or one of ${FAIL_MODES.join(", ")}` });
+    // One break at a time, as the playground says. The fake queues scripted answers, so without this a
+    // disarm would wait behind the break it meant to cancel, and a second arm behind the first.
+    fake.reset();
+    if (failMode === "none") return send(200, { scripted: model, failMode: "none" });
     fake.script(model, { ...steady, failAfterTokens, failMode });
     console.log(`[stack] next answer from fake/${model}: breaks after ${failAfterTokens} tokens (${failMode})`);
     return send(200, { scripted: model, failMode, failAfterTokens });

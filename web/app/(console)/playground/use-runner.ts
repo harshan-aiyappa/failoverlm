@@ -1,6 +1,5 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { frameBatcher } from "@/lib/frame-batch";
 import { applyEvent, explainRefusal, failRun, finishRun, newRun, stopRun } from "@/lib/playground";
 import { readStream, type StreamEvent } from "@/lib/sse";
@@ -61,8 +60,8 @@ export function useRunner() {
           if (!response.ok || response.body === null) {
             const payload = (await response.json().catch(() => null)) as { error?: { message?: string; code?: string } } | null;
             const message = explainRefusal(response.status, payload?.error?.message ?? response.statusText, response.headers.get("retry-after"), payload?.error?.code);
+            // Shown in the answer and announced by the page's live region: no toast saying it a second time.
             updateRun(id, (run) => failRun(run, at(), message, response.status));
-            toast.error(`The gateway said ${response.status}`, { description: message });
             return;
           }
           for await (const event of readStream(response.body)) pending.push([event, at()]);
@@ -75,7 +74,6 @@ export function useRunner() {
           } else {
             const message = `The console couldn't finish the request: ${error instanceof Error ? error.message : "unknown error"}`;
             updateRun(id, (run) => failRun(run, at(), message, null));
-            toast.error("Request failed", { description: message });
           }
         } finally {
           if (abort.current === controller) abort.current = null;

@@ -51,9 +51,17 @@ const col = columnsFor<ModelRow>();
 const columns = [
   col.accessor("model", {
     header: "Model",
-    cell: (info) => <span className="font-mono text-[13px]">{info.getValue()}</span>,
+    cell: (info) => (
+      <>
+        <span className="font-mono text-[13px]">{info.getValue()}</span>
+        {/* On a phone the provider and routes ride under the name, so the prices (the page's question) fit on screen. */}
+        <span className="block text-xs whitespace-normal text-muted-foreground sm:hidden">
+          {info.row.original.provider} · {info.row.original.uses.join(", ")}
+        </span>
+      </>
+    ),
   }),
-  col.accessor("provider", { header: "Provider" }),
+  col.accessor("provider", { header: "Provider", meta: { visibility: "hidden sm:table-cell" } }),
   col.accessor("local", {
     header: "Runs",
     cell: (info) => <Badge variant="secondary">{info.getValue() ? "on this machine" : "hosted"}</Badge>,
@@ -65,17 +73,31 @@ const columns = [
     id: "uses",
     header: "Routes (position)",
     cell: (info) => <span className="text-muted-foreground">{info.getValue()}</span>,
+    meta: { visibility: "hidden sm:table-cell" },
+  }),
+  // On a phone one column holds both prices, so the page's question fits on screen with the model's name.
+  col.accessor("inputPrice", {
+    id: "prices",
+    header: "In / out per M",
+    cell: (info) => {
+      const { inputPrice, outputPrice } = info.row.original;
+      if (inputPrice === null || outputPrice === null) return <span className="text-muted-foreground">not priced</span>;
+      return `${pricePerM(inputPrice).replace(" / M", "")} / ${pricePerM(outputPrice).replace(" / M", "")}`;
+    },
+    meta: { className: "tabular-nums whitespace-nowrap", visibility: "sm:hidden" },
+    enableGlobalFilter: false,
+    enableSorting: false,
   }),
   col.accessor("inputPrice", {
     header: "Input",
     cell: (info) => (info.getValue() === null ? <span className="text-muted-foreground">not priced</span> : pricePerM(info.getValue() as number)),
-    meta: { className: "tabular-nums whitespace-nowrap" },
+    meta: { className: "tabular-nums whitespace-nowrap", visibility: "hidden sm:table-cell" },
     enableGlobalFilter: false,
   }),
   col.accessor("outputPrice", {
     header: "Output",
     cell: (info) => (info.getValue() === null ? <span className="text-muted-foreground">not priced</span> : pricePerM(info.getValue() as number)),
-    meta: { className: "tabular-nums whitespace-nowrap" },
+    meta: { className: "tabular-nums whitespace-nowrap", visibility: "hidden sm:table-cell" },
     enableGlobalFilter: false,
   }),
 ];
@@ -86,7 +108,7 @@ const columns = [
  */
 export function modelsLead(routes: string[] | null): string {
   const names = routes === null || routes.length === 0 ? "" : ` (${routes.join(", ")})`;
-  return `Callers send a route name as model${names}. These are the targets those routes send to, where each runs, and its price per million tokens.`;
+  return `Callers put a route name in the request's model field${names}. These are the targets those routes send to, where each runs, and its price per million tokens.`;
 }
 
 export function ModelsView() {
@@ -103,6 +125,7 @@ export function ModelsView() {
                   columns={columns}
                   data={modelRows(c)}
                   label="Models"
+                  noun={["model", "models"]}
                   searchLabel="Search models"
                   initialSort={[{ id: "model", desc: false }]}
                   empty="No route in the config sends to a model."

@@ -14,7 +14,7 @@ import { StatTile } from "@/components/console/stat-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ConfigView, Metrics, Range } from "@/lib/contracts";
 import { count, perMinute, pricePerM, usd } from "@/lib/format";
-import { spendBasis, TOKEN_TYPES } from "@/lib/labels";
+import { TOKEN_TYPES } from "@/lib/labels";
 import { useColorOrder, useConfig, useMetrics } from "@/lib/queries";
 import { hasPoints } from "@/lib/series";
 import { useBars, useLines } from "@/lib/use-series";
@@ -34,7 +34,6 @@ export function UsageView() {
   const [range] = useRange();
   const metrics = useMetrics("usage", range);
   const config = useConfig();
-  const basis = config.data?.state === "ok" ? config.data.data.money?.budgetBasis : undefined;
   return (
     <>
       <PageHeader
@@ -59,8 +58,8 @@ export function UsageView() {
       </DataState>
       <section aria-labelledby="usage-window" className="mt-6">
         <h2 id="usage-window" className="sr-only">Usage in the window</h2>
-        <DataState query={metrics} skeleton={<Window range={range} basis={basis} />}>
-          {(m, meta) => <Window range={range} m={m} meta={meta} basis={basis} />}
+        <DataState query={metrics} skeleton={<Window range={range} />}>
+          {(m, meta) => <Window range={range} m={m} meta={meta} />}
         </DataState>
       </section>
     </>
@@ -73,7 +72,7 @@ const ROUTE_LABELS = ["route"];
 const TOKEN_MODEL_LABELS = ["model", "gen_ai_token_type"];
 
 /** The window's spend and tokens; without `m` (still loading) the same tiles and cards with placeholders. */
-function Window({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: OkMeta; basis?: string }) {
+function Window({ range, m, meta }: { range: Range; m?: Metrics; meta?: OkMeta }) {
   const { models } = useColorOrder();
   const spendLines = useLines(m?.series.spendPerHourByModel, "model", undefined, models);
   const tokenLines = useLines(m?.series.tokensPerMinute, "gen_ai_token_type", undefined, TOKEN_TYPES);
@@ -89,7 +88,7 @@ function Window({ range, m, meta, basis }: { range: Range; m?: Metrics; meta?: O
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile label="Spend" value={m ? usd(m.stats.spendUsd ?? 0) : null} hint={`${spendBasis(basis)}, ${windowWords(range)}`} />
+        <StatTile label="Spend" value={m ? usd(m.stats.spendUsd ?? 0) : null} hint={`in ${windowWords(range)}`} />
         <StatTile label="Input tokens" value={m ? count(m.stats.inputTokens ?? 0) : null} hint="prompts sent to models" />
         <StatTile label="Output tokens" value={m ? count(m.stats.outputTokens ?? 0) : null} hint="answers streamed back" />
       </div>

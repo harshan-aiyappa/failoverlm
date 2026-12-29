@@ -61,7 +61,8 @@ export function ProvidersView() {
         {(c) => (
           <ul className="grid gap-4 md:grid-cols-2" aria-label="Providers">
             {c.providers.map((provider) => (
-              <li key={provider.name}>
+              // A card left alone on the last row takes the whole row, rather than leaving half of it empty.
+              <li key={provider.name} className="md:last:odd:col-span-2">
                 <ProviderCard provider={provider} behaviour={metrics.isPending ? "pending" : attempts === undefined ? null : behaviourOf(provider.name, attempts)} />
               </li>
             ))}
@@ -99,6 +100,8 @@ function Behaviour({ m, meta }: { m?: Metrics; meta?: OkMeta }) {
         title="Attempt failure rate, by model"
         description="Failed attempts ÷ attempts made (skipped ones aren't made)"
         source={source}
+        // Line charts and bar charts each get rows of their own: a short bar chart beside a 240 px plot left a void above it.
+        className="lg:col-span-2"
         chart={m === undefined ? <PlotLoading height={240} /> : hasPoints(failure) ? <TimeSeries lines={failure} format={wholePercent} colorKeys={models} label="Attempt failure rate by model" /> : <Empty height={240} />}
         table={<SeriesTable lines={failure} format={tenthPercent} />}
       />
@@ -106,16 +109,18 @@ function Behaviour({ m, meta }: { m?: Metrics; meta?: OkMeta }) {
         title="Time to first token, p95"
         description="Per provider and model, over the window"
         source={source}
+        align="top"
         chart={m === undefined ? <PlotLoading height={barsHeight(3)} /> : ttft.length > 0 ? <Bars bars={ttft} format={ms} colorKeys={models} label="Time to first token p95 by provider and model" /> : <Empty height={barsHeight(3)} />}
         table={<BarsTable bars={ttft} format={ms} labelHeader="Provider · model" valueHeader="p95" />}
       />
       <ChartCard
         title="Attempts by result"
         source={source}
+        align="top"
         chart={m === undefined ? <PlotLoading height={barsHeight(4)} /> : byResult.length > 0 ? <Bars bars={byResult} format={count} colorKeys={models} label="Attempts by model and result" /> : <Empty height={barsHeight(4)} />}
         table={<BarsTable bars={byResult} format={count} labelHeader="Model · result" valueHeader="Attempts" />}
       />
-      <Panel title="Circuit breaker changes" description="Each time a target's breaker changed state" source={source}>
+      <Panel title="Circuit breaker changes" description="Each time a target's breaker changed state" source={source} className="lg:col-span-2">
         {m === undefined ? (
           <Skeleton aria-hidden="true" className="h-5 w-56" />
         ) : breaker.length > 0 ? (
