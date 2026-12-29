@@ -176,6 +176,8 @@ const EXCLUDED = new Set([
   // the chat handler's and the runner's
   "budget_exhausted",
   "invalid_variables",
+  // MCP requests other than tools/call: discovery and listing aren't service (ADR 0011)
+  "mcp_housekeeping",
 ]);
 
 /** The outcome of a request no handler reported on: the server's own refusals, by status. */

@@ -190,4 +190,11 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
   startup and kept loaded; a multilingual one measured in D2; non-English text scored by the heuristic until
   then. Decision 10 was first written as also making reasoning chunks a sign of life; the parser has done that
   since checkpoint 2, so the record was corrected the same day.
+- **ADR 0011 approved** (Harshan): decisions 1 to 9 as written. Decision 10 (design decision 16, "difficulty
+  routing is built first") changed on approval: slice M1 starts now, alongside the difficulty slices. D1 had
+  already built the tiered route, so `list_routes` shows tiers from the start, and the per-tier measurement runs
+  for hours with nothing else to do on that side. M1 was built the same day; the choices it made inside the
+  decisions are in the ADR's "What M1 built": MCP off unless the config has an `"mcp"` block, a separate MCP rate
+  per key (60 a minute by default), browser origins on an allow list, a tool list per key (`--tools`), 2025-era
+  clients refused, and every MCP method but `tools/call` excluded from the SLI.
 

@@ -200,6 +200,7 @@ npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini
 
 npm run measure:routing    # v1.1: both tiers (mistral, qwen3:8b) on the 200 items of evals/difficulty.jsonl, through Ollama (hours; --resume carries on)
 npm run measure:curve      # v1.1: a scorer's routing curve from that table, offline
+npm run tools:lock         # v1.1: after a reviewed change to an MCP tool's definition (-- --check only compares)
 
 docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway    # traces and metrics on; Grafana at http://127.0.0.1:3300
@@ -278,6 +279,15 @@ through it. Callers can't pick the tier unless the route sets `"override": true`
 `--choose-tier`. A target can also set `"reasoning": "none"` (or `low`, `medium`, `high`), sent as
 `reasoning_effort`, so a thinking model doesn't spend a small output cap on thinking
 ([ADR 0010](docs/decisions/0010-routing-by-difficulty.md)).
+
+**Tools over MCP (v1.1, in progress).** With an `"mcp": {}` block in the config, `POST /mcp` serves MCP clients
+that speak the 2026-07-28 revision; 2025-era clients are refused with a reply naming it. Two read-only tools so
+far: `list_routes` (the routes your key may use) and `budget_status` (what your tenant has left today); `ask` and
+`prompt.<id>` come next. A client signs in with a tenant key as its bearer token, checked exactly as on the chat
+API, so **a key given to an MCP client is a spending grant**; there is no OAuth sign-in. A key made with
+`--tools list_routes` sees only that tool. Browsers may call only from `mcp.allowedOrigins`, and MCP beyond
+loopback needs keys. Tool definitions are locked in `tools.lock.json`, which the gateway checks at startup
+([ADR 0011](docs/decisions/0011-tools-over-mcp.md)).
 
 ## Repo map
 

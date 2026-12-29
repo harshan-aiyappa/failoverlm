@@ -30,9 +30,9 @@ import type { MoneyConfig, ResolvedRoute, ResolvedTarget, Tier } from "../config
 import type { Logger } from "../log.ts";
 import type { Usage } from "../usage.ts";
 import { estimateInputTokens, isTokenCount } from "../usage.ts";
-import type { BudgetStore } from "./budget-store.ts";
+import type { BudgetStore, Scope } from "./budget-store.ts";
 import { nextUtcMidnight, scopesFor, utcDay } from "./budget-store.ts";
-import type { AttemptOutcome, AttemptRow, Ledger } from "./ledger.ts";
+import type { AttemptOutcome, AttemptRow, BudgetBasis, Ledger } from "./ledger.ts";
 import { costMicros } from "./prices.ts";
 import { meters } from "../telemetry.ts";
 
@@ -95,7 +95,32 @@ export interface Money {
   reserve(attempt: AttemptToReserve): Promise<Reservation>;
   /** Is this tenant configured? Requests for others are refused before routing. */
   knowsTenant(tenant: string): boolean;
+  /** Today's budget for a tenant and each feature with a cap of its own, read from the counters (MCP's budget_status). */
+  balance(tenant: string): Promise<BalanceRead>;
 }
+
+/** One budget's state today, in micro-dollars on the budget basis. */
+export interface ScopeBalance {
+  capMicros: number;
+  spentMicros: number;
+  /** Reserved by attempts still running (or crashed, until their holds expire). */
+  heldMicros: number;
+  /** What a new hold can still take: cap − spent − held, never below 0. */
+  leftMicros: number;
+}
+
+export interface Balance {
+  tenant: string;
+  /** The UTC day counted. */
+  day: string;
+  basis: BudgetBasis;
+  /** When the day's counters start again (ms since the epoch). */
+  resetsAt: number;
+  total: ScopeBalance;
+  features: ({ feature: string } & ScopeBalance)[];
+}
+
+export type BalanceRead = { status: "ok"; balance: Balance } | { status: "unknown_tenant" } | { status: "unavailable" };
 
 export interface MoneyOptions {
   config: MoneyConfig;
@@ -120,6 +145,37 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
 
   return {
     knowsTenant: (tenant) => Object.hasOwn(config.tenants, tenant),
+
+    async balance(tenant) {
+      const tenantConfig = Object.hasOwn(config.tenants, tenant) ? config.tenants[tenant] : undefined;
+      if (tenantConfig === undefined) return { status: "unknown_tenant" };
+      const at = now();
+      const features = Object.entries(tenantConfig.features);
+      const [tenantScope] = scopesFor(prefix, at, { name: tenant, dailyMicros: tenantConfig.dailyMicros }, undefined);
+      const featureScopes = features.map(([name, cap]) => scopesFor(prefix, at, { name: tenant, dailyMicros: tenantConfig.dailyMicros }, { name, dailyMicros: cap.dailyMicros })[1]);
+      const of = async (scope: Scope | undefined): Promise<ScopeBalance> => {
+        if (scope === undefined) throw new Error("scopesFor returned too few scopes");
+        const { spent, held } = await store.read(scope.key);
+        return { capMicros: scope.capMicros, spentMicros: spent, heldMicros: held, leftMicros: Math.max(0, scope.capMicros - spent - held) };
+      };
+      try {
+        const total = await of(tenantScope);
+        const perFeature = await Promise.all(featureScopes.map(of));
+        return {
+          status: "ok",
+          balance: {
+            tenant,
+            day: utcDay(at),
+            basis: config.budgetBasis,
+            resetsAt: nextUtcMidnight(at),
+            total,
+            features: perFeature.map((balance, index) => ({ feature: features[index]?.[0] ?? "", ...balance })),
+          },
+        };
+      } catch {
+        return { status: "unavailable" };
+      }
+    },
 
     async reserve(attempt) {
       const { target, sent, route } = attempt;

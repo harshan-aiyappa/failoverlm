@@ -171,6 +171,27 @@ const MoneySchema = z.strictObject({
   offlineWindowMs: z.number().int().min(60_000).max(86_400_000).default(3_600_000),
 });
 
+/**
+ * The MCP tools built so far, in the order every tools/list shows them (ADR 0011, decision 4).
+ * `ask` joins in slice M2 and one `prompt.<id>` per pinned prompt in M3.
+ */
+export const MCP_TOOLS = ["list_routes", "budget_status"] as const;
+export type McpToolName = (typeof MCP_TOOLS)[number];
+
+const McpSchema = z.strictObject({
+  /** Default true; false keeps the settings and answers /mcp with a 404. */
+  enabled: z.boolean().default(true),
+  /** The tools served. Default: every built tool that can work with this config (budget_status needs money). */
+  tools: z.array(z.enum(MCP_TOOLS)).min(1).optional(),
+  /**
+   * Browser origins allowed to call /mcp, e.g. "http://localhost:5173". A request with any other Origin
+   * header is refused (DNS rebinding); one without the header (not from a browser) is let through.
+   */
+  allowedOrigins: z.array(z.url({ protocol: /^https?$/ })).default([]),
+  /** Requests a minute one key (or, with keys off, one address) may send to /mcp, on top of the key's own rate. */
+  callsPerMinute: z.number().int().min(1).max(100_000).default(60),
+});
+
 const ConfigSchema = z.strictObject({
   server: z
     .strictObject({
@@ -220,6 +241,8 @@ const ConfigSchema = z.strictObject({
     .optional(),
   /** Where the gateway may send requests (S6). When set, every provider's origin must be listed. */
   egress: z.strictObject({ allow: z.array(z.url({ protocol: /^https?$/ })).min(1) }).optional(),
+  /** Tools over MCP at POST /mcp (v1.1, ADR 0011). Without it, /mcp is a 404. */
+  mcp: McpSchema.optional(),
 });
 
 /** Where the money slice's stores are, read from the environment (never from the file). */
@@ -232,6 +255,7 @@ export type Price = z.infer<typeof PriceSchema>;
 export type MoneyConfig = z.infer<typeof MoneySchema>;
 export type PromptPins = GatewayConfig["prompts"];
 export type AuthConfig = NonNullable<GatewayConfig["auth"]>;
+export type McpConfig = NonNullable<GatewayConfig["mcp"]>;
 type RouteConfig = z.infer<typeof RouteSchema>;
 type Difficulty = z.infer<typeof DifficultySchema>;
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -355,6 +379,15 @@ export function parseConfig(value: unknown, env: Env): GatewayConfig {
   }
   if (config.auth === undefined && !LOOPBACK_LISTEN.has(config.server.host)) {
     problems.push(`server.host: ${config.server.host} can be reached from other machines, but tenant keys are off; turn on auth, or listen on 127.0.0.1`);
+  }
+  if (config.mcp?.tools !== undefined) {
+    const tools = config.mcp.tools;
+    const twice = tools.filter((tool, index) => tools.indexOf(tool) !== index);
+    if (twice.length > 0) problems.push(`mcp.tools: ${[...new Set(twice)].join(", ")} listed twice`);
+    if (tools.includes("budget_status") && config.money === undefined) problems.push("mcp.tools: budget_status needs money (budgets are off, so there is nothing to report)");
+  }
+  for (const origin of config.mcp?.allowedOrigins ?? []) {
+    if (new URL(origin).origin !== origin.replace(/\/$/, "")) problems.push(`mcp.allowedOrigins: "${origin}" is not an origin; give scheme, host and port only, like "http://localhost:5173"`);
   }
   if (config.auth !== undefined && !env[DATABASE_URL_ENV]) {
     problems.push(`auth: ${DATABASE_URL_ENV} is not set (tenant keys live in Postgres; docker compose up -d, then see .env.example)`);

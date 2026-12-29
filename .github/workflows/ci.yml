@@ -44,6 +44,8 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: npm run prompts:lock -- --grows-from "$BASE"
+      - name: MCP tool definitions match the reviewed lock
+        run: npm run tools:lock -- --check
 
   # The console (web/): its own checks, a production build, then the browser tests against the real
   # gateway (the local test stack) with Prometheus behind it, as on a developer's machine.

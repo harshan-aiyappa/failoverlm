@@ -54,6 +54,18 @@ describe("tenant keys in Postgres", { skip }, () => {
     assert.equal((await store.findByHash(hashKey(chooser.key)))?.mayChooseTier, false);
   });
 
+  it("stores the MCP tools a key may call (v1.1), null meaning every tool the server offers", async () => {
+    const plain = await store.create({ tenant: "acme" });
+    const lister = await store.create({ tenant: "acme", tools: ["list_routes"] });
+    assert.equal(plain.record.tools, null);
+    assert.deepEqual(lister.record.tools, ["list_routes"]);
+    assert.deepEqual((await store.findByHash(hashKey(lister.key)))?.tools, ["list_routes"]);
+    // migrate adds the column to a table made before v1.1, as null for the keys already in it.
+    await admin.query(`alter table ${SCHEMA}.tenant_keys drop column tools`);
+    await store.migrate();
+    assert.equal((await store.findByHash(hashKey(lister.key)))?.tools, null);
+  });
+
   it("revokes by prefix or id; a second revoke keeps the first time", async () => {
     const { key, record } = await store.create({ tenant: "acme" });
     const first = await store.revoke(record.prefix);

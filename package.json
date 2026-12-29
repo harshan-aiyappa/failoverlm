@@ -26,6 +26,7 @@
     "money:rebuild": "node scripts/money-rebuild.ts",
     "money:replay": "node scripts/money-replay.ts",
     "keys": "node scripts/keys.ts",
+    "tools:lock": "node scripts/tools-lock.ts",
     "prompts:lock": "node scripts/prompts-lock.ts",
     "eval:prompts": "node scripts/eval-prompts.ts",
     "handbook": "node scripts/handbook.ts"
@@ -40,6 +41,7 @@
     "typescript-eslint": "^8.75.0"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.302.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",

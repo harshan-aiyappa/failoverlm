@@ -1,8 +1,8 @@
 # ADR 0011: Tools over MCP, as thin views over the gateway
 
-- **Status:** Proposed, 2026-12-29 (slice M0). The decisions below were made on 29 Dec 2026 (Harshan, all as
-  proposed; numbers 10 to 16 in [`DECISIONS.md`](../../DECISIONS.md)). Becomes Accepted when it is built,
-  tested and measured (slices M1 to M4) and Harshan approves it.
+- **Status:** Approved, 2026-12-29 (Harshan): decisions 1 to 9 as written; decision 10 changed on approval
+  (below). The decisions were made the same day (numbers 10 to 16 in [`DECISIONS.md`](../../DECISIONS.md)).
+  Becomes Accepted when it is built, tested and measured (slices M1 to M4). M1 was built on 29 Dec 2026.
 - **Decides:** how FailoverLM serves MCP clients: which tools, over which transports, signed in how, and why
   none of it gives a client more authority than its key already has. The teaching note is
   [`docs/learn/11-tools-over-mcp.md`](../learn/11-tools-over-mcp.md); the full design is
@@ -34,7 +34,7 @@ server or a model says about itself.
 | 7 | **Authority in one pure function,** `authorizeToolCall` (exercise): tool enabled and in the key's scope, route in the key's routes, tenant from the key whatever the arguments say, feature name valid, retired versions and unknown fields refused. | "Determinism owns authority" for MCP clients, testable without a network. | — |
 | 8 | **Tool definitions are locked:** they come only from config and locked prompt files, and each `tools/list` is hashed into `tools.lock.json`, checked in CI. | A changed description or schema can't reach clients without a reviewed lock change: our defence against being the server that rug-pulls. | A lock update with every tool change. |
 | 9 | **Errors a model can act on are results, not protocol errors:** an exhausted budget, a failed check or a route outside the key returns `isError: true` with the HTTP error's code and reset time. A bad key is HTTP 401 and a rate breach 429, before JSON-RPC. | The client's model can read and explain a result; transport failures stay transport failures. | — |
-| 10 | **Built after routing by difficulty.** *(DECISIONS 16)* | `list_routes` can then show tiers, and the plan's routing gap closes first. | MCP arrives about four weeks later. |
+| 10 | ~~Built after routing by difficulty.~~ **Changed on approval (Harshan, 29 Dec): M1 starts now, alongside the difficulty slices.** *(DECISIONS 16)* | D1 already built the tiered route, so `list_routes` shows tiers from the start; the long per-tier measurement leaves time for MCP work that needs no model. | Two parts in progress at once. |
 
 ## Consequences
 
@@ -47,6 +47,43 @@ server or a model says about itself.
 - About 15 new adversarial cases join `test/adversarial`, and the existing failover, money and redaction
   drivers run through `ask` as well as HTTP (targets in the lesson).
 
+## What M1 built (29 Dec 2026)
+
+`POST /mcp` with `server/discover`, `tools/list` and two tools, `list_routes` and `budget_status`, with the
+choices the decisions above left open:
+
+- **Config.** MCP is off unless the config has an `"mcp"` block: `{ "enabled": true, "tools": [...],
+  "allowedOrigins": [...], "callsPerMinute": 60 }`. Without `tools`, every built tool that applies is offered
+  (`budget_status` only with budgets on). Startup refuses a tool listed twice, `budget_status` without money,
+  an allowed origin that isn't a bare origin, and MCP beyond loopback without keys.
+- **Order of checks.** Key (401) and the key's own rate, then the MCP rate per key, or per address without
+  keys (429 `rate_limited`), then `Origin`: a browser origin not in `allowedOrigins` is 403
+  `origin_not_allowed` (against DNS rebinding); no `Origin`, as from a server, passes. Then body size (413),
+  then `x-failoverlm-tenant`, which must match the key's tenant (403 `tenant_mismatch`). Only then does the SDK
+  read the JSON-RPC.
+- **The protocol** is the SDK's (`createMcpHandler`, JSON responses, no sessions). 2025-era clients are
+  refused with -32022 naming `2026-07-28`; headers that disagree with the body, -32020; a request without
+  the `_meta` envelope, -32602; an unknown method, 404 -32601; a batch, -32600. Every tool has a strict empty
+  input schema, an output schema, and read-only, idempotent annotations.
+- **Tool scope.** A key may carry a tool list (`npm run keys -- create … --tools list_routes`, the new
+  column `tenant_keys.tools`; none means every tool the server offers). Each request lists and registers
+  only the tools in both the config and the key's list, so a hidden tool is "not found" (-32602) at call
+  time as well as missing from `tools/list`. The exercise `authorizeToolCall` takes over the call path in M3.
+- **`list_routes`** returns the key's routes with cap, deadline, `localOnly` and `personalData`; a tiered
+  route names its two tiers (its cap and deadline are the strong tier's) and is `localOnly` only if both are.
+  **`budget_status`** reads the tenant's day: cap, spent, held and left for the total and each feature, and
+  when it resets. The tenant comes from the key; a tenant in the arguments is refused by the strict schema. A
+  budget store that is down is `isError` with `budget_store_unavailable`, counted bad.
+- **The lock.** `npm run tools:lock` writes `tools.lock.json`, one SHA-256 per tool over its canonical
+  `tools/list` entry; `--check` fails on any change, and CI runs it (so does `test/mcp.test.ts`). The gateway
+  refuses to start with MCP on if the lock doesn't match, naming each tool that changed.
+- **Records.** Root spans get `mcp.protocol.version`, `mcp.method.name` and `gen_ai.tool.name`; a
+  `tools/call` gets an outcome like any request, and every other MCP method is `mcp_housekeeping`, excluded
+  from the SLI. SDK warnings are logged as `mcp_sdk` (one at startup says JSON responses drop mid-call
+  notifications; no M1 tool sends any) and refusals as `mcp_refused`.
+- **Not yet:** `ask`, `prompt.<id>`, the ledger's `via` column, a `traceparent` from `_meta`, the stdio
+  bridge (M2, M3); interop with real clients and the overhead number (M4).
+
 ## What M1 to M4 measured
 
-Nothing yet. This section is filled in as the slices land.
+Nothing yet. M1 has tests only (`test/mcp.test.ts`, 22); the numbers come in M4.

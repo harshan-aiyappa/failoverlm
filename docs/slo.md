@@ -21,7 +21,9 @@
   answer arrived (`abandoned`)**.
 - **Excluded** (in neither count): refusals the caller caused (bad request, no key, a route its key
   can't use, its own rate or budget) and a caller that left after its answer had started
-  (`client_closed`). They are the gateway doing its job, or the caller's own choice.
+  (`client_closed`). They are the gateway doing its job, or the caller's own choice. From v1.1, MCP
+  requests other than `tools/call` (discovery, listing) are excluded too (`mcp_housekeeping`): they ask
+  about the service rather than use it. A `tools/call` counts like any request.
 
 Why `abandoned` is bad: in Stop 15 (11 Dec) five callers waited 500 ms for a first token that took
 3 s and left. Each was `client_closed`, excluded, so the success ratio and every burn-rate query came

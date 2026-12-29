@@ -1,0 +1,154 @@
+/**
+ * POST /mcp: FailoverLM as an MCP server (v1.1, ADR 0011), protocol revision
+ * 2026-07-28 only, stateless: every request builds a fresh server holding
+ * just the tools its caller may see.
+ *
+ * The gateway's server checks the key, the rates, the Origin and the body
+ * size first (src/api/server.ts); only then does a request reach here. The
+ * official SDK (@modelcontextprotocol/server, decision 2) does the protocol:
+ * the version envelope in `_meta`, the MCP-Protocol-Version, Mcp-Method and
+ * Mcp-Name headers that must agree with the body, JSON-RPC errors, and the
+ * tools' input and output schemas. 2025-era requests (`initialize`, no
+ * envelope) are refused with the versions this endpoint speaks.
+ *
+ * Replies are single JSON bodies (no tool streams; decision 5), so the whole
+ * reply is read here before it is sent, and the request's outcome for the
+ * SLI comes from it: only tools/call counts (ADR 0011, Consequences).
+ */
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import type { AuthInfo, McpHttpHandler, SdkLogger } from "@modelcontextprotocol/server";
+import type { IncomingMessage } from "node:http";
+import type { ResponseSink } from "../api/server.ts";
+import type { GatewayConfig } from "../config.ts";
+import type { Logger } from "../log.ts";
+import type { Money } from "../money/money.ts";
+import { lockProblems, toolDefinitionHashes } from "./lock.ts";
+import { budgetStatus, listRoutes, registerTool, visibleTools } from "./tools.ts";
+import type { Caller } from "./tools.ts";
+
+export const MCP_PROTOCOL_VERSION = "2026-07-28";
+export const SERVER_INFO = { name: "failoverlm", version: "1.1.0" } as const;
+/** The SLI outcome of MCP requests other than tools/call: listing and discovery are housekeeping, not service. */
+export const MCP_HOUSEKEEPING = "mcp_housekeeping";
+
+/** What one exchange was, for the span, the log and the SLI. */
+export interface McpExchange {
+  method?: string;
+  tool?: string;
+  outcome: string;
+}
+
+export interface McpEndpoint {
+  handle(input: { req: IncomingMessage; res: ResponseSink; raw: string; caller: Caller; signal: AbortSignal }): Promise<McpExchange>;
+  close(): Promise<void>;
+}
+
+export interface McpEndpointOptions {
+  config: GatewayConfig;
+  money?: Money;
+  log: Logger;
+  /** tools.lock.json, parsed: the hash of every tool definition a client may see. */
+  lock: Readonly<Record<string, string>>;
+  /** The largest body /mcp accepts; the server has already enforced it. */
+  maxBodyBytes: number;
+}
+
+export class McpLockError extends Error {
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    super(`tool definitions don't match tools.lock.json:\n- ${problems.join("\n- ")}`);
+    this.name = "McpLockError";
+    this.problems = problems;
+  }
+}
+
+/** Headers that describe this hop, not the request: not carried into the SDK's Request. */
+const HOP_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "keep-alive", "upgrade", "expect"]);
+
+/** Builds the endpoint. Throws McpLockError if a tool definition changed without a reviewed lock update (decision 8). */
+export async function createMcpEndpoint({ config, money, log, lock, maxBodyBytes }: McpEndpointOptions): Promise<McpEndpoint> {
+  const problems = lockProblems(await toolDefinitionHashes(), lock);
+  if (problems.length > 0) throw new McpLockError(problems);
+
+  // SDK diagnostics go to the gateway's log, never to stdout.
+  const logger: SdkLogger = { warn: (...args: unknown[]) => log("mcp_sdk", { level: "warn", message: String(args[0]).slice(0, 200) }) };
+  const handler: McpHttpHandler = createMcpHandler(
+    (context) => {
+      const caller = (context.authInfo?.extra as { caller?: Caller } | undefined)?.caller;
+      if (caller === undefined) throw new Error("an MCP request reached the SDK without a caller");
+      // A fixed tool list, so nothing changes under a client: no list-changed notifications to offer.
+      const server = new McpServer(SERVER_INFO, { capabilities: { tools: { listChanged: false } }, logger });
+      for (const tool of visibleTools(config, caller)) {
+        registerTool(server, tool, tool === "list_routes" ? async () => listRoutes(config, caller) : async () => budgetStatus(money, caller));
+      }
+      return server;
+    },
+    {
+      legacy: "reject",
+      responseMode: "json",
+      maxRequestBodySize: maxBodyBytes,
+      logger,
+      // Refused requests are answered by the SDK; this only reports them. Messages name methods and tools, never content.
+      onerror: (error) => log("mcp_refused", { error: error.message.slice(0, 200) }),
+    },
+  );
+
+  return {
+    async handle({ req, res, raw, caller, signal }) {
+      const { method, tool } = describe(raw);
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(req.headers)) {
+        if (value === undefined || HOP_HEADERS.has(name)) continue;
+        headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+      }
+      const request = new Request("http://failoverlm/mcp", { method: "POST", headers, body: raw, signal });
+      // The key's secret never goes in: only its prefix, as a label.
+      const authInfo: AuthInfo = { token: caller.key?.prefix ?? "keys-off", clientId: caller.key?.id ?? "local", scopes: [], extra: { caller } };
+      const response = await handler.fetch(request, { authInfo });
+      const body = await response.text();
+      const out: Record<string, string> = {};
+      response.headers.forEach((value, name) => {
+        out[name] = value;
+      });
+      res.writeHead(response.status, out);
+      res.end(body);
+      return { ...(method !== undefined ? { method } : {}), ...(tool !== undefined ? { tool } : {}), outcome: outcomeOf(method, response.status, body) };
+    },
+    close: () => handler.close(),
+  };
+}
+
+/** The method and tool a body names, if it's one JSON-RPC message. Only for labels: the SDK decides what's valid. */
+function describe(raw: string): { method?: string; tool?: string } {
+  try {
+    const message = JSON.parse(raw) as { method?: unknown; params?: { name?: unknown } };
+    const method = typeof message.method === "string" && message.method.length <= 100 ? message.method : undefined;
+    const tool = method === "tools/call" && typeof message.params?.name === "string" && message.params.name.length <= 100 ? message.params.name : undefined;
+    return { ...(method !== undefined ? { method } : {}), ...(tool !== undefined ? { tool } : {}) };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The SLI outcome. A refused request (4xx) is the caller's, as on the HTTP API; a tools/call answered with
+ * a JSON-RPC error (an unknown tool) or a refused argument is too. A tool's own refusal carries its code
+ * (budget_store_unavailable is bad, as a 503 would be). Anything else but tools/call is housekeeping.
+ */
+function outcomeOf(method: string | undefined, status: number, body: string): string {
+  if (status === 404) return "not_found";
+  if (status >= 400 && status < 500) return "invalid_request";
+  if (status >= 500) return "server_error";
+  if (method !== "tools/call") return MCP_HOUSEKEEPING;
+  try {
+    const reply = JSON.parse(body) as { error?: unknown; result?: { isError?: boolean; content?: { text?: string }[] } };
+    if (reply.error !== undefined) return "invalid_request";
+    if (reply.result?.isError !== true) return "ok";
+    const text = reply.result.content?.[0]?.text ?? "";
+    const code = (JSON.parse(text.startsWith("{") ? text : "{}") as { error?: { code?: unknown } }).error?.code;
+    // The SDK's own input-validation refusals are plain text: a bad argument is the caller's mistake.
+    return typeof code === "string" ? code : "invalid_request";
+  } catch {
+    return "server_error";
+  }
+}

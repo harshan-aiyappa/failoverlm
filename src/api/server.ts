@@ -42,6 +42,8 @@ import type { PromptRunHandler } from "../prompts/runner.ts";
 import type { PresetTier } from "../routing/difficulty/choose.ts";
 import type { KeyAuth, TenantKey } from "../security/keys.ts";
 import type { RateLimiter } from "../security/rate-limit.ts";
+import { createRateLimiter } from "../security/rate-limit.ts";
+import type { McpEndpoint } from "../mcp/endpoint.ts";
 import type { Redactor } from "../security/redact.ts";
 import { SpanKind } from "@opentelemetry/api";
 import { endSpan, meters, sli, startSpan, statusOutcome, traceIdOf } from "../telemetry.ts";
@@ -111,11 +113,14 @@ export interface GatewayServerOptions {
   };
   /** Tenant keys (S6). Without it, the tenant header says who pays and nobody is refused for lack of a key. */
   auth?: { keys: KeyAuth; limiter: RateLimiter };
+  /** Tools over MCP (v1.1, ADR 0011), served at /mcp when the config's `mcp` is on. Without it, /mcp is a 404. */
+  mcp?: McpEndpoint;
 }
 
 const CHAT_PATH = "/v1/chat/completions";
 const PROMPT_PATH = "/v1/prompts/run";
-const MAX_BODY_BYTES = 1_000_000;
+const MCP_PATH = "/mcp";
+export const MAX_BODY_BYTES = 1_000_000;
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
 /**
  * Who pays. With tenant keys, the key names the tenant and the header may only repeat it; without
@@ -155,8 +160,11 @@ export function whenIdle(server: Server, timeoutMs = 10_000): Promise<boolean> {
   });
 }
 
-export function createGatewayServer({ config, chat, log, prompts, auth }: GatewayServerOptions): Server {
+export function createGatewayServer({ config, chat, log, prompts, auth, mcp }: GatewayServerOptions): Server {
   const state = { count: 0, waiters: [] as (() => void)[] };
+  const mcpConfig = mcp !== undefined && config.mcp?.enabled === true ? config.mcp : undefined;
+  const mcpOrigins = new Set((mcpConfig?.allowedOrigins ?? []).map((origin) => new URL(origin).origin));
+  const mcpLimiter = createRateLimiter();
   const server = createServer((req, res) => {
     const started = performance.now();
     state.count += 1;
@@ -171,7 +179,7 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
     let routeName: string | undefined;
     let key: TenantKey | undefined;
     /** Set once the request is a chat or a prompt run: health checks and unknown paths aren't traced. */
-    let traced: (Traced & { kind: "chat" | "prompt" }) | undefined;
+    let traced: (Traced & { kind: "chat" | "prompt" | "mcp" }) | undefined;
     /** When the response closed (the caller's duration), and whether the handler has finished too. */
     let closedAt: number | undefined;
     let handled = false;
@@ -233,11 +241,11 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
         res.end(JSON.stringify({ status: "ok" }));
         return;
       }
-      const kind = path === CHAT_PATH ? "chat" : path === PROMPT_PATH && prompts !== undefined ? "prompt" : undefined;
+      const kind = path === CHAT_PATH ? "chat" : path === PROMPT_PATH && prompts !== undefined ? "prompt" : path === MCP_PATH && mcpConfig !== undefined ? "mcp" : undefined;
       if (kind === undefined) return sendError(res, 404, "invalid_request_error", `no route for ${path}`);
       if (req.method !== "POST") return sendError(res, 405, "invalid_request_error", "use POST");
       const span = startSpan(`POST ${path}`, { "http.request.method": "POST", "url.path": path, "failoverlm.request_id": requestId }, undefined, SpanKind.SERVER);
-      const own: Traced & { kind: "chat" | "prompt" } = { span, kind };
+      const own: Traced & { kind: "chat" | "prompt" | "mcp" } = { span, kind };
       traced = own;
 
       // The key first: a caller without one never gets its body read. Then its rate, before the body too.
@@ -259,6 +267,8 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
           }
         }
       }
+
+      if (kind === "mcp") return serveMcp(own);
 
       const raw = await readBody(req);
       if (raw === undefined) return sendError(res, 413, "invalid_request_error", `body is larger than ${MAX_BODY_BYTES} bytes`);
@@ -352,6 +362,45 @@ export function createGatewayServer({ config, chat, log, prompts, auth }: Gatewa
       if (!route.difficulty.override) return { status: 403, message: `route "${route.name}" doesn't let callers pick the tier`, code: "tier_override_off" };
       if (key !== undefined && !key.mayChooseTier) return { status: 403, message: `this key may not pick the tier (keys made with --choose-tier may)`, code: "tier_not_allowed" };
       return { tier: header, by: "override" };
+    }
+
+    /**
+     * /mcp, after the key and its rate: MCP's own rate, the Origin (DNS rebinding), the body size, then
+     * the SDK. Refusals here are HTTP errors, before any JSON-RPC is read (ADR 0011, decision 9).
+     */
+    async function serveMcp(own: Traced & { kind: "chat" | "prompt" | "mcp" }): Promise<void> {
+      const settings = mcpConfig as NonNullable<typeof mcpConfig>;
+      const endpoint = mcp as McpEndpoint;
+      const limit = mcpLimiter.take(key !== undefined ? `key:${key.id}` : `addr:${req.socket.remoteAddress ?? "unknown"}`, settings.callsPerMinute);
+      if (!limit.ok) {
+        res.setHeader("retry-after", String(limit.retryAfterSeconds));
+        return sendError(res, 429, "rate_limit_error", `at most ${settings.callsPerMinute} MCP requests a minute`, undefined, "rate_limited");
+      }
+      const origin = req.headers.origin;
+      if (origin !== undefined && !mcpOrigins.has(origin)) {
+        return sendError(res, 403, "permission_error", `origin ${origin.slice(0, 100)} may not call ${MCP_PATH}`, undefined, "origin_not_allowed");
+      }
+      const raw = await readBody(req);
+      if (raw === undefined) return sendError(res, 413, "invalid_request_error", `body is larger than ${MAX_BODY_BYTES} bytes`);
+      let payer = payerOf(req);
+      if (typeof payer === "string") return sendError(res, 400, "invalid_request_error", payer, undefined, "invalid_payer");
+      if (key !== undefined) {
+        if (req.headers[TENANT_HEADER] !== undefined && payer.tenant !== key.tenant) {
+          return sendError(res, 403, "permission_error", `this key belongs to tenant "${key.tenant}"; ${TENANT_HEADER} can't change that`, undefined, "tenant_mismatch");
+        }
+        payer = { tenant: key.tenant, feature: payer.feature, keyId: key.id };
+      }
+      const clientGone = new AbortController();
+      res.on("close", () => {
+        if (!res.writableFinished) clientGone.abort();
+      });
+      const exchange = await endpoint.handle({ req, res, raw, caller: { ...(key !== undefined ? { key } : {}), payer }, signal: clientGone.signal });
+      own.outcome = exchange.outcome;
+      own.span.setAttributes({
+        "mcp.protocol.version": typeof req.headers["mcp-protocol-version"] === "string" ? req.headers["mcp-protocol-version"].slice(0, 20) : "none",
+        ...(exchange.method !== undefined ? { "mcp.method.name": exchange.method } : {}),
+        ...(exchange.tool !== undefined ? { "gen_ai.tool.name": exchange.tool } : {}),
+      });
     }
 
     /** A key limited to some routes learns only about those (checkpoint 2). */
