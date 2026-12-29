@@ -7,6 +7,7 @@ and card in them is made up.
 | File | Cases | Labels |
 |---|---|---|
 | `tickets.jsonl` | 60 support tickets: the 12 from `docs/learn/06` (`source: lesson-06`), 28 more (`source: s5`), and 20 held out (`source: checkpoint-2`); 6 of them in Hindi or Kannada | `category`, `priority`, `wants_refund` (for `ticket-triage`), `sentiment` (for `ticket-sentiment`) |
+| `difficulty.jsonl` | 200 items for routing by task difficulty (v1.1): the 60 tickets by id (labels stay in `tickets.jsonl`), 100 GSM8K test problems, 40 synthetic helpdesk tasks (4 topics, 5 easy and 5 hard each). Built by `node scripts/difficulty-set.ts --gsm8k <test.jsonl>` | Exact answers: a number for each maths and helpdesk task; the tickets' triage labels |
 
 Each ticket also says which part of the set it is in:
 
@@ -91,3 +92,20 @@ it on some of the models callers will get.
 
 Scoring live traffic (a sample of real runs, judged after the fact) is written down for v1.1 and
 not built: v1 scores only this set.
+
+## The difficulty set (v1.1)
+
+`difficulty.jsonl` is what the fast and strong tiers are compared on (`docs/learn/10-routing-by-difficulty.md`,
+`node scripts/measure-routing.ts`). Every item has an exact answer, so no judge is involved.
+
+- **Tickets** keep their split, and count as right when category, priority and wants_refund all match.
+- **GSM8K:** every 13th problem of the official test set, starting with the first (100 of 1,319), alternating
+  dev and held out. The builder checks the file's SHA-256, so the same 100 come out every time. GSM8K is
+  published under the MIT licence; its notice is in [`GSM8K-LICENSE`](GSM8K-LICENSE). It is probably in the
+  models' training data, so a gain on it says less than a gain on the synthetic tasks.
+- **Helpdesk tasks** (`scripts/evals/helpdesk-tasks.ts`): billing, plans, refunds and shipping, five easy (one
+  lookup or one step) and five hard (several steps, usually with a rule that's easy to miss) in each. Each task
+  states the policy it needs. Every answer is computed from an expression that follows the question, never
+  typed. They alternate dev and held out within each topic and level, so each split has 10 easy and 10 hard.
+  Every company, plan and price is made up.
+

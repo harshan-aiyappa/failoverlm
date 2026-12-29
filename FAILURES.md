@@ -9,7 +9,11 @@ Status: **Fixed** (with the change and its test), **Decided** (a limit accepted 
 
 ## Open
 
-Nothing open. The last item, the `settle_failed` log name, was fixed in PR #34 (below).
+| What failed | Found | Impact | Plan |
+|---|---|---|---|
+| A thinking model behind the OpenAI-compatible dialect looks silent: its `delta.reasoning` chunks are dropped, and a request can't turn its thinking off (the request schema is strict, and no target setting sends `reasoning_effort`) | v1.1 slice D0, 29 Dec 2026, choosing the strong tier: Qwen3 8B through Ollama sent 2,046 thinking chunks over 115 s and no answer text; a 2,048-token cap was all thinking (finish `length`). `reasoning_effort: "none"` turns it off; `think: false` and `/no_think` are ignored by that endpoint | A first-token limit shorter than the thinking fails over a model that is working; a prompt's small `max_tokens` (ticket-triage: 150) is spent on thinking alone, so the run fails its checks. Gemini's thinking was already handled (ADR 0008); providers on the OpenAI-compatible dialect weren't. No v1 route uses a thinking model, so no v1 number is affected | Slice D1: reasoning deltas become thinking events (a sign of life, never sent), and a target setting `reasoning` sent as `reasoning_effort` (ADR 0010, decision 10, proposed). Until then the D0 measurement gives the strong tier a 5-minute first-token limit and 3,584 tokens |
+
+The v1 items are all closed. The last one, the `settle_failed` log name, was fixed in PR #34 (below).
 
 ## Fixed
 
