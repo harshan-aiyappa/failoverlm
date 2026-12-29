@@ -94,9 +94,10 @@ output tokens, thinking included. Records:
 - **Decision 5's target is not met on held out:** 83% of all-strong's right answers, not 95%, and CPT(80%) 83%
   against the ⅔-of-random line at 53%. APGR 52% is about what random routing gets (50%).
 - **It loses on tickets.** It sent none of the 60 to strong (English mean score 0.09, Hindi and Kannada 0.00):
-  tickets are short, with few numbers and no step words, so whatever makes one hard for mistral, the heuristic
-  doesn't see it. That leaves 13 right answers on the table (11 English, 2 Hindi or Kannada). It does well on
-  maths: 72 of 100 GSM8K to strong, 81 right against fast's 45; 19 of 20 hard helpdesk to strong, 16 right against 4.
+  tickets are short (17 words on average) with few numbers or step words (0.5 and 0.6 on average; "refund" is
+  one), so the highest ticket score is 0.486. Whatever makes a ticket hard for mistral, the heuristic doesn't
+  see it. That leaves 13 right answers on the table (11 English, 2 Hindi or Kannada). It does well on maths:
+  72 of 100 GSM8K to strong, 81 right against fast's 45; 19 of 20 hard helpdesk to strong, 16 right against 4.
 - **A threshold picked on dev** (the lowest strong share reaching 95% of all-strong's there) is 0.36. On held
   out it sends 69% to strong for 82% right, 88% of all-strong's: closer on quality, over the 50% share.
 - **What kNN has to beat in D2:** the heuristic's held-out curve, on the same table, outside the noise
