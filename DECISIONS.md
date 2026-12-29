@@ -166,3 +166,21 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
 - **The Gemini example uses `gemini-flash-lite-latest`** (Harshan), so the README's Gemini command runs the
   model that answered. `test/config.test.ts` pins it, and the shipped example answered through the gateway on
   release day ([record](docs/measurements/2026-12-22-gemini-example.md)). No NUMBERS row uses Gemini, so no number moves.
+
+## 29 Dec 2026 (v1.1 scope and design)
+
+- **v1.1 has three parts** (Harshan): the console, routing by task difficulty, and tools over MCP. The three
+  console pages that need gateway operator endpoints (request log, key management, budget balance) ship as known
+  gaps; the endpoint proposal waits past v1.1.
+- **The Overview gets a Words / Values toggle** (Harshan); the other five open console choices stay as they are.
+- **All 16 design decisions for parts 2 and 3, as proposed** (Harshan). The reasoning is in
+  [`docs/design/v1.1-difficulty-and-mcp.md`](docs/design/v1.1-difficulty-and-mcp.md), §9 of each part; ADRs 0010
+  and 0011 will record them.
+  - Difficulty: (1) kNN scorer with the heuristic as fallback; (2) two tiers; (3) an exact-answer eval set, no
+    judge; (4) no OpenRouter credit, hosted models on a labelled sample only; (5) target 95% of all-strong's
+    quality at no more than 50% strong; (6) caller override off, per key when on; (7) skip-then-402, never a silent
+    downgrade to fast; (8) the repair escalates to strong; (9) a key reaches the tiers only through the tiered route.
+  - MCP: (10) the gateway's own tools now, tool calls inside chat in v1.2; (11) the official SDK v2, not
+    hand-written JSON-RPC; (12) tenant keys as bearer tokens, OAuth later; (13) `list_routes`, `budget_status`,
+    `ask`, `prompt.<id>`, with `cost_report` later; (14) `ask` not streamed; (15) Streamable HTTP plus a stdio
+    bridge; (16) difficulty routing is built first.
