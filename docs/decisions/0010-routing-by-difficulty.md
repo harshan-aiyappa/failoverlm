@@ -55,8 +55,69 @@ starts cheap, measures against baselines, and treats "routing didn't pay" as a p
 
 ## What D0 measured
 
-The per-tier table (fast and strong on every item) is the next record in `docs/measurements/`, written
-by `node scripts/measure-routing.ts`. This section is filled in from it.
+All on this machine (Apple M4, 16 GB, Ollama), temperature 0, through the gateway. Fast is local `mistral`
+(512 output tokens; tickets keep the prompt's 150). Strong is local `qwen3:8b` with thinking on and 3,584
+output tokens, thinking included. Records:
+[per-tier table](../measurements/2026-12-29-routing-tiers.md),
+[heuristic curve](../measurements/2026-12-29-heuristic-curve.md),
+[Qwen3 with thinking off](../measurements/2026-12-29-qwen3-no-thinking.md).
+
+**The per-tier table** (200 items, each answered once by each tier):
+
+| | Fast | Strong |
+|---|---|---|
+| Right, all items | 111/200 (56%, 49–62%) | 184/200 (92%, 87–95%) |
+| Right, held out | 49/90 (54%) | 84/90 (93%) |
+| Tickets / GSM8K / helpdesk hard | 43/60 · 45/100 · 4/20 | 56/60 · 91/100 · 17/20 |
+| Output tokens, mean | 126 | 877 |
+| Time, p50 / p95 | 5.4 s / 15.5 s | 42.7 s / 196.2 s |
+
+- **The gap is real and one-sided.** 73 items were right only on strong and none only on fast (exact McNemar
+  p < 0.0001). An oracle reaches strong's 92% with 37% of requests on strong. So on these two models routing
+  can only trade cost and time; it can't add right answers that strong alone would miss.
+- **Strong costs about 7× the output tokens and 8× the time at p50.** Both models are local and free here,
+  so the shadow cost (18,339 against 108,264 µUSD for the 200) only follows tokens.
+- **Eight of strong's 16 misses were not wrong answers but no answer:** 502 `upstream_empty_answer` after
+  196–253 s, all maths (six GSM8K, two hard helpdesk). At Qwen3's speed here that is about the whole 3,584-token
+  cap, consistent with the thinking using it all before any answer, the failure decision 10 was made for. One
+  more ended on `length` (g1106). They count as wrong in the table.
+- **Mistral repeats itself.** Its second run on the 60 tickets (the fast column of the thinking-off record)
+  gave the same answer on 60 of 60, so at temperature 0 the fast column is stable enough to score offline.
+
+**The heuristic** (D1's scorer, weights set before the table existed), scored offline on the table:
+
+| At threshold 0.5 | Right | On strong | PGR | APGR | CPT(80%) |
+|---|---|---|---|---|---|
+| Dev (110) | 81% (73–87%) | 42% | 71% | 66% | 50% |
+| Held out (90) | 78% (68–85%) | 50% | 60% | 52% | 83% |
+
+- **Decision 5's target is not met on held out:** 83% of all-strong's right answers, not 95%, and CPT(80%) 83%
+  against the ⅔-of-random line at 53%. APGR 52% is about what random routing gets (50%).
+- **It loses on tickets.** It sent none of the 60 to strong (English mean score 0.09, Hindi and Kannada 0.00):
+  tickets are short, with few numbers and no step words, so whatever makes one hard for mistral, the heuristic
+  doesn't see it. That leaves 13 right answers on the table (11 English, 2 Hindi or Kannada). It does well on
+  maths: 72 of 100 GSM8K to strong, 81 right against fast's 45; 19 of 20 hard helpdesk to strong, 16 right against 4.
+- **A threshold picked on dev** (the lowest strong share reaching 95% of all-strong's there) is 0.36. On held
+  out it sends 69% to strong for 82% right, 88% of all-strong's: closer on quality, over the 50% share.
+- **What kNN has to beat in D2:** the heuristic's held-out curve, on the same table, outside the noise
+  (McNemar on the items they route differently), with tickets as the place to look.
+
+**Qwen3 with thinking off** (decision 10's check: `reasoning: "none"`, a 150-token cap, the 60 tickets):
+
+- **It fits.** 60 of 60 answered inside the cap, 0 on `length`, 60 of 60 in format, mean 41 tokens,
+  2.6 s at p50 and 3.2 s at p95.
+- **It costs quality.** 46/60 (77%) against 56/60 with thinking on (comparing the two records ticket by ticket):
+  11 right only with thinking, 1 only without (p = 0.0063). Against mistral's 43/60 it is not distinguishable (5 against 8, p = 0.58), though it got
+  all 6 Hindi and Kannada tickets where mistral got 4.
+- With thinking on, the same tickets took 325 output tokens on average, 16.2 s at p50 and 30.0 s at p95.
+
+**Embedder latency** (warm 19.2 ms at p95, cold about 1 s) is in Lesson 10, "Measured: the latency budget",
+and was the basis for decision 11.
+
+**Open, for Harshan, not decided here:** the threshold (0.5 as built, 0.36 from dev, or wait for kNN);
+whether thinking-off Qwen3 is a tier at all, since on tickets it buys little over mistral; and whether
+decision 5's target stays as proposed or gets a dated note. The Consequences rule about the default scorer
+waits for D2.
 
 ## What D1 built (29 Dec 2026)
 

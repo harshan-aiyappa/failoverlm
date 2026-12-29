@@ -206,4 +206,9 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
   released versions share one shape (one tool, one definition), drafts never; the pinned prompts by default; a
   pinned prompt that can't be a tool is logged and left out rather than stopping the gateway; the exercise takes
   the caller rather than the key, so keys-off still has a payer.
+- **D0's per-tier table and the heuristic's curve recorded** (ADR 0010, "What D0 measured"). Strong (`qwen3:8b`,
+  thinking on) 92% against fast (`mistral`) 56%, at 7× the tokens; nothing right only on fast. The heuristic at
+  0.5 misses decision 5's target on held out (83% of all-strong's, half on strong) and sends no ticket to strong.
+  Qwen3 with `reasoning: "none"` answers every ticket inside a 150-token cap but loses 10 tickets to thinking-on.
+  No decision taken: the threshold, a thinking-off tier and decision 5's target are open for Harshan.
 
