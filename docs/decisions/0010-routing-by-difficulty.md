@@ -1,8 +1,10 @@
 # ADR 0010: Routing by task difficulty, two tiers chosen before the first token
 
 - **Status:** Proposed, 2026-12-29 (slice D0). Decisions 1 to 9 were made on 29 Dec 2026 (Harshan, all as
-  proposed); 10 and 11 come from what D0 measured and were approved the same day. Becomes Accepted when it is
-  built, tested and measured (slices D1 to D3) and Harshan approves it.
+  proposed); 10 and 11 come from what D0 measured and were approved the same day. On 30 Dec 2026 Harshan
+  closed v1.1 with the heuristic scorer: decisions 1 (kNN), 8 (the repair on strong) and 11 (the embedder)
+  move to v1.2 (see "Scope for v1.1"). Becomes Accepted when the rest is built, tested and measured and
+  Harshan approves it.
 - **Decides:** how one route name sends each request to a fast or a strong chain, judged from how hard the
   request looks, without giving the judgement any authority. The teaching note is
   [`docs/learn/10-routing-by-difficulty.md`](../learn/10-routing-by-difficulty.md); the full design is
@@ -115,10 +117,9 @@ output tokens, thinking included. Records:
 **Embedder latency** (warm 19.2 ms at p95, cold about 1 s) is in Lesson 10, "Measured: the latency budget",
 and was the basis for decision 11.
 
-**Open, for Harshan, not decided here:** the threshold (0.5 as built, 0.36 from dev, or wait for kNN);
-whether thinking-off Qwen3 is a tier at all, since on tickets it buys little over mistral; and whether
-decision 5's target stays as proposed or gets a dated note. The Consequences rule about the default scorer
-waits for D2.
+**Decided on 30 Dec 2026 (Harshan):** the threshold stays 0.5, as built; thinking-off Qwen3 is not added as
+a tier, since on tickets it buys little over mistral; decision 5's target stays as proposed, and v1.1 doesn't
+meet it. The Consequences rule about the default scorer waits for kNN in v1.2.
 
 ## What D1 built (29 Dec 2026)
 
@@ -150,3 +151,17 @@ left open:
   only, in D0.
 - **Not yet:** the console's config reader expects `targets` on every route, so a config with a tiered route
   can't be shown there until D3; no example config has one for that reason.
+
+## Scope for v1.1 (30 Dec 2026)
+
+Harshan closed v1.1 with what is built and measured, so the release doesn't wait on the kNN slice:
+
+- **Ships in v1.1:** decisions 2 to 7, 9 and 10. The heuristic is the only scorer, at threshold 0.5. The
+  console reads tiered routes.
+- **Moves to v1.2:** kNN over embeddings with the heuristic as its fallback (decision 1), the local
+  multilingual embedder (decision 11), a prompt run's repair on the strong tier (decision 8), and the
+  adversarial texts aimed at the scorer. Until then a repair keeps its first answer's tier (scorer `repair`).
+- **What that means for a user:** the heuristic misses decision 5's target on the held-out items (83% of
+  all-strong's quality with half the requests on strong, "What D0 measured"), and it sends no support ticket
+  to strong. A tiered route is worth turning on for traffic that mixes short questions with multi-step
+  arithmetic; for tickets alone, name the route you want.

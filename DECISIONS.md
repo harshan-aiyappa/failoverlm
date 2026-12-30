@@ -211,4 +211,6 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
   0.5 misses decision 5's target on held out (83% of all-strong's, half on strong) and sends no ticket to strong.
   Qwen3 with `reasoning: "none"` answers every ticket inside a 150-token cap but loses 10 tickets to thinking-on.
   No decision taken: the threshold, a thinking-off tier and decision 5's target are open for Harshan.
-
+- **v1.1 closed with the heuristic scorer** (Harshan, 30 Dec 2026; ADR 0010, "Scope for v1.1"). The threshold
+  stays 0.5, no thinking-off tier, decision 5's target stays and isn't met. kNN with its embedder, the repair
+  on strong and the scorer's adversarial cases move to v1.2. M4 is checked with the SDK v2 client only.
