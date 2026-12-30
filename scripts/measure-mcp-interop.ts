@@ -162,7 +162,7 @@ try {
     } finally {
       await client.close().catch(() => undefined);
     }
-    report.say(`| ${mode === "legacy" ? "default (legacy)" : "auto"} | ${transport.name} | ${connected ? "yes" : "no"} | ${listed.length}: ${listed.join(", ")} | ${calls} | **${errors}** |`);
+    report.say(`| ${mode === "legacy" ? "default (legacy)" : "auto"} | ${transport.name} | ${connected ? "yes" : "no"} | ${listed.length === 0 ? "0" : `${listed.length}: ${listed.join(", ")}`} | ${calls} | **${errors}** |`);
   }
   report.say("");
   report.say(problems.length === 0 ? "Every listed tool was called with valid arguments and answered without an error." : "What went wrong:");
