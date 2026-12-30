@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { PAGES } from "./pages";
 
 /**
- * Regression checks for the P2 and P3 findings of the V1.1 review (FAILOVERLM_E2E_QA_REPORT.md §18).
+ * Regression checks for the P2 and P3 findings of the v1.1 console review.
  * Each test names its finding: a11y-N, ux-N or visual-N, the number in that review.
  */
 

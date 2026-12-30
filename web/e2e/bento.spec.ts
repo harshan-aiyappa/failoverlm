@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * F-28, the bento Overview (FAILOVERLM_E2E_QA_REPORT.md §19). The grid follows the room the content
+ * F-28, the bento Overview. The grid follows the room the content
  * has, not the screen, so these check the real geometry. Axe (light and dark), touch sizes and layout
  * shift on Overview are already covered page by page in pages, mobile and review-fixes.
  */

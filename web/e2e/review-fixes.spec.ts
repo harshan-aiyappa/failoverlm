@@ -3,7 +3,7 @@ import { installColourHelpers, installLayoutShiftObserver, readLayoutShift } fro
 import { PAGES } from "./pages";
 
 /**
- * Regression checks for the thirteen P1 findings of the V1.1 review (FAILOVERLM_E2E_QA_REPORT.md §16).
+ * Regression checks for the thirteen P1 findings of the v1.1 console review.
  * Each test names its finding. Thresholds are WCAG 2.2 AA (3:1 for states and focus, 4.5:1 for text)
  * and Core Web Vitals' "good" layout shift (under 0.1).
  */

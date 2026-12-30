@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * Regression checks for the second review round (FAILOVERLM_E2E_QA_REPORT.md §20): the three reviews held
+ * Regression checks for the second review round: the three reviews held
  * again on the fixed console. Each test names its finding (A11Y2-n, UX2-n, VIS2-n). The phone-width ones
  * are in mobile.spec.ts.
  */

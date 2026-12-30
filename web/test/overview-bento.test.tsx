@@ -14,8 +14,8 @@ vi.mock("@/components/charts/echart", () => ({ EChart: () => null }));
 /**
  * F-28, the bento Overview: the hero says in an icon and words whether the window is on target, how
  * the window's requests ended sits inside it, and the failover card leads with the count and the
- * reasons, read from the failovers counter split by reason. Then the fixes from its pre-ship review
- * (FAILOVERLM_E2E_QA_REPORT.md §19), named by finding.
+ * reasons, read from the failovers counter split by reason. Then the fixes from its pre-ship review,
+ * named by finding.
  */
 
 const metrics = (over: Partial<Metrics> = {}): Metrics => ({
