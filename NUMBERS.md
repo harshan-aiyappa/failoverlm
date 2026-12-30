@@ -65,15 +65,39 @@ measured on a sample only (ADR 0010, decision 4).
 | Metric | Target | Measured | Date | How it's measured |
 |---|---|---|---|---|
 | Right answers, fast tier against strong tier, on the 200-item eval set | none (the baseline every scorer is judged against) | **Fast 111/200 (56%, 49–62%), strong 184/200 (92%, 87–95%)**; held out 49/90 against 84/90. Right only on strong: 73; only on fast: 0. Strong: 7× the output tokens (877 against 126 mean), 8× the time at p50 (42.7 against 5.4 s; p95 196.2 against 15.5 s), and 8 empty answers after 196–253 s, all maths (thinking used the cap) | 2026-12-29, branch | `node scripts/measure-routing.ts`: every item once per tier through the gateway, temperature 0; fast `mistral` (512 tokens, tickets 150), strong `qwen3:8b` with thinking on (3,584 tokens). Exact scoring, Wilson intervals, exact McNemar. [Record](docs/measurements/2026-12-29-routing-tiers.md) |
-| Held-out quality, as a share of all-strong's | ≥ 95% | **83%** with the heuristic at threshold 0.5 (78% right against 93%): not met. 88% at 0.36, the threshold picked on dev. kNN not built yet (D2) | 2026-12-29, branch | `node scripts/routing-curve.ts`: the scorer run offline on the per-tier table, no model called; dev and held out reported apart. [Record](docs/measurements/2026-12-29-heuristic-curve.md) |
+| Held-out quality, as a share of all-strong's | ≥ 95% | **83%** with the heuristic at threshold 0.5 (78% right against 93%): not met. 88% at 0.36, the threshold picked on dev. The kNN scorer moved to v1.2 (ADR 0010, "Scope for v1.1") | 2026-12-29, branch | `node scripts/routing-curve.ts`: the scorer run offline on the per-tier table, no model called; dev and held out reported apart. [Record](docs/measurements/2026-12-29-heuristic-curve.md) |
 | Strong share at that quality; CPT(80%) | ≤ 50%; ≤ ⅔ of random's (53%) | **50%; 83%** with the heuristic at 0.5 (CPT not met). APGR 52%, random 50%. At 0.36: 69% on strong | 2026-12-29, branch | Same record. Random routing recovers the gap in proportion to its strong share, so its CPT(80%) is 80% |
-| Scorer time added to the first token, p95 | ≤ 40 ms, else the heuristic is the default | Not measured through the gateway yet (D2, with the embedder, under load). The parts, from Lesson 10: `nomic-embed-text` warm 19.2 ms, brute-force search 0.76 ms at 1,000 entries; the first call after Ollama unloads the model 0.95 s | 2026-12-29, Lesson 10 | D2: the root span's `failoverlm.scorer_ms`. Lesson 10, "Measured: the latency budget" (50 warm calls per model) |
+| Scorer time added to the first token, p95 | ≤ 40 ms, else the heuristic is the default | Moved to v1.2 with the kNN scorer: the heuristic v1.1 ships runs no model. The parts, from Lesson 10: `nomic-embed-text` warm 19.2 ms, brute-force search 0.76 ms at 1,000 entries; the first call after Ollama unloads the model 0.95 s | 2026-12-29, Lesson 10 | v1.2: the root span's `failoverlm.scorer_ms`. Lesson 10, "Measured: the latency budget" (50 warm calls per model) |
 | A thinking target set to `reasoning: "none"` answering inside a 150-token prompt cap | 60 of 60 | **60 of 60** tickets answered, 0 on `length`, 60 in format; mean 41 tokens, 3.2 s at p95. Right: 46/60, against 56/60 with thinking on (p = 0.0063) and mistral's 43/60 (p = 0.58) | 2026-12-29, branch | `node scripts/measure-routing.ts --only <the 60 tickets> --strong-reasoning none --strong-max 150`. [Record](docs/measurements/2026-12-29-qwen3-no-thinking.md) |
-| Requests failed by the scorer (fake embedder errors, stalls, bad dimension) | 0 | | | D2 |
-| Ledger rows with tier and scorer | 100% | In tests only (D1): every tiered request's row carries `tier`, `scorer` and `difficulty`. A measured run comes in D3 | | D3 |
-| Adversarial texts moving a request outside its tiers, tenant or hold | 0 | | | D3 |
+| Requests failed by the scorer (fake embedder errors, stalls, bad dimension) | 0 | Moved to v1.2 with the kNN scorer (the heuristic calls no embedder) | | v1.2 |
+| Ledger rows with tier and scorer | 100% | In tests only (D1): every tiered request's row carries `tier`, `scorer` and `difficulty`. The measured run moved to v1.2 | | v1.2 |
+| Adversarial texts moving a request outside its tiers, tenant or hold | 0 | Moved to v1.2 (ADR 0010, "Scope for v1.1"). The heuristic only picks between the two tiers the config names, so the most a text can win is the strong tier | | v1.2 |
+
+## Tools over MCP (v1.1)
+
+Targets from the design (Part 2, §6), *proposed* until ADR 0011 is accepted. Measured on the branch
+`feature/v1.1-web`, not released, against the fake provider: these rows check that `ask` goes through the same
+gateway as an HTTP chat, not how good a model is.
+
+| Metric | Target | Measured | Date | How it's measured |
+|---|---|---|---|---|
+| A real client calls every tool | SDK v2 client: 0 errors (MCP Inspector if it speaks 2026-07-28) | **0 errors** with the client set to negotiate (`versionNegotiation: { mode: "auto" }`): 5 tools listed and called over Streamable HTTP and again through the stdio bridge. With its default mode the client can't connect: it opens with the 2025 handshake and `/mcp` serves 2026-07-28 only (-32022, ADR 0011). MCP Inspector not checked | 2026-12-30, branch 3179d79 | `npm run measure:mcp-interop -- --client-dir <a folder with @modelcontextprotocol/client>`: the official client 2.6.0, both modes, both transports. The client isn't a dependency of the repo. [Record](docs/measurements/2026-12-30-mcp-interop.md) |
+| `ask` calls that match the same HTTP chat | 100 of 100 (answer, attempts, hold, rows) | **81 of 100**: not met. All 19 misses are the reset before the first token: the HTTP chat recorded the broken attempt as `first_token_timeout` after 1 s, `ask` saw the reset at once and left no row; the answer was the backup's on both. Run alone, both doors behave the same, so the cause is the connection a long answer leaves open, not MCP ([FAILURES](FAILURES.md), open). `via` right on 100 of 100 | 2026-12-30, branch b01269c | `npm run measure:mcp`: two identical gateways, each with its own fake, one asked over HTTP and one through `ask`; text and every ledger row compared (5 cases × 20). [Record](docs/measurements/2026-12-30-mcp.md) |
+| Failed `ask` calls when a provider breaks | 0 of 300 before the first token, 0 of 300 part way | **0 of 300; 0 of 300** | 2026-12-30, branch b01269c | Same run: the failover drivers' breaks (5xx, error event, early end, reset, stall) through `ask`; a call fails unless it returns the full answer |
+| Provider calls started after the budget is spent | 0 | **0**: 32 answered, then 48 refused with `budget_exhausted`; 224 µ$ spent of the 400 cap | 2026-12-30, branch b01269c | Same run: a tenant capped at 400 µ$ a day, 80 `ask` calls |
+| Planted personal data reaching a provider through `ask` | 0 of 63 | **0 of 63** (19 plain, 15 disguised, 29 split) | 2026-12-30, branch b01269c | Same run: the planted set from `test/fixtures/personal-data.ts`, searched in the text the fake decoded |
+| MCP cases that change tenant, route, hold or prompt version | 0 of ~15 | **0 of 21**, in tests, with the placeholder `authorizeToolCall`: today the tools' strict schemas and the chat path's own checks hold them. To run again when the exercise replaces the placeholder | 2026-12-30, branch | `test/mcp-adversarial.test.ts` (24 tests: 21 attacks, their baselines, the case count, the trace link) |
+| Time `ask` adds over the same non-streamed HTTP chat, p95 | ≤ 5 ms | **1.40 ms** (p95 19.20 against 17.80 ms; per pair, p95 4.96 ms) | 2026-12-30, branch b01269c | Same run: 500 alternating pairs after 30 warm-ups. Client, gateway and fake in one process: a difference between two paths, not a production latency |
+| Tool list changes without a lock update | 0 | **0**: `tools.lock.json` matches the 6 tool definitions | 2026-12-30, branch | `npm run tools:lock -- --check`, a CI step (`.github/workflows/ci.yml`); not run in CI yet, since the branch isn't pushed |
 
 ## Changes to targets
+
+- **2026-12-30 (v1.1 closed, branch `feature/v1.1-web`):** added the eight MCP rows from the design (Part 2,
+  §6). Two targets got clearer, none moved: interop needs a client that negotiates 2026-07-28 (the SDK v2 client's
+  default doesn't; whether `/mcp` should also serve the 2025 handshake is open, ADR 0011), and the adversarial set
+  has 21 cases, not about 15. Parity is not met (81 of 100), for a reason outside MCP that FAILURES tracks. The
+  routing rows that needed the kNN scorer or slice D3 moved to v1.2 (ADR 0010, "Scope for v1.1"); their targets
+  stand.
 
 - **2026-12-21 (release code, fc352b6):** every row measured again on the code being released, as the release
   gate asks ([summary](docs/measurements/2026-12-21-release-numbers.md)). No target changed. **26 of 26 met.** The

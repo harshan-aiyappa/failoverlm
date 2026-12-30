@@ -2,7 +2,8 @@
 
 - **Status:** Approved, 2026-12-29 (Harshan): decisions 1 to 9 as written; decision 10 changed on approval
   (below). The decisions were made the same day (numbers 10 to 16 in [`DECISIONS.md`](../../DECISIONS.md)).
-  Becomes Accepted when it is built, tested and measured (slices M1 to M4). M1 and M2 were built on 29 Dec 2026.
+  Becomes Accepted when it is built, tested and measured (slices M1 to M4). M1 to M3 were built on 29 Dec 2026
+  and M4 measured them on 30 Dec 2026 (below); the exercise `authorizeToolCall` still has its placeholder.
 - **Decides:** how FailoverLM serves MCP clients: which tools, over which transports, signed in how, and why
   none of it gives a client more authority than its key already has. The teaching note is
   [`docs/learn/11-tools-over-mcp.md`](../learn/11-tools-over-mcp.md); the full design is
@@ -172,10 +173,31 @@ Registered prompts as tools, `authorizeToolCall` on the call path (as an exercis
   reply is written. When stdin ends, running calls finish; SIGTERM aborts them. Plain http only to this machine,
   the key never printed, the gateway's `.env` not read. A client launches it with `node scripts/mcp-stdio.ts`:
   plain `npm run` prints a banner on stdout. `test/mcp-stdio.test.ts`, 11.
-- **Not yet:** interop with real clients, overhead and parity over 100 calls (M4).
+- **Not yet, then:** interop with real clients, overhead and parity over 100 calls. M4 measured them (below).
 
 ## What M1 to M4 measured
 
-Nothing yet. M1 to M3 have tests only (`test/mcp.test.ts`, 22; `test/mcp-ask.test.ts`, 15;
-`test/mcp-prompts.test.ts`, 20; `test/mcp-adversarial.test.ts`, 24; `test/mcp-stdio.test.ts`, 11; and the
-exercise's spec, 19); the numbers (parity over 100 calls, failover, budget, overhead) come in M4.
+M4 ran on 30 Dec 2026 on the branch (code at b01269c; interop again at 3179d79, after a fix to its table),
+against the fake provider. The rows are in
+[`NUMBERS.md`](../../NUMBERS.md), "Tools over MCP"; the records are
+[`2026-12-30-mcp.md`](../measurements/2026-12-30-mcp.md) and
+[`2026-12-30-mcp-interop.md`](../measurements/2026-12-30-mcp-interop.md).
+
+- **Interop:** the official TypeScript client (`@modelcontextprotocol/client` 2.6.0) listed and called all 5 tools
+  with 0 errors, over Streamable HTTP and through the stdio bridge, once set to `versionNegotiation: { mode: "auto" }`.
+- **Parity:** 81 of 100 `ask` calls matched the same HTTP chat, row for row: not met. All 19 misses are the reset
+  before the first token, and they aren't MCP's: alone, both doors behave the same. After a long answer, a reset is
+  caught by the first-token limit (1 s in the run, 10 s by default) instead of at once, on HTTP too. It's open in
+  [`FAILURES.md`](../../FAILURES.md).
+- **Failover:** 0 of 300 failed before the first token, 0 of 300 part way. **Budget:** 0 provider calls after the
+  cap. **Redaction:** 0 of 63 planted forms reached the provider.
+- **Overhead:** `ask` adds 1.40 ms at p95 over the same non-streamed chat (target ≤ 5 ms), all in one process.
+- **Adversarial:** 0 of 21 cases changed tenant, route, hold or prompt version, in tests, with the placeholder in
+  place of the exercise. They run again once `authorizeToolCall` is written.
+- **Tool list:** `npm run tools:lock -- --check` passes (6 definitions); it's a CI step.
+
+**Open, for Harshan.** The client's default mode opens with the 2025 handshake (`initialize`, 2025-11-25), which
+`/mcp` refuses with -32022: M1 serves 2026-07-28 only (`legacy: "reject"`, "What M1 built"). Most clients in the
+field will start on that default for a while. The SDK server can also serve those clients statelessly
+(`legacy: "stateless"`, its own default). Taking it would be a new decision here and a second handshake to test;
+leaving it means every client has to opt in to negotiation, which the README says.
