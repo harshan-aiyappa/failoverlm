@@ -37,6 +37,7 @@ export function rowFrom(count: number, compact: boolean): keyof typeof ROW {
  * with how it carries on.
  */
 export function RouteChain({ route, compact = false, longest }: { route: RouteView; compact?: boolean; longest?: number }) {
+  if (route.tiers !== null) return <TierSplit name={route.name} tiers={route.tiers} localOnly={route.localOnly} compact={compact} />;
   // The page's longest chain sets the width every chain turns into a row at, so one page never shows a
   // column next to a row.
   const from = rowFrom(Math.max(route.targets.length, longest ?? 0), compact);
@@ -71,6 +72,42 @@ export function RouteChain({ route, compact = false, longest }: { route: RouteVi
       {route.localOnly && !compact ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Lock aria-hidden="true" className="size-3.5" /> Local only: data stays on this machine
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A tiered route (ADR 0010): no chain of its own. Each request goes to the fast or the strong route,
+ * chosen before the first token from how hard the request looks; each tier then runs its own chain.
+ */
+function TierSplit({ name, tiers, localOnly, compact }: { name: string; tiers: NonNullable<RouteView["tiers"]>; localOnly: boolean; compact: boolean }) {
+  const rows = [
+    { tier: "fast", when: `Scores under ${tiers.threshold}`, route: tiers.fast },
+    { tier: "strong", when: `Scores ${tiers.threshold} or more`, route: tiers.strong },
+  ];
+  return (
+    <div className="@container space-y-2">
+      <ul aria-label={`Route ${name}: picks the fast or the strong route per request, by how hard it looks`} className="grid gap-2 @sm:grid-cols-2">
+        {rows.map((row) => (
+          <li key={row.tier} data-tier={row.tier} className={cn("min-w-0 rounded-lg border bg-card px-3 py-2", row.tier === "strong" && "border-primary/40")}>
+            <p className="text-[11px] text-muted-foreground">
+              {row.tier === "fast" ? "Fast" : "Strong"} · {row.when}
+            </p>
+            <p className="truncate font-mono text-sm">{row.route}</p>
+          </li>
+        ))}
+      </ul>
+      {compact ? null : (
+        <p className="text-xs text-muted-foreground">
+          Scored by the {tiers.scorer} before the first token; each tier then tries its own targets.{" "}
+          {tiers.override ? "A key made with --choose-tier may pick the tier with x-failoverlm-tier." : "Callers can't pick the tier."}
+        </p>
+      )}
+      {localOnly && !compact ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Lock aria-hidden="true" className="size-3.5" /> Local only: both tiers keep data on this machine
         </p>
       ) : null}
     </div>

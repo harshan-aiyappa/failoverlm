@@ -14,6 +14,7 @@ export function newRun(id: string, route: string, prompt: string, startedAt: num
     startedAt,
     status: "streaming",
     requestId: null,
+    tier: null,
     text: "",
     segments: [],
     pendingHandover: null,

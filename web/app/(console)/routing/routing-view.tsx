@@ -121,7 +121,7 @@ function RouteCard({ route, longest, metrics, down, range }: { route: RouteView;
   const fallbacks = metrics?.breakdowns.fallbacks?.find((row) => row.labels.route === route.name)?.value;
   const good = routeGoodRatio(route.name, metrics?.breakdowns.requests);
   return (
-    <Panel title={route.name} titleClassName="font-mono" source="config" description={`${plural(route.targets.length, "target")}, in the order they're tried`}>
+    <Panel title={route.name} titleClassName="font-mono" source="config" description={route.tiers !== null ? "Picks one of two routes per request, by how hard it looks" : `${plural(route.targets.length, "target")}, in the order they're tried`}>
       <div className="space-y-4">
         <RouteChain route={route} longest={longest} />
         {/* The card's badge says Config file, so the config's facts and the live numbers are kept apart,

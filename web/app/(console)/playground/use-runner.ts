@@ -56,7 +56,10 @@ export function useRunner() {
             signal: controller.signal,
           });
           const requestId = response.headers.get("x-request-id");
-          updateRun(id, (run) => ({ ...run, requestId, httpStatus: response.status }));
+          // A tiered route says which tier it chose and which route that sent the request to.
+          const tier = response.headers.get("x-failoverlm-tier");
+          const tierRoute = response.headers.get("x-failoverlm-route");
+          updateRun(id, (run) => ({ ...run, requestId, httpStatus: response.status, tier: tier !== null && tierRoute !== null ? { tier, route: tierRoute } : null }));
           if (!response.ok || response.body === null) {
             const payload = (await response.json().catch(() => null)) as { error?: { message?: string; code?: string } } | null;
             const message = explainRefusal(response.status, payload?.error?.message ?? response.statusText, response.headers.get("retry-after"), payload?.error?.code);

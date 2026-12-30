@@ -171,7 +171,7 @@ test.describe("at 320 px", () => {
 test("ux-22 and ux-23: the config line counts in words, and Settings says when it last checked", async ({ page }) => {
   await settled(page, "/settings");
   // The phone card says it too, hidden at this width: take the one in view.
-  await expect(page.locator("main").getByText("2 routes, 1 provider", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.locator("main").getByText("3 routes, 1 provider", { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText(/^Checked (just now|\d+ seconds ago) · every 15 s$/)).toBeVisible();
   await expect(page.getByText("The gateway the playground sends to; its /health is checked every 15 s.").filter({ visible: true })).toBeVisible();
 });
@@ -193,7 +193,7 @@ test("ux-20: one name for the request log, and attempts that failed say failed",
 
 test("ux-10: Models opens with the route names a caller sends", async ({ page }) => {
   await settled(page, "/models");
-  await expect(page.getByText(/^Callers put a route name in the request's model field \(relay, relay-instruction\)\./)).toBeVisible();
+  await expect(page.getByText(/^Callers put a route name in the request's model field \(relay, relay-instruction, helpdesk\)\./)).toBeVisible();
 });
 
 test("ux-9: Providers puts failures beside answers, with the hints in view", async ({ page }) => {
@@ -509,7 +509,7 @@ test.describe("at 390 px", () => {
   });
 });
 
-// ---------- batch 5: motion and performance (QA report §18.6) ----------
+// ---------- batch 5: motion and performance ----------
 
 test("visual-15: content rises in 320 ms, and a row of cards settles within 160 ms of the first", async ({ page }) => {
   await settled(page, "/");

@@ -47,7 +47,7 @@ const CONFIG: ConfigView = {
   modifiedAt: "2026-12-28T00:00:00Z",
   gatewayListen: null,
   providers: [],
-  routes: [{ name: "relay", localOnly: true, maxOutputTokens: 512, deadlineMs: 30_000, personalData: "allowed", onRefusal: "stop", targets: [{ provider: "fake", model: "primary", continuation: "prefill" }] }],
+  routes: [{ name: "relay", localOnly: true, maxOutputTokens: 512, deadlineMs: 30_000, personalData: "allowed", onRefusal: "stop", targets: [{ provider: "fake", model: "primary", continuation: "prefill" }], tiers: null }],
   prices: [],
   money: null,
   auth: null,

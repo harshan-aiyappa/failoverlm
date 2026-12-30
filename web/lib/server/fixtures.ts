@@ -53,7 +53,10 @@ export const SAMPLE_SHAPE: FixtureShape = {
 
 /** The fixture's names, from a config view. */
 export function shapeFrom(config: ConfigView): FixtureShape {
-  const routes = Object.fromEntries(config.routes.map((route) => [route.name, route.targets.map((t) => [t.provider, t.model] as [string, string])]));
+  // A tiered route spends nothing itself: the attempts are on its tiers' routes, which are listed too.
+  const routes = Object.fromEntries(
+    config.routes.filter((route) => route.targets.length > 0).map((route) => [route.name, route.targets.map((t) => [t.provider, t.model] as [string, string])]),
+  );
   const tenants = config.money?.budgets.map((budget) => budget.tenant) ?? [];
   const shadow = config.money?.shadowPrice;
   return {

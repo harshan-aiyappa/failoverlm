@@ -53,6 +53,7 @@ const route = (name: string, models: string[]): RouteView => ({
   personalData: "allowed",
   onRefusal: "stop",
   targets: models.map((model) => ({ provider: "fake", model, continuation: "prefill" })),
+  tiers: null,
 });
 const CONFIG: ConfigView = {
   file: "gateway.json",

@@ -1,0 +1,26 @@
+{
+  "server": { "host": "127.0.0.1", "port": 8080 },
+  "providers": {
+    "ollama": { "baseUrl": "http://localhost:11434/v1", "firstTokenTimeoutMs": 60000 }
+  },
+  "routes": {
+    "helpdesk": {
+      "localOnly": true,
+      "difficulty": { "tiers": { "fast": "helpdesk-fast", "strong": "helpdesk-strong" }, "scorer": "heuristic", "threshold": 0.5 }
+    },
+    "helpdesk-fast": {
+      "localOnly": true,
+      "maxOutputTokens": 512,
+      "targets": [{ "provider": "ollama", "model": "mistral", "continuation": "prefill" }]
+    },
+    "helpdesk-strong": {
+      "localOnly": true,
+      "maxOutputTokens": 4096,
+      "deadlineMs": 300000,
+      "targets": [
+        { "provider": "ollama", "model": "qwen3:8b" },
+        { "provider": "ollama", "model": "mistral", "continuation": "prefill" }
+      ]
+    }
+  }
+}

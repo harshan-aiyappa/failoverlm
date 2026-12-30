@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseConfig } from "../../src/config.ts";
+import { parseConfig, resolveRoute } from "../../src/config.ts";
 import { readConfig, safeEndpoint } from "@/lib/server/config-file";
 
 const dir = join(import.meta.dirname, "../../config");
@@ -30,14 +30,19 @@ describe("config parity with the gateway's parser", () => {
       for (const route of view.routes) {
         const g = gateway.routes[route.name];
         expect(g).toBeDefined();
+        // What the chat handler enforces: a tiered route's limits are its strong tier's.
+        const resolved = resolveRoute(gateway, route.name);
+        expect(resolved).toBeDefined();
         expect(route).toMatchObject({
-          maxOutputTokens: g?.maxOutputTokens,
-          deadlineMs: g?.deadlineMs,
+          maxOutputTokens: resolved?.maxOutputTokens,
+          deadlineMs: resolved?.deadlineMs,
           localOnly: g?.localOnly,
-          personalData: g?.personalData,
-          onRefusal: g?.onRefusal,
+          personalData: resolved?.personalData,
+          onRefusal: resolved?.onRefusal,
         });
-        expect(route.targets).toEqual(g?.targets.map((t) => ({ provider: t.provider, model: t.model, continuation: t.continuation })));
+        expect(route.targets).toEqual((g?.targets ?? []).map((t) => ({ provider: t.provider, model: t.model, continuation: t.continuation })));
+        const d = g?.difficulty;
+        expect(route.tiers).toEqual(d === undefined ? null : { fast: d.tiers.fast, strong: d.tiers.strong, scorer: d.scorer, threshold: d.threshold, override: d.override });
       }
       for (const provider of view.providers) {
         const g = gateway.providers[provider.name];

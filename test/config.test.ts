@@ -52,6 +52,19 @@ describe("config", () => {
     assert.equal(resolveRoute(config, "hosted-free")?.personalData, "redact");
   });
 
+  it("accepts the tiers example config: one route name, two local tiers", async () => {
+    const TIERS = fileURLToPath(new URL("../config/failoverlm.tiers.example.json", import.meta.url));
+    const config = await loadConfig(TIERS, {});
+    const route = resolveRoute(config, "helpdesk");
+    assert.deepEqual(route?.targets, []);
+    assert.equal(route?.difficulty?.fast.name, "helpdesk-fast");
+    assert.equal(route?.difficulty?.strong.name, "helpdesk-strong");
+    assert.equal(route?.difficulty?.threshold, 0.5);
+    // The tiered route enforces its strong tier's cap and deadline.
+    assert.equal(route?.maxOutputTokens, 4_096);
+    assert.equal(route?.deadlineMs, 300_000);
+  });
+
   it("accepts the Gemini example config, given its key", async () => {
     const GEMINI = fileURLToPath(new URL("../config/failoverlm.gemini.example.json", import.meta.url));
     const config = await loadConfig(GEMINI, { GEMINI_API_KEY: "test-key" });

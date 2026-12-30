@@ -31,6 +31,9 @@ const DEFAULTS = {
   serverHost: "127.0.0.1",
   serverPort: 8_080,
   authCacheMs: 5_000,
+  scorer: "heuristic",
+  threshold: 0.5,
+  override: false,
 } as const;
 
 const price = z.object({ id: z.string(), inputMicrosPerMTok: z.number(), outputMicrosPerMTok: z.number() });
@@ -49,7 +52,15 @@ const fileSchema = z.object({
   routes: z.record(
     z.string(),
     z.object({
-      targets: z.array(z.object({ provider: z.string(), model: z.string(), continuation: z.string().optional() })),
+      targets: z.array(z.object({ provider: z.string(), model: z.string(), continuation: z.string().optional() })).optional(),
+      difficulty: z
+        .object({
+          tiers: z.object({ fast: z.string(), strong: z.string() }),
+          scorer: z.string().optional(),
+          threshold: z.number().optional(),
+          override: z.boolean().optional(),
+        })
+        .optional(),
       maxOutputTokens: z.number().optional(),
       deadlineMs: z.number().optional(),
       localOnly: z.boolean().optional(),
@@ -89,19 +100,35 @@ export function safeEndpoint(raw: string): string {
 
 export function toView(file: z.infer<typeof fileSchema>, path: string, modifiedAt: Date): ConfigView {
   const allowed = file.egress === undefined ? undefined : new Set(file.egress.allow.map((origin) => URL.parse(origin)?.origin));
-  const routes = Object.entries(file.routes).map(([name, route]) => ({
-    name,
-    localOnly: route.localOnly ?? DEFAULTS.localOnly,
-    maxOutputTokens: route.maxOutputTokens ?? DEFAULTS.maxOutputTokens,
-    deadlineMs: route.deadlineMs ?? DEFAULTS.deadlineMs,
-    personalData: route.personalData ?? DEFAULTS.personalData,
-    onRefusal: route.onRefusal ?? DEFAULTS.onRefusal,
-    targets: route.targets.map((target) => ({
-      provider: target.provider,
-      model: target.model,
-      continuation: target.continuation ?? DEFAULTS.continuation,
-    })),
-  }));
+  const routes = Object.entries(file.routes).map(([name, route]) => {
+    const difficulty = route.difficulty;
+    // A tiered route takes its cap, deadline and data rules from its strong tier, as the gateway does
+    // (src/config.ts, resolveRoute); its own localOnly is a promise both tiers keep.
+    const limits = (difficulty === undefined ? undefined : Object.hasOwn(file.routes, difficulty.tiers.strong) ? file.routes[difficulty.tiers.strong] : undefined) ?? route;
+    return {
+      name,
+      localOnly: route.localOnly ?? DEFAULTS.localOnly,
+      maxOutputTokens: limits.maxOutputTokens ?? DEFAULTS.maxOutputTokens,
+      deadlineMs: limits.deadlineMs ?? DEFAULTS.deadlineMs,
+      personalData: limits.personalData ?? DEFAULTS.personalData,
+      onRefusal: limits.onRefusal ?? DEFAULTS.onRefusal,
+      targets: (route.targets ?? []).map((target) => ({
+        provider: target.provider,
+        model: target.model,
+        continuation: target.continuation ?? DEFAULTS.continuation,
+      })),
+      tiers:
+        difficulty === undefined
+          ? null
+          : {
+              fast: difficulty.tiers.fast,
+              strong: difficulty.tiers.strong,
+              scorer: difficulty.scorer ?? DEFAULTS.scorer,
+              threshold: difficulty.threshold ?? DEFAULTS.threshold,
+              override: difficulty.override ?? DEFAULTS.override,
+            },
+    };
+  });
   const providers = Object.entries(file.providers).map(([name, provider]) => {
     const url = URL.parse(provider.baseUrl);
     return {

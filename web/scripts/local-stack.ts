@@ -128,6 +128,8 @@ const config: Record<string, unknown> = {
         { provider: "fake", model: "backup", continuation: "instruction" },
       ],
     },
+    // Routing by difficulty (ADR 0010): short questions go to relay-instruction, multi-step ones to relay.
+    helpdesk: { difficulty: { tiers: { fast: "relay-instruction", strong: "relay" }, scorer: "heuristic", threshold: 0.5 } },
   },
   egress: { allow: [fakeUrl] },
 };

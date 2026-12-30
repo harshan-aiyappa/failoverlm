@@ -20,6 +20,8 @@ export interface PlaygroundRun {
   startedAt: number;
   status: "streaming" | "done" | "failed" | "stopped";
   requestId: string | null;
+  /** On a tiered route: the tier the gateway chose and the route it sent the request to. */
+  tier: { tier: string; route: string } | null;
   text: string;
   /** Where each model's part of the answer starts; a part after a failover carries its note. */
   segments: { model: string; from: number; handover?: FailoverNote }[];

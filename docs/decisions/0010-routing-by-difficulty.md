@@ -149,8 +149,10 @@ left open:
   (decision 8). The run's response carries the tier headers of its last answer.
 - **Reasoning** (decision 10): a target's `reasoning` is sent as `reasoning_effort`. Checked against Ollama
   only, in D0.
-- **Not yet:** the console's config reader expects `targets` on every route, so a config with a tiered route
-  can't be shown there until D3; no example config has one for that reason.
+- **The console (30 Dec 2026):** its config reader takes tiered routes, with the strong tier's cap, deadline and
+  data rules, as the gateway enforces them. Routing and Overview show which route each tier sends to and how the
+  tier is chosen; the playground says which tier answered. `config/failoverlm.tiers.example.json` is the example:
+  `helpdesk` over local `mistral` and `qwen3:8b`.
 
 ## Scope for v1.1 (30 Dec 2026)
 

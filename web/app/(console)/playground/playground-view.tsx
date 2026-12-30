@@ -372,6 +372,7 @@ interface Armed {
  */
 export function breakWarning(route: RouteView | undefined, model: string): string | null {
   if (route === undefined) return null;
+  if (route.tiers !== null) return `${route.name} picks ${route.tiers.fast} or ${route.tiers.strong} per request, so this break fires only when the picked route sends to ${model}.`;
   const index = route.targets.findIndex((target) => target.model === model);
   const first = route.targets[0]?.model;
   if (index === 0 || first === undefined) return null;
@@ -575,6 +576,14 @@ function Answer({ run }: { run: PlaygroundRun }) {
             <dt>Tokens</dt>
             <dd className="text-foreground tabular-nums">
               {count(run.usage.input)} in, {count(run.usage.output)} out{run.usage.estimated ? " (estimated)" : ""}
+            </dd>
+          </div>
+        ) : null}
+        {run.tier ? (
+          <div className="flex min-w-0 gap-1">
+            <dt>Tier</dt>
+            <dd className="text-foreground">
+              {run.tier.tier} · <span className="font-mono">{run.tier.route}</span>
             </dd>
           </div>
         ) : null}

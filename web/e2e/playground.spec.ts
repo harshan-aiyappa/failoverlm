@@ -32,3 +32,21 @@ test("stop ends a stream part way", async ({ page }) => {
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByText("Stopped here", { exact: true })).toBeVisible();
 });
+
+test("a tiered route says which tier answered: a short question goes fast, a multi-step one strong", async ({ page }) => {
+  await page.goto("/playground");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Route", { exact: true }).click();
+  await page.getByRole("option", { name: "helpdesk" }).click();
+
+  await page.getByLabel("Message", { exact: true }).fill("How do I reset my password?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("Answer complete", { exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText(/Tier\s*fast · relay-instruction/)).toBeVisible();
+
+  await page
+    .getByLabel("Message", { exact: true })
+    .fill("An invoice of 1200 has 18% tax, then a 250 credit, then it is split over 3 months. First compute the tax, then subtract the credit, then divide. What is each month?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText(/Tier\s*strong · relay$/)).toBeVisible({ timeout: 45_000 });
+});

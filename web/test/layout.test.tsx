@@ -17,7 +17,7 @@ vi.mock("@/components/charts/echart", () => ({
   },
 }));
 
-/** Regression checks for the batch 3 (layout) findings of the V1.1 review (QA report §18.4). */
+/** Regression checks for the batch 3 (layout) findings of the v1.1 console review. */
 
 const route = (name: string, models: string[]): RouteView => ({
   name,
@@ -27,6 +27,7 @@ const route = (name: string, models: string[]): RouteView => ({
   personalData: "allowed",
   onRefusal: "stop",
   targets: models.map((model) => ({ provider: "fake", model, continuation: "prefill" })) as RouteView["targets"],
+  tiers: null,
 });
 
 describe("visual-7: a route chain turns into a row only where all of it fits", () => {

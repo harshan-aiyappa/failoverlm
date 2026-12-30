@@ -93,6 +93,16 @@ export const targetSchema = z.object({
   model: z.string(),
   continuation: z.string(),
 });
+/** A route that picks one of two tier routes per request, by how hard the request looks (ADR 0010). */
+export const tiersSchema = z.object({
+  fast: z.string(),
+  strong: z.string(),
+  scorer: z.string(),
+  /** A score at or above this goes to strong. */
+  threshold: z.number(),
+  /** Whether a key made with --choose-tier may pick the tier with a header. */
+  override: z.boolean(),
+});
 export const routeSchema = z.object({
   name: z.string(),
   localOnly: z.boolean(),
@@ -100,7 +110,9 @@ export const routeSchema = z.object({
   deadlineMs: z.number(),
   personalData: z.string(),
   onRefusal: z.string(),
+  /** Empty on a tiered route: its tiers are routes with their own targets. */
   targets: z.array(targetSchema),
+  tiers: tiersSchema.nullable(),
 });
 export const providerSchema = z.object({
   name: z.string(),

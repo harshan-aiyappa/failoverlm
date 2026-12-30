@@ -37,7 +37,7 @@ test("the navigation opens as a sheet, and every visible control on every page i
   expect(small).toEqual([]);
 });
 
-// Second review round (QA report §20).
+// Second review round.
 test("A11Y2-6: theme menu items, Overview's links and the sheet's home link are at least 44 px tall", async ({ page }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");

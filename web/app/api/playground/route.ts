@@ -6,7 +6,7 @@ import { BodyError, json, readJson, sameOrigin } from "@/lib/server/http";
 export const dynamic = "force-dynamic";
 
 /** Headers of the gateway's answer that the playground shows; nothing else passes back. */
-const PASS_BACK = ["content-type", "x-request-id", "retry-after", "www-authenticate"];
+const PASS_BACK = ["content-type", "x-request-id", "retry-after", "www-authenticate", "x-failoverlm-tier", "x-failoverlm-route"];
 
 /** The console's own refusals, shaped like the gateway's; a code lets the playground word them. */
 function consoleError(status: number, message: string, code?: string): Response {

@@ -22,7 +22,7 @@ vi.mock("@/components/charts/echart", () => ({
   },
 }));
 
-/** Regression checks for the batch 4 (charts) findings of the V1.1 review (QA report §18.5). */
+/** Regression checks for the batch 4 (charts) findings of the v1.1 console review. */
 
 const theme = {
   series: ["#s1", "#s2", "#s3", "#s4", "#s5"],
@@ -50,6 +50,7 @@ const route = (name: string, models: string[]): RouteView => ({
   personalData: "allowed",
   onRefusal: "stop",
   targets: models.map((model) => ({ provider: "fake", model, continuation: "prefill" })) as RouteView["targets"],
+  tiers: null,
 });
 const routes = [route("relay", ["primary", "backup", "last-resort"]), route("relay-instruction", ["primary", "backup"])];
 
