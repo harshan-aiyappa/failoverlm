@@ -23,6 +23,8 @@
     "measure:telemetry": "node scripts/measure-telemetry.ts",
     "measure:routing": "node scripts/measure-routing.ts",
     "measure:curve": "node scripts/routing-curve.ts",
+    "measure:mcp": "node scripts/measure-mcp.ts",
+    "measure:mcp-interop": "node scripts/measure-mcp-interop.ts",
     "money:rebuild": "node scripts/money-rebuild.ts",
     "money:replay": "node scripts/money-replay.ts",
     "keys": "node scripts/keys.ts",
