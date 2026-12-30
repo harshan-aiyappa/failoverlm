@@ -597,6 +597,9 @@ th.n {
 .stat.call b {
   color: var(--call);
 }
+.stat.bad b {
+  color: var(--bad);
+}
 
 /* ---------- Flow diagrams (CSS, no images) ---------- */
 

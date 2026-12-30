@@ -1,11 +1,12 @@
-# FailoverLM console (v1.1, in progress)
+# FailoverLM console (v1.1)
 
 An operator console for one FailoverLM gateway: what's configured, how it's doing, and a safe place to
 watch a failover happen. It reads only what the gateway publishes (its HTTP API, its Prometheus metrics
 and its config file) and never its database or budget store. Why, and what that leaves out:
 [ADR 0009](../docs/decisions/0009-console.md) and [the integration gaps](../docs/console/integration-gaps.md).
 
-Status: built on `feature/v1.1-web`, not released. v1.0.0 stays API-only, and Grafana stays the
+Status: built on `feature/v1.1-web` with the rest of v1.1, not released yet. A tiered route shows as its
+fast and strong routes, and the playground says which tier answered. v1.0.0 stays API-only, and Grafana stays the
 operations dashboard.
 
 ## Pages

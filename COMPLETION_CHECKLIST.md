@@ -40,8 +40,8 @@ per-customer budgets, cost per request, prompt registry, a redaction hook, strea
 when" (an outage causes zero failed requests; cost per request and per customer visible; a budget
 cap stops spend; the cost-versus-quality chart), slices S0 to S8 of
 [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md), every target in
-[`NUMBERS.md`](NUMBERS.md), and the release steps. v1.1 (routing by difficulty, tools over MCP, a
-dashboard) is not part of it.
+[`NUMBERS.md`](NUMBERS.md), and the release steps. v1.1 (routing by difficulty, tools over MCP, an
+operator console) is not part of it; it has its own section below, "v1.1".
 
 Production-ready: **not claimed for any part.** v1 runs locally (`docker compose`) and has had no
 production traffic (evidence level: Project). Breaker state and rate limits are per process; Postgres
@@ -148,7 +148,39 @@ row-level security isn't built; names and street addresses pass the redaction.
 Decided 14 Dec 2026: study comes after completion. The explain-backs of exercises 3, 5 and 6; the
 answers to the Lesson 1–8 and Stop 1–17 questions; the interview answers in the mastery repo.
 
+## v1.1 (branch `feature/v1.1-web`, not merged)
+
+Closed on 30 Dec 2026 (Harshan): v1.1 ships the operator console, tiered routes with the heuristic scorer, and
+tools over MCP. The kNN scorer, its embedder, the strong tier's repair and their measured runs move to v1.2
+([ADR 0010](docs/decisions/0010-routing-by-difficulty.md), "Scope for v1.1"). The marks are the ones above.
+Nothing here is merged, so nothing counts as Complete yet.
+
+| Awaiting merge | In progress | Pending |
+|---|---|---|
+| 9 of 12 | 1 | 2 |
+
+| # | Requirement | Status | Evidence | Next |
+|---|---|---|---|---|
+| V1 | Operator console: ten pages over the config, Prometheus and the gateway's API; read-only, loopback only ([ADR 0009](docs/decisions/0009-console.md)) | Awaiting merge | Vitest 186 of 186; Playwright @@E2E@@; axe (WCAG 2.2 AA) in every page's browser test, light and dark. Checked against the real gateway on 23 Dec (breaker, budget, keys, gateway down). Three pages are known gaps, each saying why: the request log, API keys, budget balance ([gaps](docs/console/integration-gaps.md)) | Harshan's walkthrough as product owner; ADR 0009 |
+| V2 | The console reads tiered routes; the playground says which tier answered | Awaiting merge | `web/test/tiers.test.tsx` 6, `config-parity` 7 (the console's reading against the gateway's `resolveRoute`), `e2e/playground.spec.ts` "a tiered route says which tier answered" (fast, then strong, on the local stack) | — |
+| V3 | Both tiers measured on 200 labelled items (D0) | Awaiting merge | Fast 111 of 200, strong 184 of 200, through the gateway ([record](docs/measurements/2026-12-29-routing-tiers.md)) | — |
+| V4 | Tiered routes, the heuristic scorer, `reasoning` on a target (D1) | Awaiting merge | Tests in `npm run check`; the heuristic keeps 83% of all-strong's quality on held out, **target 95% not met**, shipped as a known limit on Harshan's call (30 Dec) ([record](docs/measurements/2026-12-29-heuristic-curve.md)); thinking off answers 60 of 60 inside 150 tokens ([record](docs/measurements/2026-12-29-qwen3-no-thinking.md)) | — |
+| V5 | `/mcp`: `list_routes`, `budget_status`, tool scope, Origin, the lock (M1) | Awaiting merge | `test/mcp.test.ts` 22; `npm run tools:lock -- --check` passes | — |
+| V6 | `ask`, `via`, cancellation, spans (M2) | Awaiting merge | `test/mcp-ask.test.ts` 15 | — |
+| V7 | `prompt.<id>`, the stdio bridge, the adversarial cases (M3) | Awaiting merge | `test/mcp-prompts.test.ts` 20, `mcp-stdio` 11, `mcp-adversarial` 24 (21 attacks, 0 got through) | — |
+| V8 | `authorizeToolCall`, the exercise ([ADR 0011](docs/decisions/0011-tools-over-mcp.md), decision 7) | Pending | A placeholder on the call path; its spec, `test/mcp-authorize.test.ts`, has 19 cases marked to-do | Harshan writes it; then the adversarial cases run again |
+| V9 | MCP measured (M4): interop, parity, failover, budget, redaction, overhead | In progress | 7 of 8 rows met ([NUMBERS](NUMBERS.md), "Tools over MCP"). Parity 81 of 100: every miss is a reset after a long answer, the same over HTTP; open in [FAILURES](FAILURES.md). The official client connects only when set to negotiate | The reset defect fixed or accepted; whether `/mcp` serves the 2025 handshake (Harshan) |
+| V10 | Release documents: README, release notes, limitations, architecture, NUMBERS, ADRs 0009 to 0011, handbook chapters 25 to 27 | Awaiting merge | Updated 30 Dec on the branch | Status lines move to "released" when it's tagged |
+| V11 | Every check green on the branch | Awaiting merge | `npm run check` with the stores required: 804 tests, 785 pass, 0 fail, 0 skipped, 19 to-do (V8's spec); Vitest 186 of 186; Playwright as in V1 | CI on the pull request, then on `main` |
+| V12 | Merged, CI green, tagged `v1.1.0` | Pending | — | Harshan: "push", the pull request, the merge, the tag |
+
+**Needs Harshan (v1.1):** `authorizeToolCall` (V8); the reset defect and the 2025 handshake (V9); ADR 0009 and
+the product-owner walkthrough (V1); "push", the merge and the tag (V12); the post.
+
 ## Changes to this checklist
+
+- **30 Dec 2026 (v1.1 closed):** a v1.1 section added: 12 lines, 9 awaiting merge, 1 in progress, 2 pending.
+  The kNN scorer and its runs moved to v1.2 (Harshan). **v1's count doesn't change: 48 of 49 (98%).**
 
 - **22 Dec 2026 (R6 parked):** Harshan parked the ship post (R6) for later; it stays Pending, and v1 isn't
   COMPLETE until it's posted. Release gate item 7 asked for the post the same day as the tag and public; that

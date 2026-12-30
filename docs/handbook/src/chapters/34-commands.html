@@ -55,6 +55,11 @@ curl -s http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/
       <tr><td><code>npm run keys -- create --tenant demo --routes test --rate 60</code></td><td>A tenant key, shown once; also <code>list</code>, <code>revoke</code></td></tr>
       <tr><td><code>npm run money:replay -- --log gateway.log</code></td><td>Write the rows logged as <code>ledger_write_failed</code> into the ledger, once each (<code>--dry-run</code> first); then rebuild</td></tr>
       <tr><td><code>npm run money:rebuild -- --config …</code></td><td>Reset today's counters from the ledger and mark every attempt it counted as settled (<code>--dry-run</code> first; safe to run twice)</td></tr>
+      <tr><td><code>npm run measure:routing</code> · <code>measure:curve</code></td><td>v1.1: both tiers on the 200 labelled items through Ollama (hours; <code>--resume</code>); a scorer's curve from that table, offline</td></tr>
+      <tr><td><code>npm run measure:mcp</code></td><td>v1.1: <code>ask</code> against the same HTTP chat, failover, budget, redaction and overhead, on the fake</td></tr>
+      <tr><td><code>npm run measure:mcp-interop -- --client-dir &lt;dir&gt;</code></td><td>v1.1: the official MCP client calls every tool, in both negotiation modes, over HTTP and stdio</td></tr>
+      <tr><td><code>npm run tools:lock</code></td><td>v1.1: after a reviewed change to an MCP tool's definition; <code>--check</code> only compares (CI)</td></tr>
+      <tr><td><code>node scripts/mcp-stdio.ts</code></td><td>v1.1: the stdio bridge, with <code>FAILOVERLM_GATEWAY_URL</code> and <code>FAILOVERLM_KEY</code> set</td></tr>
       <tr><td><code>npm run handbook</code></td><td>Rebuild and check this handbook</td></tr>
     </table>
   </div>

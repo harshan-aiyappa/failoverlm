@@ -31,6 +31,13 @@
     <dt>Redaction</dt><dd>Personal data swapped for placeholders before a provider sees it.</dd>
     <dt>Fallback</dt><dd>A later target answers from the start because the first one failed or was skipped. Not a failover: no answer had begun.</dd>
     <dt>Fixture</dt><dd>A labelled synthetic row the console shows, only with <code>FAILOVERLM_CONSOLE_FIXTURES=1</code>, where the gateway has no endpoint yet.</dd>
+    <dt>Tier, tiered route</dt><dd>v1.1: a route that names a fast and a strong route; each request goes to one of them, picked before the first token.</dd>
+    <dt>Scorer, threshold</dt><dd>What gives a request its difficulty, 0 to 1 (v1.1: a heuristic of length, numbers and step words); at or above the threshold (0.5) it goes to strong.</dd>
+    <dt>PGR · APGR · CPT(80%)</dt><dd>Share of the fast-to-strong quality gap a router recovers · that averaged over every strong share · the strong share it needs to recover 80% of the gap.</dd>
+    <dt>MCP</dt><dd>Model Context Protocol: how an agent's client lists and calls a server's tools. FailoverLM serves revision 2026-07-28 at <code>/mcp</code>.</dd>
+    <dt>Tool</dt><dd>One thing an MCP client may call: <code>list_routes</code>, <code>budget_status</code>, <code>ask</code>, <code>prompt.&lt;id&gt;</code>.</dd>
+    <dt>Tool lock</dt><dd><code>tools.lock.json</code>: a hash of each tool definition, so a changed description or schema needs a reviewed lock update.</dd>
+    <dt>stdio bridge</dt><dd>A process an editor starts; it forwards MCP messages from stdin to <code>/mcp</code> with a key, and decides nothing.</dd>
     <dt>ADR</dt><dd>Architecture decision record: a decision, its options, and why.</dd>
   </dl>
 </section>

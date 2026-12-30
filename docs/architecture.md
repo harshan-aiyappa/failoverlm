@@ -7,6 +7,9 @@
 > it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
 > v1 still needs is in [`COMPLETION_CHECKLIST.md`](../COMPLETION_CHECKLIST.md). The reasoning for
 > each part is in [`docs/learn/`](learn/), written before its code.
+>
+> v1.1 (built on a branch, not released yet) adds three parts without changing this design; where each one
+> fits is in "v1.1: where the new parts fit", at the end.
 
 ## Components
 
@@ -29,7 +32,7 @@
 |---|---|---|
 | API | One request and stream format for every caller: OpenAI chat completions in and out (`POST /v1/chat/completions`), plus `POST /v1/prompts/run` for registered prompts; unknown parameters refused by name | S1 (`src/api/server.ts`, `src/api/chat-request.ts`, `src/stream/sse-encoder.ts`); S5 (`src/api/prompt-request.ts`) |
 | Request guard | Who is calling, is there budget left, personal-data hook | S4: budget per attempt in the chain (below). S6: tenant keys, route scope and rate (`src/security/keys.ts`, `src/security/rate-limit.ts`, `src/api/server.ts`); redaction and restoring (`src/security/redact.ts`, in `src/chat-handler.ts`); suspicious-input flags (`src/security/suspicious.ts`); egress rules (`src/security/egress.ts`); ADR 0006 |
-| Router | Resolve the route the caller names (the `model` field of a chat, `route` in a prompt run) to its chain of targets in config. There is no automatic choice by cost, speed or quality in v1: the operator sets up a route per kind of task, and routing by difficulty is v1.1 | S2: routes are ordered chains in config; `localOnly` checked at startup |
+| Router | Resolve the route the caller names (the `model` field of a chat, `route` in a prompt run) to its chain of targets in config. There is no automatic choice by cost, speed or quality in v1: the operator sets up a route per kind of task (v1.1 adds tiered routes, below) | S2: routes are ordered chains in config; `localOnly` checked at startup |
 | Fallback chain | Try in order; timeouts; skip providers with an open circuit | S2 (`src/chat-handler.ts`, `src/routing/`); ADR 0002 |
 | Mid-stream resume | Continue a broken stream on the next provider | S3 (`src/chat-handler.ts`, `src/routing/continuation.ts`, `src/stream/hold-back.ts`, `src/stream/join-cleaner.ts`); ADR 0003 |
 | Provider adapters | One dialect per API family: the request it builds and the stream parser it returns. Everything after them works on the same normalised events, so an answer can break on one dialect and continue on another | S1 (`src/providers/openai-compatible.ts`, `src/stream/sse-parser.ts`); S8 (`src/providers/dialect.ts`, `src/providers/gemini.ts`); ADR 0008 |
@@ -168,8 +171,29 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
   attempt (0.2 ms each, one per attempt, measured one at a time), then the ledger's write rate (one row per
   answering attempt; batching it is the change). None of those three was measured under load.
 
-## Not in v1
+## v1.1: where the new parts fit
 
-Response caching, semantic routing by embeddings, multi-region deployment, a hosted dashboard, tools over MCP,
-routing by task difficulty. The last three are v1.1. Every known limit of what is built, with its source:
+Built on `feature/v1.1-web`, measured, not released. Each part reuses the request path above rather than adding
+one beside it.
+
+- **Tiered routes** ([ADR 0010](decisions/0010-routing-by-difficulty.md); `src/routing/difficulty/`). A route
+  may name a fast and a strong route instead of a chain. Between request checks and the chain walk, the scorer
+  (a heuristic in v1.1, no model call) gives the request a score from 0 to 1, and the threshold picks the tier.
+  From there it is that route's request: its chain, deadline, budget cap, redaction and checks. The tier, the
+  scorer and the score go on the ledger row and the root span; the reply headers name the tier and its route. Authority stays with the key:
+  a key that may use the tiered route reaches its tiers only through it, and a caller picks a tier only where
+  the route and the key both allow it.
+- **Tools over MCP** ([ADR 0011](decisions/0011-tools-over-mcp.md); `src/mcp/`). `POST /mcp` goes through the
+  same key check, rate limit, Origin check and body limit as the chat API before the SDK reads any JSON-RPC. `ask`
+  and `prompt.<id>` call the same chat and prompt pipelines in process, so failover, holds, redaction, checks and
+  ledger rows are the HTTP API's, marked `via: mcp:ask`. `authorizeToolCall` decides each call from the key and
+  the config. The stdio bridge is a separate process that forwards to `/mcp` over HTTP and decides nothing.
+- **The operator console** ([ADR 0009](decisions/0009-console.md); `web/`). A separate Next.js process that
+  reads the gateway's config file, Prometheus and the gateway's API from its own server, never the browser, and
+  never Postgres or Valkey. It writes nothing.
+
+## Not in v1 or v1.1
+
+Response caching, multi-region deployment, a hosted dashboard, a learned difficulty scorer (v1.2), tool calls
+through the chat API (v1.2). Every known limit of what is built, with its source:
 [`limitations.md`](limitations.md).

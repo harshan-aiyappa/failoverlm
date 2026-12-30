@@ -1,7 +1,7 @@
 # Limitations
 
-What v1.0.0 doesn't do, doesn't promise, or wasn't measured on. Each line points to the record or decision
-it comes from. **Production-ready is not claimed for any part.**
+What v1.0.0 doesn't do, doesn't promise, or wasn't measured on, and the same for v1.1 (built on a branch, not
+released yet; its own section is below). Each line points to the record or decision it comes from. **Production-ready is not claimed for any part.**
 
 ## How far the evidence goes
 
@@ -111,7 +111,41 @@ it comes from. **Production-ready is not claimed for any part.**
   ([SLO](slo.md)).
 - **The SLO (99.5% good over 30 days) has never met real traffic.**
 
-## Not in v1
+## v1.1 (not released yet)
 
-Response caching, semantic routing by embeddings, multi-region deployment, a hosted dashboard, tools over
-MCP and routing by task difficulty. The last three are planned for v1.1.
+- **The difficulty scorer misses its target.** On the 90 held-out items the heuristic at threshold 0.5 kept 83%
+  of all-strong's right answers with half the requests on strong; the target is 95%. It sent none of the 60
+  support tickets to strong: tickets are short and have few numbers or step words, so the highest scored 0.486
+  ([ADR 0010](decisions/0010-routing-by-difficulty.md), "What D0 measured";
+  [record](measurements/2026-12-29-heuristic-curve.md)).
+- **The tier numbers come from two local models** (mistral, qwen3:8b with thinking on) on 200 labelled items,
+  temperature 0, on one machine ([record](measurements/2026-12-29-routing-tiers.md)). No hosted model was
+  measured per tier.
+- **A prompt run's repair keeps its first tier;** a repair on the strong tier, the kNN scorer and its embedder
+  are v1.2's (ADR 0010, "Scope for v1.1"). No measured run checks that every tiered ledger row carries its tier
+  (tests do), and no adversarial text was aimed at the scorer.
+- **`/mcp` speaks the 2026-07-28 revision only.** A client on the 2025 handshake is refused with -32022; the
+  official TypeScript client does that unless set to negotiate ([record](measurements/2026-12-30-mcp-interop.md)).
+  Only that client was tried; MCP Inspector and other languages weren't.
+- **No OAuth for MCP.** Tenant keys are the bearer tokens, so a key given to an agent is a spending grant
+  ([ADR 0011](decisions/0011-tools-over-mcp.md), decision 3). `ask` isn't streamed.
+- **`authorizeToolCall` has a placeholder.** The function meant to decide every tool call is an exercise not yet
+  done; today the tools' strict schemas and the chat path's own checks hold the 21 adversarial cases
+  ([`src/mcp/authorize.ts`](../src/mcp/authorize.ts)).
+- **`ask` matched the HTTP chat in 81 of 100 calls, not 100.** Every miss is a reset before the first token
+  after a long answer: it's caught by the first-token limit (10 s by default) instead of at once, over HTTP too,
+  and the broken attempt gets a row on one door and not the other ([record](measurements/2026-12-30-mcp.md);
+  [`FAILURES.md`](../FAILURES.md), open).
+- **The MCP numbers are against the fake provider,** with client, gateway and fake in one process: 1.40 ms at
+  p95 is a difference between two paths, not a production latency.
+- **The console has gaps where the gateway has no endpoint:** the request log, the key list, budget balances,
+  breaker state, `/v1/models` and a sign-in ([`docs/console/integration-gaps.md`](console/integration-gaps.md)).
+  Those pages say so, and show labelled synthetic rows only with `FAILOVERLM_CONSOLE_FIXTURES=1`. It listens on
+  127.0.0.1 only and has no sign-in, so it isn't safe to expose ([ADR 0009](decisions/0009-console.md)).
+- **The console's browser tests run against the local test stack:** the real gateway in front of the fake
+  provider, not a real model.
+
+## Not in v1 or v1.1
+
+Response caching, multi-region deployment, a hosted dashboard, a learned difficulty scorer (v1.2), tool calls
+through the chat API (v1.2), and OAuth for MCP clients.

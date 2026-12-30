@@ -12,6 +12,9 @@ what happens when one fails, what each request costs, and who is allowed to spen
 > release: [`docs/handover.md`](docs/handover.md).
 > The problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
 > built in measured slices.
+>
+> **v1.1, built and measured, not released yet:** a local operator console, routing by task difficulty, and
+> tools over MCP. What it adds and what it measured: [`RELEASE_NOTES.md`](RELEASE_NOTES.md#v110-not-released-yet).
 
 ---
 
@@ -38,12 +41,12 @@ routed, failed over, priced and capped.
 models and prices change often; AI spend is now tracked per customer and per feature; security
 reviews want one audited path to every model; and more workloads mix cloud and local models.
 
-## What it does (v1 scope)
+## What it does
 
 | Piece | What it's for |
 |---|---|
 | **One API** | Apps call one chat endpoint; FailoverLM speaks the provider's dialect: OpenAI-style or Gemini |
-| **Routes** | Named chains of models in config; the caller names the route (`model` in a chat), the gateway picks the models. Choosing by difficulty is v1.1 |
+| **Routes** | Named chains of models in config; the caller names the route (`model` in a chat), the gateway picks the models |
 | **Fallback chain** | Primary → secondary → local model; if every one fails, an honest error that lists each attempt and, where it can, when to retry; never a made-up answer |
 | **Mid-stream failover** | A stream that dies halfway continues on another provider, without charging twice |
 | **Timeouts and circuit breaker** | Separate limits for first token, gaps between tokens and the whole call; stop calling a provider that keeps failing |
@@ -53,6 +56,9 @@ reviews want one audited path to every model; and more workloads mix cloud and l
 | **Output checks** | An empty answer counts as a failure, so the next model is tried. On prompt runs, an answer that breaks its schema or rules gets one repair attempt, then fails loudly; a cut-off one fails at once |
 | **Keys and redaction** | A tenant key decides who pays, which routes and how fast; emails, card, Aadhaar and PAN numbers and Indian or `+`-prefixed phone numbers are replaced in messages before any provider sees them, unless the route opts out (the limits are below); logs never hold content |
 | **Tracing and metrics** | With telemetry on: one trace per chat or prompt request, a span per provider call, each request counted good, bad or excluded, and the trace ID on each cost row whose trace is sampled (all of them by default). OpenTelemetry, with a local Grafana |
+| **Routing by difficulty** (v1.1) | A route can name a fast route and a strong one; each request is scored before the first token and sent to one of them. v1.1's scorer is a heuristic (length, numbers, step words): on held-out items it kept 83% of all-strong's quality with half the requests on strong, short of the 95% target |
+| **Tools over MCP** (v1.1) | `POST /mcp`, and a stdio bridge, let an agent list its routes, check its budget, and ask or run a prompt through the gateway: same keys, failover, budgets, redaction and ledger as the HTTP API |
+| **Operator console** (v1.1) | A local web app over what the gateway already publishes (its config, Prometheus, its API): routes, providers, spend, failovers, and a playground that breaks an answer on purpose so you can watch the failover. Read-only, loopback only, no sign-in yet |
 
 Providers for v1, at ₹0: free models on OpenRouter, local models through Ollama, and Google's Gemini API
 (free tier), which speaks its own dialect. A fake provider that fails on command, in either dialect, drives
@@ -76,8 +82,9 @@ stay 10 s and 60 s. The paid tier wasn't measured.
 ([ADR 0008](docs/decisions/0008-provider-dialects.md) has the seam it would fit). No paid provider has been
 called so far, OpenAI's own API included; that comes later, with a small, capped spend.
 
-**v1.1:** routing by task difficulty (fast vs reasoning models), tools over MCP, and a hosted product
-dashboard. v1 is an API with no frontend; its Grafana dashboard is for whoever runs the gateway.
+**v1.1** (not released yet) adds the three rows marked above. The console runs next to the gateway; it isn't
+hosted. **Left for v1.2:** a learned scorer (nearest neighbours over embeddings of labelled examples), a repair
+on the strong tier, and tool calls through the chat API.
 
 **What it doesn't do, and what wasn't measured:** [`docs/limitations.md`](docs/limitations.md), each line with
 its source. Production-ready isn't claimed for any part.
@@ -120,6 +127,18 @@ differences are token differences. mistral has a head start: the prompt was writ
 [the record](docs/measurements/2026-12-21-telemetry.md) has the rest, and `NUMBERS.md` keeps the
 9 Dec figures on 40 tickets.
 
+**v1.1, measured on the branch (29–30 Dec 2026),** with two targets not met:
+
+| What | Measured |
+|---|---|
+| Fast against strong tier, 200 labelled items through the gateway (local mistral, qwen3:8b) | Fast **111 of 200** right, strong **184 of 200**, at 7× the output tokens and 8× the time |
+| The heuristic scorer on 90 held-out items | **83%** of all-strong's right answers with half the requests on strong: target 95%, **not met** |
+| The official MCP client calling every tool | **0 errors** over HTTP and stdio, once it negotiates 2026-07-28 |
+| `ask` against the same HTTP chat, row for row | **81 of 100**: target 100, **not met**; every miss is one reset case that behaves the same over HTTP when run alone ([`FAILURES.md`](FAILURES.md)) |
+| A provider breaking under `ask` | **0 of 600** failed; **0** provider calls after a budget cap; **0 of 63** planted forms reached a provider |
+| Time `ask` adds at p95 | **1.40 ms** (target 5 ms) |
+| The console's tests | Vitest **186 of 186**; Playwright @@E2E_SHORT@@ |
+
 ## Why build this when LiteLLM, Portkey and OpenRouter exist
 
 In production I'd start on one of them: they already put many providers behind one API, with fallbacks.
@@ -150,7 +169,20 @@ a gateway other apps can use.
 | S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Done (PR #10, 9 Dec 2026); exercise 7, the SLO, abandoned requests counted bad and the burn-rate alerts (PR #21, 14 Dec) |
 | S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); first real Gemini calls (PR #23, 14 Dec); release checks: the fresh clone (PR #36), every number on the release code (PR #37) and the history scan (PR #38), 21 Dec; release notes, limitations and test results, 22 Dec. The tag is left |
 
-The plan behind these slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices were
+**v1.1, on the branch `feature/v1.1-web` (not merged yet):**
+
+| Slice | What | Status |
+|---|---|---|
+| Console | The operator console, `web/` ([ADR 0009](docs/decisions/0009-console.md)) | Built and reviewed, 22–30 Dec 2026; three pages wait for gateway endpoints and say so |
+| D0 | Both tiers measured on 200 labelled items, through the gateway | Done, 29 Dec |
+| D1 | Tiered routes, the heuristic scorer, `reasoning` on a target ([ADR 0010](docs/decisions/0010-routing-by-difficulty.md)) | Done, 29 Dec; the console reads tiered routes, 30 Dec |
+| M1–M3 | `/mcp`: `list_routes`, `budget_status`, `ask`, `prompt.<id>`, tool scope, the lock, the stdio bridge ([ADR 0011](docs/decisions/0011-tools-over-mcp.md)) | Done, 29 Dec; `authorizeToolCall`, the exercise, still has its placeholder |
+| M4 | A real client, parity, failover, budget, redaction and overhead through `ask` | Measured, 30 Dec |
+| D2, D3 | The kNN scorer, and its measured runs | Moved to v1.2 (30 Dec) |
+
+The design behind them: [`docs/design/v1.1-difficulty-and-mcp.md`](docs/design/v1.1-difficulty-and-mcp.md).
+
+The plan behind the v1 slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices were
 built first and closed at two checkpoints, after S3 and after S8; every call made at them is in
 [`DECISIONS.md`](DECISIONS.md), and what broke along the way in [`FAILURES.md`](FAILURES.md).
 
@@ -200,7 +232,10 @@ npm run gateway -- --config config/failoverlm.gemini.example.json   # S8: Gemini
 
 npm run measure:routing    # v1.1: both tiers (mistral, qwen3:8b) on the 200 items of evals/difficulty.jsonl, through Ollama (hours; --resume carries on)
 npm run measure:curve      # v1.1: a scorer's routing curve from that table, offline
+npm run gateway -- --config config/failoverlm.tiers.example.json   # v1.1: a tiered route, helpdesk, over two local models (mistral, qwen3:8b)
 npm run tools:lock         # v1.1: after a reviewed change to an MCP tool's definition, prompts included (-- --check only compares)
+npm run measure:mcp        # v1.1: ask against the same HTTP chat (parity), failover, budget, redaction and overhead, on the fake
+npm run measure:mcp-interop -- --client-dir <dir>   # v1.1: the official MCP client calls every tool (install @modelcontextprotocol/client in <dir> first)
 FAILOVERLM_KEY=flm_live_... node scripts/mcp-stdio.ts   # v1.1: MCP over stdin and stdout, forwarded to the gateway (for clients that launch stdio servers)
 
 docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
@@ -281,7 +316,7 @@ through it. Callers can't pick the tier unless the route sets `"override": true`
 `reasoning_effort`, so a thinking model doesn't spend a small output cap on thinking
 ([ADR 0010](docs/decisions/0010-routing-by-difficulty.md)).
 
-**Tools over MCP (v1.1, in progress).** With an `"mcp": {}` block in the config, `POST /mcp` serves MCP clients
+**Tools over MCP (v1.1).** With an `"mcp": {}` block in the config, `POST /mcp` serves MCP clients
 that speak the 2026-07-28 revision; 2025-era clients are refused with a reply naming it. The tools:
 `list_routes` (the routes your key may use), `budget_status` (what your tenant has left today), `ask` (a chat
 through one of your routes, answered whole, with the model, attempts, failovers, tokens and cost) and one
@@ -307,24 +342,37 @@ its environment (the gateway still decides everything). In the client's MCP serv
 
 Launch it with `node`, as above: plain `npm run` prints a banner on stdout, which the client would read as MCP.
 
+**Clients have to negotiate.** The official TypeScript client (`@modelcontextprotocol/client` 2.6.0) opens with the
+2025 handshake unless it's told otherwise, and `/mcp` refuses that. Set `versionNegotiation: { mode: "auto" }` (or pin
+2026-07-28) and it lists and calls every tool, over HTTP and through the bridge
+([record](docs/measurements/2026-12-30-mcp-interop.md)). Other clients weren't tried.
+
+**The operator console (v1.1).** A Next.js app in [`web/`](web/) that reads one gateway's config, its Prometheus
+metrics and its API, and never its database. It runs on 127.0.0.1 only and has no sign-in yet. To try it with
+nothing real behind it: `cd web && npm ci && npm run stack` starts the gateway with a fake provider, then
+[`web/README.md`](web/README.md) has the one command that starts the console on http://127.0.0.1:51300.
+
 ## Repo map
 
 | Path | What |
 |---|---|
-| [`src/`](src/) | The gateway; `src/testing/` holds the fake provider |
+| [`src/`](src/) | The gateway; `src/testing/` holds the fake provider; `src/mcp/` the MCP endpoint (v1.1) |
+| [`web/`](web/) | The operator console (v1.1): Next.js, its own tests and browser tests |
 | [`test/`](test/) | Tests, run with Node's built-in test runner |
 | [`prompts/`](prompts/) | Registered prompts, one YAML file per version, frozen once released (`prompts.lock.json`) |
 | [`evals/`](evals/) | Labelled test sets that prompt versions and models are compared on |
 | [`observability/`](observability/) | The Grafana dashboard, provisioned into the local stack |
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
+| [`docs/design/`](docs/design/) | The v1.1 design: routing by difficulty and tools over MCP, with their targets and slices |
+| [`docs/console/`](docs/console/) | What the console can't show yet, and the gateway endpoints it would need |
 | [`docs/handbook/`](docs/handbook/) | A study handbook that walks the code one stop at a time: `npm run handbook` builds it as a PDF and an HTML page (needs Chrome). Demos for most stops are in [`scripts/walkthrough/`](scripts/walkthrough/) |
 | [`docs/architecture.md`](docs/architecture.md) | Components, request lifecycle, failure modes, measured limits |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records, and [where each one stands](docs/decisions/README.md) |
 | [`docs/measurements/`](docs/measurements/) | Dated records behind the numbers: each run, its method and what it shows |
 | [`NUMBERS.md`](NUMBERS.md) | Targets and measured results, dated |
-| [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | What v1.0.0 holds and what it measured |
-| [`docs/limitations.md`](docs/limitations.md) | What v1 doesn't do, doesn't promise, or wasn't measured on |
-| [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md) | Every v1 requirement, its status and the evidence for it |
+| [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | What each release holds and what it measured |
+| [`docs/limitations.md`](docs/limitations.md) | What it doesn't do, doesn't promise, or wasn't measured on |
+| [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md) | Every v1 and v1.1 requirement, its status and the evidence for it |
 | [`DECISIONS.md`](DECISIONS.md) | Every decision in one place: the records, the gates and each checkpoint call |
 | [`FAILURES.md`](FAILURES.md) | What failed, how it was found and what fixed it |
 
@@ -340,6 +388,9 @@ Launch it with `node`, as above: plain `npm run` prints a banner on stdout, whic
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Accepted |
 | [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Accepted |
 | [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Accepted |
+| [0009](docs/decisions/0009-console.md) | A read-only console over what the gateway already publishes (v1.1) | Proposed |
+| [0010](docs/decisions/0010-routing-by-difficulty.md) | Routing by difficulty: two tiers, a scorer before the first token (v1.1) | Proposed; decisions made, kNN moved to v1.2 |
+| [0011](docs/decisions/0011-tools-over-mcp.md) | Tools over MCP, as thin views over the gateway (v1.1) | Approved; Accepted once fully measured |
 
 ## Licence
 

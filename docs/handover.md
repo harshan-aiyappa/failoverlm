@@ -22,8 +22,9 @@ before the first token and in the middle of an answer, enforces timeouts and per
 request, serves versioned prompts, and redacts personal data before a provider sees it. Grafana, Prometheus and
 Tempo are for whoever runs it. How it fits together: [architecture](architecture.md).
 
-Not in v1, and planned for **v1.1** as separate work: routing by task difficulty, tools over MCP, and a hosted
-product dashboard. v1 stays API-only; a v1.1 front end doesn't change the v1.0.x line.
+Not in v1: routing by task difficulty, tools over MCP and an operator console. They are **v1.1**, built and
+measured on a branch on 30 Dec 2026, not released yet ([release notes](../RELEASE_NOTES.md#v110-not-released-yet)).
+The console runs next to the gateway rather than hosted, and none of the three changes the v1.0.x line.
 
 ## What was verified
 

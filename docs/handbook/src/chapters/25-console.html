@@ -1,8 +1,8 @@
 <section class="chapter" id="console">
   <header class="chapter-head">
-    <div class="kicker">Part 3 · v1.1 · in progress, not merged</div>
+    <div class="kicker">Part 3 · v1.1</div>
     <h1>The operator console</h1>
-    <p class="lead">A read-only web console that shows what the gateway is doing, from the records the gateway already keeps. It sits on a local branch (<code>feature/v1.1-web</code>, 14 commits, not pushed), so its files aren't on GitHub yet.</p>
+    <p class="lead">A read-only web console that shows what the gateway is doing, from the records the gateway already keeps. It is part of v1.1, with routing by task difficulty and tools over MCP (the next two chapters).</p>
     <div class="files"><span class="file">web/</span><span class="file">web/README.md</span><span class="file">ADR 0009 (Proposed)</span><span class="file">docs/console/integration-gaps.md</span></div>
   </header>
 
@@ -42,7 +42,8 @@
     <li><strong>Failover isn't fallback, here too:</strong> a mid-answer failover is an answer that broke after it started and another target carried on; a fallback is a later target answering from the start.</li>
     <li><strong>Colour follows the thing, not its rank:</strong> one colour per model on every chart; good and bad always carry a word or an icon as well.</li>
     <li><strong>The Overview is a bento grid</strong> (28 Dec): the SLI hero says its verdict in words ("Meets SLO", judged on this window only), four tiles, and mid-answer failovers across the width with their reasons. A Words / Values switch shows the gateway's own outcome values.</li>
-    <li><strong>v1.1 is three parts</strong> (your call, 29 Dec): this console, routing by task difficulty, and tools over MCP. Parts 2 and 3 are designed, not built. The three pages without an endpoint ship as known gaps.</li>
+    <li><strong>v1.1 is three parts</strong> (29 Dec): this console, routing by task difficulty, and tools over MCP. The three pages without an endpoint ship as known gaps.</li>
+    <li><strong>Tiered routes</strong> (30 Dec): Routing and Overview draw a tiered route as its two tier routes, with the threshold; the playground says which tier answered (<code>helpdesk</code> in the local stack).</li>
     <li><strong>Seven gaps:</strong> six need a gateway endpoint (request log, key admin, budget balance, breaker state, <code>/v1/models</code>, console login); writing settings stays out on purpose.</li>
   </ul>
 
@@ -72,8 +73,7 @@
     <div class="label">Your call</div>
     <ul>
       <li>Accept or change ADR 0009, and the endpoint proposal in <span class="file">docs/console/gateway-endpoints.md</span>.</li>
-      <li>The 16 decisions for routing by difficulty and MCP tools; building starts after them.</li>
-      <li>The Overview choices its review left you, items 2 to 6 (QA report §19.4). The Words / Values switch is in.</li>
+      <li>The Overview choices its review left open. The Words / Values switch is in.</li>
       <li>When to push the branch and open the PR: the console's CI job runs for the first time then.</li>
       <li>Your own walkthrough as product owner, the last role the front-end standard asks for.</li>
     </ul>

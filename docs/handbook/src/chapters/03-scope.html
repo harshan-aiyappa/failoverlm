@@ -28,8 +28,9 @@
     <table>
       <tr><td><strong>v1 providers, ₹0</strong></td><td>Free OpenRouter models, Ollama locally, Gemini free tier (own dialect), a fake provider that fails on command.</td></tr>
       <tr><td><strong>Later</strong></td><td>Paid providers (Claude, OpenAI), small capped spend.</td></tr>
-      <tr><td><strong>v1.1</strong></td><td>Routing by task difficulty, tools over MCP, a dashboard.</td></tr>
-      <tr><td><strong>Not in v1</strong></td><td>Response caching, routing by embeddings, multi-region.</td></tr>
+      <tr><td><strong>v1.1</strong></td><td>Routing by task difficulty (heuristic scorer), tools over MCP, a local operator console. Built 30 Dec, not released yet.</td></tr>
+      <tr><td><strong>v1.2</strong></td><td>A learned difficulty scorer (kNN over embeddings), a repair on the strong tier, tool calls through chat.</td></tr>
+      <tr><td><strong>Not planned</strong></td><td>Response caching, multi-region.</td></tr>
     </table>
   </div>
   <p><strong>Why not LiteLLM, Portkey or OpenRouter?</strong> You'd start on one in production; FailoverLM is the part on top: mid-stream failover with exactly-once cost accounting, measured in <a href="#numbers">The numbers</a>.</p>
