@@ -1,0 +1,18 @@
+name: Question
+description: Ask how something works or how to use it
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [guide](https://github.com/harshan-aiyappa/failoverlm/blob/main/docs/guide.md) covers trying, using and testing it.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried or read so far?
