@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work as the guide or the docs say
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Please leave out real API keys and personal data.
+        For a security problem, use **Report a vulnerability** in the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      placeholder: |
+        1. Started the gateway with ...
+        2. Sent ...
+        3. Saw ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: v1.1.0
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup
+      description: Operating system, Node version, and the provider (the fake one, Ollama, OpenRouter, Gemini).
+      placeholder: Ubuntu 24.04, Node 24, fake provider
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error message
+      render: text
