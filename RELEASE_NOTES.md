@@ -46,8 +46,8 @@ Methods and dates in [`NUMBERS.md`](NUMBERS.md), "Routing by difficulty" and "To
   tickets alone.
 - `/mcp` speaks 2026-07-28 only: a client on its default 2025 handshake is refused. No OAuth: a key given to an MCP
   client is a spending grant.
-- `authorizeToolCall`, the one function meant to decide every tool call, still has a placeholder (the schemas and
-  the chat path hold the 21 adversarial cases today).
+- Tool permissions are checked by the key's tool list, the tools' schemas and the chat path (21 adversarial cases,
+  0 got through). `authorizeToolCall`, the one function planned to decide every call, is a placeholder in v1.1.
 - After a long answer, a reset before the first token is caught by the first-token limit (10 s by default)
   instead of at once, over HTTP and MCP alike ([`FAILURES.md`](FAILURES.md), open).
 - The console's request log, key list and budget balance have no gateway endpoint yet; those pages say so.
@@ -57,7 +57,7 @@ All of them: [`docs/limitations.md`](docs/limitations.md).
 ### Next (v1.2)
 
 The kNN scorer over embeddings of labelled examples, with the heuristic as its fallback; a repair on the strong
-tier; tool calls through the chat API.
+tier; tool calls through the chat API; `authorizeToolCall`; the reset after a long answer caught at once.
 
 ## v1.0.0 (22 Dec 2026)
 

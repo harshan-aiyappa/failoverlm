@@ -214,3 +214,9 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
 - **v1.1 closed with the heuristic scorer** (Harshan, 30 Dec 2026; ADR 0010, "Scope for v1.1"). The threshold
   stays 0.5, no thinking-off tier, decision 5's target stays and isn't met. kNN with its embedder, the repair
   on strong and the scorer's adversarial cases move to v1.2. M4 is checked with the SDK v2 client only.
+- **v1.1's open points closed** (31 Dec 2026). Harshan parked `authorizeToolCall`, to write later, and asked for the
+  rest to be decided so the release isn't held up. v1.1 ships with its placeholder: the key's tool list, the schemas
+  and the chat path hold every adversarial case without it, so it's a cleaner design still to come, not an open door.
+  The reset after a long answer ships as a known limit (the backup still answers; the wait is the first-token
+  limit) and is the first fix of v1.2, because a change to the HTTP client this late would mean measuring failover
+  again. `/mcp` stays on 2026-07-28 only: a second handshake is a second surface to test, and nobody has asked for it.

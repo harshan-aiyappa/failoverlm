@@ -129,8 +129,9 @@ released yet; its own section is below). Each line points to the record or decis
   Only that client was tried; MCP Inspector and other languages weren't.
 - **No OAuth for MCP.** Tenant keys are the bearer tokens, so a key given to an agent is a spending grant
   ([ADR 0011](decisions/0011-tools-over-mcp.md), decision 3). `ask` isn't streamed.
-- **`authorizeToolCall` has a placeholder.** The function meant to decide every tool call is an exercise not yet
-  done; today the tools' strict schemas and the chat path's own checks hold the 21 adversarial cases
+- **Tool permissions are checked in several places, not in one.** A key's tool list, the tools' strict schemas and the
+  chat path's own checks (route, tenant, budget, version) hold the 21 adversarial cases today. `authorizeToolCall`,
+  the single function planned to decide every tool call, is a placeholder in v1.1 and moves to a later version
   ([`src/mcp/authorize.ts`](../src/mcp/authorize.ts)).
 - **`ask` matched the HTTP chat in 81 of 100 calls, not 100.** Every miss is a reset before the first token
   after a long answer: it's caught by the first-token limit (10 s by default) instead of at once, over HTTP too,

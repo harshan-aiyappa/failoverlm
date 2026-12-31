@@ -392,6 +392,11 @@ nothing real behind it: `cd web && npm ci && npm run stack` starts the gateway w
 | [0010](docs/decisions/0010-routing-by-difficulty.md) | Routing by difficulty: two tiers, a scorer before the first token (v1.1) | Proposed; decisions made, kNN moved to v1.2 |
 | [0011](docs/decisions/0011-tools-over-mcp.md) | Tools over MCP, as thin views over the gateway (v1.1) | Approved; Accepted once fully measured |
 
+## Contributing
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the setup and the checks. Report a security problem privately:
+[`SECURITY.md`](SECURITY.md).
+
 ## Licence
 
 [Apache 2.0](LICENSE).
