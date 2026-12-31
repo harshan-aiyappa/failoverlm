@@ -11,6 +11,7 @@ import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { MAX_BODY_BYTES, createGatewayServer } from "../src/api/server.ts";
 import { createChatHandler } from "../src/chat-handler.ts";
 import { ConfigError, parseConfig } from "../src/config.ts";
@@ -328,7 +329,7 @@ describe("MCP config and the tools lock", () => {
   });
 
   it("has a lock that matches every tool definition, prompts/ included (CI fails until a changed definition's lock is reviewed)", async () => {
-    const prompts = promptTools(await loadPrompts(new URL("../prompts/", import.meta.url).pathname));
+    const prompts = promptTools(await loadPrompts(fileURLToPath(new URL("../prompts/", import.meta.url))));
     assert.deepEqual(lockProblems(await toolDefinitionHashes(prompts), await lockFile()), []);
     // Without prompts the gateway still starts: the lock may hold tools it can't serve.
     assert.deepEqual(lockProblems(await toolDefinitionHashes(), await lockFile(), { extraAllowed: true }), []);

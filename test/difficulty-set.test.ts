@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { gsm8kAnswer, readAnswer, sameNumber } from "../scripts/evals/answers.ts";
 import { loadDifficultySet } from "../scripts/evals/difficulty-items.ts";
 import { helpdeskTasks } from "../scripts/evals/helpdesk-tasks.ts";
@@ -59,7 +60,7 @@ describe("the helpdesk tasks", () => {
 });
 
 describe("evals/difficulty.jsonl", async () => {
-  const items = await loadDifficultySet(new URL("evals/difficulty.jsonl", root).pathname);
+  const items = await loadDifficultySet(fileURLToPath(new URL("evals/difficulty.jsonl", root)));
   const tickets = (await readFile(new URL("evals/tickets.jsonl", root), "utf8"))
     .split("\n")
     .filter((line) => line.trim() !== "")

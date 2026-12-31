@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { heuristicScore } from "../src/routing/difficulty/heuristic.ts";
 import { ANSWER_INSTRUCTION } from "./evals/answers.ts";
@@ -26,7 +27,7 @@ import { loadDifficultySet } from "./evals/difficulty-items.ts";
 import type { DifficultyItem } from "./evals/difficulty-items.ts";
 import { mcnemar, wilson } from "./evals/stats.ts";
 
-const root = new URL("../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../", import.meta.url));
 const { values } = parseArgs({
   options: {
     table: { type: "string", default: `${root}docs/measurements/2026-12-29-routing-tiers.jsonl` },
