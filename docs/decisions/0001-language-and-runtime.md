@@ -26,7 +26,6 @@ FailoverLM sits on the hot path of every model call, so it has to:
 | Provider coverage on day one | Write adapters (or use a TS SDK for the request side) | Very wide through LiteLLM | Write adapters |
 | Gateway overhead | Low; fine for I/O-bound work | Low; fine for I/O-bound work | Lowest |
 | My depth today | Strong (production, every platform) | Strong (production FastAPI) | Weak |
-| What it shows a reviewer | The hard part built, not wrapped | Strong integration; the hard part partly inside a dependency | New-language learning |
 
 ## Proposal
 

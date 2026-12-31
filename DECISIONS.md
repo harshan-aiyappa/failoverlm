@@ -9,7 +9,7 @@ page is the index, with the date each call was made.
 An ADR is accepted when what it decides is built, tested and measured, and the maintainer
 approves it.
 
-| ADR | Decides | Status (14 Dec 2026) | What it waits on |
+| ADR | Decides | Status (31 Dec 2026) | What it waits on |
 |---|---|---|---|
 | [0001](docs/decisions/0001-language-and-runtime.md) | TypeScript on Node 24: a library plus a thin service, adapters by hand | Accepted, 8 Dec | — |
 | [0002](docs/decisions/0002-breaker-state-in-process.md) | Circuit-breaker state in each process | Accepted, 10 Dec | — |
@@ -19,6 +19,9 @@ approves it.
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys; personal data redacted; logs without content | Accepted, 14 Dec | — |
 | [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand; the SLI computed in the gateway | Accepted, 14 Dec | — |
 | [0008](docs/decisions/0008-provider-dialects.md) | Dialects behind one seam; Gemini as the second | Accepted, 14 Dec | — |
+| [0009](docs/decisions/0009-console.md) | A read-only console over what the gateway publishes (v1.1) | Accepted, 31 Dec | — |
+| [0010](docs/decisions/0010-routing-by-difficulty.md) | Two tiers, chosen by a scorer before the first token (v1.1) | Proposed; built with the heuristic scorer | The learned scorer, in v1.2 |
+| [0011](docs/decisions/0011-tools-over-mcp.md) | Tools over MCP, as thin views over the gateway (v1.1) | Approved, 29 Dec | `authorizeToolCall` |
 
 ## Scope and targets (8 Dec 2026)
 

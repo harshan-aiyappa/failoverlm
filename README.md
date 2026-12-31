@@ -17,6 +17,23 @@ what happens when one fails, what each request costs, and who is allowed to spen
 
 *The console's playground on the local test stack, with a fake provider: the first model breaks in the middle of a sentence and the next one carries on.*
 
+## Try it: no API key, no Docker
+
+You need Node 24. This starts the gateway with a fake provider that breaks on command, and the console:
+
+```bash
+git clone https://github.com/harshan-aiyappa/failoverlm.git && cd failoverlm
+npm ci && cd web && npm ci
+npm run stack              # the gateway and the fake provider; leave it running
+
+# in a second terminal, from failoverlm/web:
+FAILOVERLM_GATEWAY_URL=http://127.0.0.1:51301 FAILOVERLM_LOCAL_STACK_URL=http://127.0.0.1:51303 \
+FAILOVERLM_CONFIG_PATH=.local-stack/gateway.json npm run dev
+```
+
+Open http://127.0.0.1:51300/playground, break the next answer, and watch another model finish it.
+**The full guide,** with real models and how to run the tests: [`docs/guide.md`](docs/guide.md).
+
 ---
 
 ## The problem
@@ -138,7 +155,7 @@ differences are token differences. mistral has a head start: the prompt was writ
 | `ask` against the same HTTP chat, row for row | **81 of 100**: target 100, **not met**; every miss is one reset case that behaves the same over HTTP when run alone ([`FAILURES.md`](FAILURES.md)) |
 | A provider breaking under `ask` | **0 of 600** failed; **0** provider calls after a budget cap; **0 of 63** planted forms reached a provider |
 | Time `ask` adds at p95 | **1.40 ms** (target 5 ms) |
-| The console's tests | Vitest **186 of 186**; Playwright **127 of 127** in CI (Chromium, desktop and phone) and **122 of 122** on WebKit locally |
+| The console's tests | Vitest **186 of 186**; Playwright **371 of 371**: Chromium desktop 122 and phone 5 (also in CI), Firefox 122, WebKit 122 |
 
 ## Why build this when LiteLLM, Portkey and OpenRouter exist
 
@@ -147,6 +164,22 @@ FailoverLM isn't a replacement. It's where I build one hard part by hand and mea
 a stream dies halfway**, so the answer finishes and nobody is charged twice.
 [ADR 0001](docs/decisions/0001-language-and-runtime.md) says why it isn't built on LiteLLM. There is no
 feature-by-feature comparison with these tools here.
+
+## Common questions
+
+**Has it run in production?** No. It has no production users, and the reliability numbers come from a fake provider that
+fails on command, on one machine. A few real failures on free models failed over the same way
+([limitations](docs/limitations.md)).
+
+**How does nobody get charged twice when the model switches?** Each provider call gets its own budget hold and its own
+cost row, and a hold is settled once by its id, even if the settle is retried. A rescued answer costs what both models
+really used, and each part is counted once ([ADR 0004](docs/decisions/0004-money.md)).
+
+**Can I expose the console?** No. It has no sign-in yet, so it listens on 127.0.0.1 only.
+
+**What isn't finished in v1.1?** The per-call permission function for MCP tools (`authorizeToolCall`) is a placeholder;
+the key's tool list and the gateway's own route, budget and version checks still apply. The difficulty scorer missed
+its quality target, and says so [above](#what-it-does).
 
 ## Prior work this grows from
 
@@ -360,6 +393,7 @@ nothing real behind it: `cd web && npm ci && npm run stack` starts the gateway w
 | [`prompts/`](prompts/) | Registered prompts, one YAML file per version, frozen once released (`prompts.lock.json`) |
 | [`evals/`](evals/) | Labelled test sets that prompt versions and models are compared on |
 | [`observability/`](observability/) | The Grafana dashboard, provisioned into the local stack |
+| [`docs/guide.md`](docs/guide.md) | How to try it, use it with real models, and run the tests |
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
 | [`docs/console/`](docs/console/) | What the console can't show yet, and the gateway endpoints it would need |
 | [`scripts/walkthrough/`](scripts/walkthrough/) | Small demos of each stage a request goes through |
@@ -384,12 +418,13 @@ nothing real behind it: `cd web && npm ci && npm run stack` starts the gateway w
 | [0006](docs/decisions/0006-security.md) | Authority from config and keys, personal data redacted, logs without content | Accepted |
 | [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand, the SLI decided in the gateway, cost per trace | Accepted |
 | [0008](docs/decisions/0008-provider-dialects.md) | Provider dialects behind one seam, and Gemini as the second | Accepted |
-| [0009](docs/decisions/0009-console.md) | A read-only console over what the gateway already publishes (v1.1) | Proposed |
+| [0009](docs/decisions/0009-console.md) | A read-only console over what the gateway already publishes (v1.1) | Accepted |
 | [0010](docs/decisions/0010-routing-by-difficulty.md) | Routing by difficulty: two tiers, a scorer before the first token (v1.1) | Proposed; decisions made, kNN moved to v1.2 |
 | [0011](docs/decisions/0011-tools-over-mcp.md) | Tools over MCP, as thin views over the gateway (v1.1) | Approved; Accepted once fully measured |
 
 ## Contributing
 
+New here? Start with the [good first issues](https://github.com/harshan-aiyappa/failoverlm/labels/good%20first%20issue).
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the setup and the checks. Report a security problem privately:
 [`SECURITY.md`](SECURITY.md).
 

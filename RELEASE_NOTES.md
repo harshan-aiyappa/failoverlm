@@ -37,7 +37,7 @@ Methods and dates in [`NUMBERS.md`](NUMBERS.md), "Routing by difficulty" and "To
 | `ask` against the same HTTP chat, row for row | **81 of 100**: not met; every miss is one reset case that behaves the same over HTTP when run alone |
 | A provider breaking under `ask` | **0 of 600** failed; **0** provider calls after a budget cap; **0 of 63** planted forms reached a provider |
 | Time `ask` adds at p95 | **1.40 ms** (target 5 ms) |
-| Tests | Gateway **785 passed, 0 failed**, 19 to-do (the spec of `authorizeToolCall`); console **186 of 186** unit and component tests and browser tests **127 of 127** in CI (Chromium, desktop and phone) and **122 of 122** on WebKit locally |
+| Tests | Gateway **785 passed, 0 failed**, 19 to-do (the spec of `authorizeToolCall`); console **186 of 186** unit and component tests and **371 of 371** browser tests (Chromium desktop 122 and phone 5, also in CI; Firefox 122; WebKit 122) |
 
 ### Before you rely on it
 

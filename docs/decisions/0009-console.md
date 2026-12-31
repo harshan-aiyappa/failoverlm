@@ -1,7 +1,7 @@
 # ADR 0009: An operator console that reads only what the gateway publishes
 
-- **Status:** Proposed, 2026-12-22. Built on `feature/v1.1-web`; not merged, not deployed. Becomes
-  Accepted on Harshan's approval after review.
+- **Status:** Accepted, 2026-12-31, after a review of the running console and 371 of 371 browser tests.
+  Proposed 2026-12-22.
 - **Decides:** what the v1.1 console (`web/`) may read and do, and what it must leave to the gateway.
   v1.0.0 stays API-only; Grafana stays the operations dashboard. The console is for the people who run
   one gateway and the callers they let in: what's configured, how it's doing, and a safe place to try it.
