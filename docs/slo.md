@@ -1,6 +1,6 @@
 # FailoverLM's SLO
 
-> **Exercise 7, given 14 Dec 2026** (`docs/learn/08-observability-and-evaluation.md`). The SLI is
+> **Written 14 Dec 2026** (`docs/learn/08-observability-and-evaluation.md`). The SLI is
 > computed in the gateway (`sli()` in `src/telemetry.ts`, ADR 0007 decision 4); this document says
 > what it promises, how much failure that allows, and when someone is woken up.
 > `test/slo-doc.test.ts` checks every section is filled in and the six panels exist on the dashboard;

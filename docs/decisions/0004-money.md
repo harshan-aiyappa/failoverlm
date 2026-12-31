@@ -1,8 +1,8 @@
 # ADR 0004: The cost ledger in Postgres, budgets in Valkey
 
-- **Status:** Accepted, 2026-12-14 (Harshan): built, tested and measured. 0 charged twice, 0 started
+- **Status:** Accepted, 2026-12-14: built, tested and measured. 0 charged twice, 0 started
   past a cap, $0 overspend, and 0% of a cap stuck after crashes, on `main` after PR #20. Proposed
-  2026-12-09; amended at checkpoint 2 and with exercise 4.
+  2026-12-09; amended at checkpoint 2 and with crash-safe holds.
 - **Decides:** where cost and budget state live, how a budget stops spend, and what happens when
   either store is down. The measurements behind it are in
   [`docs/learn/05-budgets-and-the-ledger.md`](../learn/05-budgets-and-the-ledger.md).
@@ -10,16 +10,16 @@
 ## Context
 
 Budgets and the ledger are authoritative: when they're wrong, money is wrong (unlike breaker state,
-ADR 0002). Lesson 5 measured check-then-charge at 212% of a cap in a burst, and crashed requests
+ADR 0002). Design note 5 measured check-then-charge at 212% of a cap in a burst, and crashed requests
 leaking 21% of a cap through holds that were never settled.
 
 ## Decisions
 
 | # | Decision | Why | Given up |
 |---|---|---|---|
-| 1 | **Reserve before every attempt, settle after it.** The hold is the attempt's worst case: estimated input (+20%) and `max_tokens` of output, at the budget's price. (Amended 11 Dec 2026: the margin was 10%; the estimator runs 17% low on code and 11% low on Kannada.) | The race is in the design, not the database: only a reservation closes it. | A burst admits fewer requests than the budget could pay for (Lesson 5: 31% used when 150 arrive at once). |
+| 1 | **Reserve before every attempt, settle after it.** The hold is the attempt's worst case: estimated input (+20%) and `max_tokens` of output, at the budget's price. (Amended 11 Dec 2026: the margin was 10%; the estimator runs 17% low on code and 11% low on Kannada.) | The race is in the design, not the database: only a reservation closes it. | A burst admits fewer requests than the budget could pay for (design note 5: 31% used when 150 arrive at once). |
 | 2 | **Every route has `maxOutputTokens`** (default 1,024); the gateway sends `min(client's max_tokens, route's)` upstream. | A hold is only a bound if the call can't exceed it. | Clients can't ask for more than the route allows. |
-| 3 | **Holds have IDs and expire;** settling is idempotent by hold ID (exercise 4, Lua in Valkey; built 14 Dec 2026, below). | A crashed request must not leak budget; a retried settle must not count twice. | A settled marker per request per scope, kept as long as the day's counters (about 63 bytes each). |
+| 3 | **Holds have IDs and expire;** settling is idempotent by hold ID (crash-safe holds, Lua in Valkey; built 14 Dec 2026, below). | A crashed request must not leak budget; a retried settle must not count twice. | A settled marker per request per scope, kept as long as the day's counters (about 63 bytes each). |
 | 4 | **Ledger first, then settle.** One Postgres row per attempt, upserted by attempt ID; corrections are new rows in `adjustments`. | A crash between the two leaves a hold that expires and an undercount the rebuild fixes. The reverse order can leave money spent with no record, which nothing fixes. | Two writes at the end of every attempt (after the client already has its answer). |
 | 5 | **Integer micro-dollars and a `price_id` on every row.** | Floats drift over millions of additions; prices change, history must not. | — |
 | 6 | **Shadow cost:** every row also records what its tokens would cost at a configured reference price. Budgets can be set on real cost or on shadow cost. | At ₹0 (free and local models) every real cost is zero; shadow cost makes budgets, the burst test and the cost chart real while spending nothing. | The reference price is a stand-in, chosen in config, and labelled as such. |
@@ -46,7 +46,7 @@ Where the build had to choose something the decisions above leave open:
   any drift; nothing in S7 does that, and reconciliation is not in v1.)
 - **`outcome` describes the attempt itself:** `ok`, `broken` or `client_closed`, with the finish or
   break reason in `detail`. Whether a broken attempt was continued is whether its request has a later
-  row (`attempt_no`). Lesson 5's draft (`ok | failed | failover | truncated`) needed to know the next
+  row (`attempt_no`). Design note 5's draft (`ok | failed | failover | truncated`) needed to know the next
   attempt's fate before writing, and the broken attempt has to be settled before the next one
   reserves (below).
 - **Settle order.** A broken attempt is recorded and settled *before* the next target reserves, so
@@ -78,7 +78,7 @@ Where the build had to choose something the decisions above leave open:
   once and over 15 s); 0 of 50 requests started after the budget was used up; 0 of 300 requests
   charged twice after a mid-stream failover; 504 of 504 answered requests attributed; the reserve
   round trip 0.17 / 0.20 ms (p50 / p95). Holds left by crashed requests: 32% of the cap with the
-  placeholder scripts, before exercise 4.
+  placeholder scripts, before crash-safe holds.
 
 ## Checkpoint 2 (11 Dec 2026)
 
@@ -110,7 +110,7 @@ Decided after the walkthrough of S4 (Stops 10 and 11), and built:
    keep their meaning.
 8. **Reconciliation against providers' bills is not in v1** (the "as built" text above, amended).
 
-## Exercise 4 (14 Dec 2026): crash-safe holds, as built
+## Crash-safe holds, as built (14 Dec 2026)
 
 The scripts follow the layout decided on 11 Dec (`docs/learn/05`, "Holds must expire"); the spec is
 `test/budget-holds.test.ts` (17 tests).

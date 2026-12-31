@@ -5,7 +5,7 @@
  * checked value.
  *
  * - Never streamed: the output is checked whole before the caller sees any of
- *   it (Lesson 6).
+ *   it (design note 6).
  * - At most one repair: the model gets its reply back with the checks' exact
  *   errors and is asked once to correct it. Repair loops cost tokens and
  *   rarely converge; a second failure is an honest 502.
@@ -64,7 +64,7 @@ export type PromptRunHandler = (context: PromptRunContext) => Promise<void>;
 
 export interface PromptRunnerOptions {
   chat: ChatHandler;
-  /** The output checks. Default: src/checks/output-checks.ts (exercise 5). */
+  /** The output checks. Default: src/checks/output-checks.ts. */
   check?: (output: ModelOutput, spec: OutputSpec) => CheckResult;
 }
 

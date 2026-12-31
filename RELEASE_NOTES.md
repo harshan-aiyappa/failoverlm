@@ -1,9 +1,9 @@
 # FailoverLM release notes
 
-## v1.1.0 (not released yet)
+## v1.1.0 (31 Dec 2026)
 
-Built and measured on the branch `feature/v1.1-web`, 22–30 Dec 2026; not merged and not tagged. Three parts,
-each with its decision record. Nothing in v1.0.0's behaviour changes unless a config turns a part on.
+Built and measured 22–31 Dec 2026 (PR #43). Three parts, each with its decision record.
+Nothing in v1.0.0's behaviour changes unless a config turns a part on.
 
 ### What it adds
 
@@ -24,7 +24,7 @@ each with its decision record. Nothing in v1.0.0's behaviour changes unless a co
   with the local test stack, breaks the next answer on purpose. It never writes, listens on 127.0.0.1 only and has
   no sign-in yet.
 
-### Measured on this branch
+### Measured for v1.1
 
 Methods and dates in [`NUMBERS.md`](NUMBERS.md), "Routing by difficulty" and "Tools over MCP".
 
@@ -37,7 +37,7 @@ Methods and dates in [`NUMBERS.md`](NUMBERS.md), "Routing by difficulty" and "To
 | `ask` against the same HTTP chat, row for row | **81 of 100**: not met; every miss is one reset case that behaves the same over HTTP when run alone |
 | A provider breaking under `ask` | **0 of 600** failed; **0** provider calls after a budget cap; **0 of 63** planted forms reached a provider |
 | Time `ask` adds at p95 | **1.40 ms** (target 5 ms) |
-| Tests | @@TESTS@@ |
+| Tests | Gateway **785 passed, 0 failed**, 19 to-do (the spec of `authorizeToolCall`); console **186 of 186** unit and component tests and browser tests **127 of 127** in CI (Chromium, desktop and phone) and **122 of 122** on WebKit locally |
 
 ### Before you rely on it
 

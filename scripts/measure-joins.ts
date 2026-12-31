@@ -176,7 +176,7 @@ await fake.close();
 // ---- Report ----
 
 const placeholder = cleanJoin("It monitors the", "health").ok && cleanJoin("It monitors the", "health").text === "health";
-const cleaner = placeholder ? "pass-through placeholder (exercise 3 not written yet)" : "src/stream/join-cleaner.ts";
+const cleaner = placeholder ? "pass-through placeholder (no join cleaner)" : "src/stream/join-cleaner.ts";
 const rate = (rows: Join[]) => `${rows.filter((join) => join.problems.length === 0).length} / ${rows.length}`;
 const table = [
   "| Continuing model | Prefill | Instruction |",

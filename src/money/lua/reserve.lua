@@ -1,7 +1,7 @@
 -- Reserve a hold against every budget scope at once, or against none.
 --
--- Exercise 4 (S4): make holds crash-safe, so that test/budget-holds.test.ts
--- passes with its `todo` marker removed. That file is the spec.
+-- Holds are crash-safe: one that's never settled expires. The spec is
+-- test/budget-holds.test.ts.
 --
 -- KEYS[i]    the budget hash of scope i (a tenant's day, a feature's day):
 --            fields `spent` and `held`, integer micro-dollars
@@ -17,7 +17,7 @@
 -- Returns 0 when the hold is reserved, or i when scope i can't take it (and
 -- then nothing is reserved anywhere).
 --
--- Besides KEYS you may use keys derived from them (KEYS[i] .. ':holds') on
+-- Besides KEYS it uses keys derived from them (KEYS[i] .. ':holds') on
 -- this single-node store. (A cluster would need every key passed in KEYS; not a
 -- v1 concern.) Every key the script writes gets ARGV[5] as its expiry, so a
 -- reserve is one round trip.
@@ -30,7 +30,7 @@
 -- Called through EVALSHA by src/money/budget-store.ts. Integers only: Lua
 -- numbers are doubles, exact up to 2^53 micro-dollars ($9 billion).
 --
--- Exercise 4, given 14 Dec 2026. Three phases, in this order, because a
+-- Three phases, in this order, because a
 -- script is atomic but not transactional: an error part way keeps the writes
 -- made before it. So every read and every decision comes first, and the
 -- writes come last, where nothing can fail half way through a decision.

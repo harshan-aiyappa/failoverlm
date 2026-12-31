@@ -5,16 +5,17 @@
 One API in front of several model providers and a local model. It decides which model answers,
 what happens when one fails, what each request costs, and who is allowed to spend what.
 
-> **Status: v1.0.0, released 22 December 2026** (tag `v1.0.0`): built, measured and frozen. Every "done" line
-> below is measured on the code being released. What's in it: [`RELEASE_NOTES.md`](RELEASE_NOTES.md); what it
-> doesn't do: [`docs/limitations.md`](docs/limitations.md). Every requirement, line by line with its evidence:
-> [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md) (48 of 49; the last one is the announcement). After the
-> release: [`docs/handover.md`](docs/handover.md).
-> The problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
-> built in measured slices.
+> **Status: v1.1.0, released 31 December 2026** (tag `v1.1.0`), on top of v1.0.0 (22 December 2026). Every "done"
+> line below is measured on the code it describes. What's in it: [`RELEASE_NOTES.md`](RELEASE_NOTES.md); what it
+> doesn't do: [`docs/limitations.md`](docs/limitations.md). The problem, the targets and
+> the decisions were written down first ([`docs/learn/`](docs/learn/)), then built in measured slices.
 >
-> **v1.1, built and measured, not released yet:** a local operator console, routing by task difficulty, and
-> tools over MCP. What it adds and what it measured: [`RELEASE_NOTES.md`](RELEASE_NOTES.md#v110-not-released-yet).
+> **New in v1.1:** a local operator console, routing by task difficulty, and tools over MCP. What it adds and what
+> it measured: [`RELEASE_NOTES.md`](RELEASE_NOTES.md#v110-31-dec-2026).
+
+![The console's playground: the primary model's connection drops mid-sentence, the backup model finishes the sentence, and a timeline shows when](docs/images/failover-playground.png)
+
+*The console's playground on the local test stack, with a fake provider: the first model breaks in the middle of a sentence and the next one carries on.*
 
 ---
 
@@ -82,7 +83,7 @@ stay 10 s and 60 s. The paid tier wasn't measured.
 ([ADR 0008](docs/decisions/0008-provider-dialects.md) has the seam it would fit). No paid provider has been
 called so far, OpenAI's own API included; that comes later, with a small, capped spend.
 
-**v1.1** (not released yet) adds the three rows marked above. The console runs next to the gateway; it isn't
+**v1.1** adds the three rows marked above. The console runs next to the gateway; it isn't
 hosted. **Left for v1.2:** a learned scorer (nearest neighbours over embeddings of labelled examples), a repair
 on the strong tier, and tool calls through the chat API.
 
@@ -127,7 +128,7 @@ differences are token differences. mistral has a head start: the prompt was writ
 [the record](docs/measurements/2026-12-21-telemetry.md) has the rest, and `NUMBERS.md` keeps the
 9 Dec figures on 40 tickets.
 
-**v1.1, measured on the branch (29–30 Dec 2026),** with two targets not met:
+**v1.1, measured 29–31 Dec 2026,** with two targets not met:
 
 | What | Measured |
 |---|---|
@@ -137,7 +138,7 @@ differences are token differences. mistral has a head start: the prompt was writ
 | `ask` against the same HTTP chat, row for row | **81 of 100**: target 100, **not met**; every miss is one reset case that behaves the same over HTTP when run alone ([`FAILURES.md`](FAILURES.md)) |
 | A provider breaking under `ask` | **0 of 600** failed; **0** provider calls after a budget cap; **0 of 63** planted forms reached a provider |
 | Time `ask` adds at p95 | **1.40 ms** (target 5 ms) |
-| The console's tests | Vitest **186 of 186**; Playwright @@E2E_SHORT@@ |
+| The console's tests | Vitest **186 of 186**; Playwright **127 of 127** in CI (Chromium, desktop and phone) and **122 of 122** on WebKit locally |
 
 ## Why build this when LiteLLM, Portkey and OpenRouter exist
 
@@ -169,7 +170,7 @@ a gateway other apps can use.
 | S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Done (PR #10, 9 Dec 2026); the SLO, abandoned requests counted bad and the burn-rate alerts (PR #21, 14 Dec) |
 | S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); first real Gemini calls (PR #23, 14 Dec); release checks: the fresh clone (PR #36), every number on the release code (PR #37) and the history scan (PR #38), 21 Dec; release notes, limitations and test results, 22 Dec. The tag is left |
 
-**v1.1, on the branch `feature/v1.1-web` (not merged yet):**
+**v1.1 (PR #43):**
 
 | Slice | What | Status |
 |---|---|---|
@@ -180,10 +181,7 @@ a gateway other apps can use.
 | M4 | A real client, parity, failover, budget, redaction and overhead through `ask` | Measured, 30 Dec |
 | D2, D3 | The kNN scorer, and its measured runs | Moved to v1.2 (30 Dec) |
 
-The design behind them: [`docs/design/v1.1-difficulty-and-mcp.md`](docs/design/v1.1-difficulty-and-mcp.md).
-
-The plan behind the v1 slices: [`docs/learn/09-build-plan.md`](docs/learn/09-build-plan.md). Slices were
-built first and closed at two checkpoints, after S3 and after S8; every call made at them is in
+The v1 slices were built first and closed at two checkpoints, after S3 and after S8; every call made at them is in
 [`DECISIONS.md`](DECISIONS.md), and what broke along the way in [`FAILURES.md`](FAILURES.md).
 
 ## Development
@@ -363,7 +361,6 @@ nothing real behind it: `cd web && npm ci && npm run stack` starts the gateway w
 | [`evals/`](evals/) | Labelled test sets that prompt versions and models are compared on |
 | [`observability/`](observability/) | The Grafana dashboard, provisioned into the local stack |
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
-| [`docs/design/`](docs/design/) | The v1.1 design: routing by difficulty and tools over MCP, with their targets and slices |
 | [`docs/console/`](docs/console/) | What the console can't show yet, and the gateway endpoints it would need |
 | [`scripts/walkthrough/`](scripts/walkthrough/) | Small demos of each stage a request goes through |
 | [`docs/architecture.md`](docs/architecture.md) | Components, request lifecycle, failure modes, measured limits |
@@ -372,8 +369,7 @@ nothing real behind it: `cd web && npm ci && npm run stack` starts the gateway w
 | [`NUMBERS.md`](NUMBERS.md) | Targets and measured results, dated |
 | [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | What each release holds and what it measured |
 | [`docs/limitations.md`](docs/limitations.md) | What it doesn't do, doesn't promise, or wasn't measured on |
-| [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md) | Every v1 and v1.1 requirement, its status and the evidence for it |
-| [`DECISIONS.md`](DECISIONS.md) | Every decision in one place: the records, the gates and each checkpoint call |
+| [`DECISIONS.md`](DECISIONS.md) | Every decision in one place: the records and each checkpoint call |
 | [`FAILURES.md`](FAILURES.md) | What failed, how it was found and what fixed it |
 
 ## Decisions

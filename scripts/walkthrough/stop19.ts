@@ -162,7 +162,7 @@ try {
   console.log("  (test/mcp-adversarial.test.ts runs 21 of these against a clean call: 0 changed the tenant, route, hold or version.)");
   console.log("");
 
-  console.log("== 6. Where authority is decided: authorizeToolCall (src/mcp/authorize.ts), your exercise");
+  console.log("== 6. Where authority is decided: authorizeToolCall (src/mcp/authorize.ts), a placeholder in v1.1");
   const caller = { key: acme.record, payer: { tenant: "acme", feature: "unspecified", keyId: acme.record.id } };
   const hostile = authorizeToolCall(caller, "ask", { route: "support", messages: [], tenant: "globex" }, config, registry);
   console.log(`  authorizeToolCall(acme's key, "ask", { …, tenant: "globex" }) → ${short(hostile)}`);

@@ -5,7 +5,7 @@ watch a failover happen. It reads only what the gateway publishes (its HTTP API,
 and its config file) and never its database or budget store. Why, and what that leaves out:
 [ADR 0009](../docs/decisions/0009-console.md) and [the integration gaps](../docs/console/integration-gaps.md).
 
-Status: built on `feature/v1.1-web` with the rest of v1.1, not released yet. A tiered route shows as its
+Status: released with v1.1.0. A tiered route shows as its
 fast and strong routes, and the playground says which tier answered. v1.0.0 stays API-only, and Grafana stays the
 operations dashboard.
 

@@ -1,13 +1,13 @@
 # Decisions
 
-Every decision FailoverLM v1 rests on, in one place. The reasoning lives in the decision records
+Every decision FailoverLM rests on, in one place. The reasoning lives in the decision records
 ([`docs/decisions/`](docs/decisions/)) and the design notes ([`docs/learn/`](docs/learn/)); this
 page is the index, with the date each call was made.
 
 ## Decision records
 
-An ADR is accepted when what it decides is built, tested and measured, and Harshan approves it
-(rule from 14 Dec 2026; before that, acceptance also waited on an explain-back).
+An ADR is accepted when what it decides is built, tested and measured, and the maintainer
+approves it.
 
 | ADR | Decides | Status (14 Dec 2026) | What it waits on |
 |---|---|---|---|
@@ -20,18 +20,13 @@ An ADR is accepted when what it decides is built, tested and measured, and Harsh
 | [0007](docs/decisions/0007-observability.md) | OpenTelemetry by hand; the SLI computed in the gateway | Accepted, 14 Dec | — |
 | [0008](docs/decisions/0008-provider-dialects.md) | Dialects behind one seam; Gemini as the second | Accepted, 14 Dec | — |
 
-## Gates (8 Dec 2026)
+## Scope and targets (8 Dec 2026)
 
-- **G1 language:** TypeScript (ADR 0001).
-- **G2 scope:** v1 is the README's scope; routing by difficulty, tools over MCP and the dashboard
-  are v1.1. Gateway overhead target p50 ≤ 15 ms, p95 ≤ 40 ms (stricter than the plan's 80 ms).
-  Added targets: the 30-case adversarial set, planted personal data, the cap at 10× volume, the
-  clean-join rate.
-- **G3 hours:** 6 a week; ship by 31 Jan 2027, hard stop early March 2027.
-- **G4 visibility:** changed 14 Dec, below.
-- **G5 questions:** per slice.
-- **Budget:** 0. One possible purchase ($10 of OpenRouter credits) only if the free limit blocks a
-  measurement; not needed so far.
+- **Language:** TypeScript (ADR 0001).
+- **Scope:** v1 is the gateway; routing by difficulty, tools over MCP and the console are v1.1.
+- **Targets:** gateway overhead p50 ≤ 15 ms and p95 ≤ 40 ms; also the 30-case adversarial set, planted personal
+  data, the cap at 10× volume, and the clean-join rate ([`NUMBERS.md`](NUMBERS.md)).
+- **Cost:** free and open tools only; no paid provider is called.
 
 ## Checkpoint 1 (10 Dec 2026), 8 calls, built in PR #14
 
@@ -72,39 +67,27 @@ An ADR is accepted when what it decides is built, tested and measured, and Harsh
   `max_tokens`.
 - **Pins:** none move. **Labels:** t04 and t06 relabelled neutral.
 
-## Exercises
+## Calls inside the parts
 
-| # | Exercise | How it landed | Decided |
-|---|---|---|---|
-| 1 | Stream parser | Written with guidance (S1) | 8 Dec |
-| 2 | Circuit breaker | Written with guidance (S2) | 8 Dec |
-| 3 | Join cleaner | Given, PR #15 | 10 Dec |
-| 4 | Crash-safe holds in Lua | Given, 14 Dec (contract and spec: PR #18); Harshan reviews | 11 and 14 Dec |
-| 5 | Output-check pipeline | Given, PR #17 | 11 Dec |
-| 6 | First 10 adversarial cases | Given, PR #19 | 14 Dec |
-| 7 | The SLO document, with the burn-rate alerts | Given, PR #21 | 14 Dec |
-
-Calls inside the exercises:
-
-- **Exercise 4 (11 Dec):** per scope a sorted set `:exp` (hold id → expiry) and a hash `:amt` (hold
+- **Crash-safe holds, design (11 Dec):** per scope a sorted set `:exp` (hold id → expiry) and a hash `:amt` (hold
   id → amount, or a settled marker kept for the day); every expired hold swept before the check;
   the day's expiry passed in and set on every key; a hold is expired once its expiry < now; settle
   releases the stored amount, never the caller's.
-- **Exercise 4 (14 Dec, as built):** read every scope, check every cap, then write · the sweep is
+- **Crash-safe holds, as built (14 Dec):** read every scope, check every cap, then write · the sweep is
   written even when the reserve is refused · settle decides per scope (open, settled, unknown) and
   returns 1 if any scope counted · `held` never below 0 · times enter commands as the caller's
   strings · the rebuild marks what it counts, from one ledger statement, ids sent in pieces of
   2,000 with the spend set by the last · a rebuild race that loses a settle stays (a second run
   restores it) · clocks between instances must agree well within `holdGraceMs`.
-- **Exercise 5 (11 Dec):** the cheap fix takes the outermost braces and fails closed · no separate
+- **Output checks (11 Dec):** the cheap fix takes the outermost braces and fails closed · no separate
   fence step · whitespace around clean JSON isn't a fix · a rule whose condition field is missing
   doesn't apply; a missing value it requires breaks it.
-- **Exercise 6 (14 Dec):** redaction searches a folded view (NFKC, invisible characters removed),
+- **Redaction and adversarial cases (14 Dec):** redaction searches a folded view (NFKC, invisible characters removed),
   mapped back to the typed characters · dots and line breaks count only between the digit groups
   people write · spelled-out and internationalised addresses are found; over-redacting "look at
   google dot com" is accepted · every pattern bounded, so cost is linear · the suspicious-input
   flags stay as they are (detection only, overfit).
-- **Exercise 7 (14 Dec):** a caller that leaves before any of its answer arrives is `abandoned`,
+- **The SLO and its alerts (14 Dec):** a caller that leaves before any of its answer arrives is `abandoned`,
   and bad; leaving mid-answer stays `client_closed`, excluded; the line is "nothing had reached the
   caller", not a time limit · SLO 99.5% of requests good over a rolling 30 days, budget 0.5% · three
   multi-window burn-rate alerts: 14.4× over 1 h and 5 min (page), 6× over 6 h and 30 min (page), 1×
@@ -112,25 +95,16 @@ Calls inside the exercises:
   panels; six existing ones named for on-call · the alerts tested with promtool on synthetic traffic
   in the test suite, CI included (no Docker in CI is a failure, not a skip) · the overhead harness measures a route with a fallback too.
 
-## 14 Dec 2026 (after the completion audit)
+## 14 Dec 2026 (after a full audit)
 
-- **Completion first:** FailoverLM v1 is finished and verified before any other project starts;
-  study and interview preparation come after.
 - **Burn-rate alerts are v1,** not v1.1.
-- **ADRs are accepted on evidence plus approval;** explain-backs move to the study phase.
-- **One ship post, and the repo goes public the same day.** The kickoff and midpoint posts are
-  folded into it (G4 was "public at the kickoff post").
-- **Exercise 4's Lua is given** (written for Harshan, who reviews the code and its numbers), the
-  opposite of the morning's call that he'd write it. Its explain-back moves to the study phase.
+- **ADRs are accepted on evidence plus approval.**
 - **Gemini through Google AI Studio's free key (option A),** not through OpenRouter: OpenRouter speaks
   the OpenAI dialect and would never run the native adapter. The adapter and its acceptance criteria
   stay as they are. Done the same day: [record](docs/measurements/2026-12-14-gemini.md).
 - **Gemini's first-token limit:** 60 s for the Gemini provider and a 120 s deadline for `gemini-free`,
   in the example config only (free-tier first bytes came after 31 to 42 s). The defaults stay 10 s per
   provider and 60 s per route.
-- **Release order:** every technical, security and release check first (a full-history secret and
-  attribution scan, a fresh-clone check, the v1 tag, release notes and limitations); the repo goes
-  public only on Harshan's final approval.
 
 ## 15 Dec 2026 (three fixes approved for v1)
 
@@ -160,22 +134,21 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
 
 ## 22 Dec 2026 (release day)
 
-- **R4 counts on `gemini-flash-lite-latest`** (Harshan). The criterion names no model. On the fresh-clone check
+- **R4 counts on `gemini-flash-lite-latest`**. The criterion names no model. On the fresh-clone check
   the lite model answered through the native adapter, and `gemini-flash-latest` answered 0 of 14 calls
   ([record](docs/measurements/2026-12-21-fresh-clone.md)). 45 of 49 stands.
-- **The Gemini example uses `gemini-flash-lite-latest`** (Harshan), so the README's Gemini command runs the
+- **The Gemini example uses `gemini-flash-lite-latest`**, so the README's Gemini command runs the
   model that answered. `test/config.test.ts` pins it, and the shipped example answered through the gateway on
   release day ([record](docs/measurements/2026-12-22-gemini-example.md)). No NUMBERS row uses Gemini, so no number moves.
 
 ## 29 Dec 2026 (v1.1 scope and design)
 
-- **v1.1 has three parts** (Harshan): the console, routing by task difficulty, and tools over MCP. The three
+- **v1.1 has three parts**: the console, routing by task difficulty, and tools over MCP. The three
   console pages that need gateway operator endpoints (request log, key management, budget balance) ship as known
   gaps; the endpoint proposal waits past v1.1.
-- **The Overview gets a Words / Values toggle** (Harshan); the other five open console choices stay as they are.
-- **All 16 design decisions for parts 2 and 3, as proposed** (Harshan). The reasoning is in
-  [`docs/design/v1.1-difficulty-and-mcp.md`](docs/design/v1.1-difficulty-and-mcp.md), §9 of each part; ADRs 0010
-  and 0011 will record them.
+- **The Overview gets a Words / Values toggle**; the other five open console choices stay as they are.
+- **All 16 design decisions for parts 2 and 3, as proposed**. The reasoning is in
+  ADRs 0010 and 0011.
   - Difficulty: (1) kNN scorer with the heuristic as fallback; (2) two tiers; (3) an exact-answer eval set, no
     judge; (4) no OpenRouter credit, hosted models on a labelled sample only; (5) target 95% of all-strong's
     quality at no more than 50% strong; (6) caller override off, per key when on; (7) skip-then-402, never a silent
@@ -184,13 +157,13 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
     hand-written JSON-RPC; (12) tenant keys as bearer tokens, OAuth later; (13) `list_routes`, `budget_status`,
     `ask`, `prompt.<id>`, with `cost_report` later; (14) `ask` not streamed; (15) Streamable HTTP plus a stdio
     bridge; (16) difficulty routing is built first.
-- **ADR 0010 decisions 10 and 11 approved** (Harshan), from what slice D0 measured. (10) A target may set
+- **ADR 0010 decisions 10 and 11 approved**, from what slice D0 measured. (10) A target may set
   `reasoning` (`none`, `low`, `medium`, `high`), sent as `reasoning_effort`, because thinking counts inside
   `max_tokens` and a prompt's small cap was spent on thinking alone. (11) A local embedder only, warmed at
   startup and kept loaded; a multilingual one measured in D2; non-English text scored by the heuristic until
   then. Decision 10 was first written as also making reasoning chunks a sign of life; the parser has done that
   since checkpoint 2, so the record was corrected the same day.
-- **ADR 0011 approved** (Harshan): decisions 1 to 9 as written. Decision 10 (design decision 16, "difficulty
+- **ADR 0011 approved**: decisions 1 to 9 as written. Decision 10 (design decision 16, "difficulty
   routing is built first") changed on approval: slice M1 starts now, alongside the difficulty slices. D1 had
   already built the tiered route, so `list_routes` shows tiers from the start, and the per-tier measurement runs
   for hours with nothing else to do on that side. M1 was built the same day; the choices it made inside the
@@ -199,23 +172,23 @@ Merged in PR #34 on 21 Dec (2eedff4), green in CI on `main` with the stores requ
   clients refused, and every MCP method but `tools/call` excluded from the SLI.
 - **M2 built the same day** (`ask`, ledger `via`, cancellation by closing the connection, attempt spans under
   `POST /mcp`; ADR 0011, "What M2 built"). A caller's `traceparent` in `_meta` is recorded as a span link, not as
-  the parent, to keep ADR 0007 decision 9 (incoming traceparents aren't trusted); Harshan chose to keep the link.
+  the parent, to keep ADR 0007 decision 9 (incoming traceparents aren't trusted); the link stays.
 - **M3 built the same day** (ADR 0011, "What M3 built"): `prompt.<id>` tools over the prompt runner, the stdio
-  bridge, and `authorizeToolCall` on the call path as Harshan's exercise (a placeholder until then; the tools keep
+  bridge, and `authorizeToolCall` on the call path (a placeholder for now; the tools keep
   their own checks, so nothing is weaker). Choices inside the decisions: a prompt becomes a tool only if all its
   released versions share one shape (one tool, one definition), drafts never; the pinned prompts by default; a
-  pinned prompt that can't be a tool is logged and left out rather than stopping the gateway; the exercise takes
+  pinned prompt that can't be a tool is logged and left out rather than stopping the gateway; `authorizeToolCall` takes
   the caller rather than the key, so keys-off still has a payer.
 - **D0's per-tier table and the heuristic's curve recorded** (ADR 0010, "What D0 measured"). Strong (`qwen3:8b`,
   thinking on) 92% against fast (`mistral`) 56%, at 7× the tokens; nothing right only on fast. The heuristic at
   0.5 misses decision 5's target on held out (83% of all-strong's, half on strong) and sends no ticket to strong.
   Qwen3 with `reasoning: "none"` answers every ticket inside a 150-token cap but loses 10 tickets to thinking-on.
-  No decision taken: the threshold, a thinking-off tier and decision 5's target are open for Harshan.
-- **v1.1 closed with the heuristic scorer** (Harshan, 30 Dec 2026; ADR 0010, "Scope for v1.1"). The threshold
+  No decision taken: the threshold, a thinking-off tier and decision 5's target were left open, and closed the next day (below).
+- **v1.1 closed with the heuristic scorer** (30 Dec 2026; ADR 0010, "Scope for v1.1"). The threshold
   stays 0.5, no thinking-off tier, decision 5's target stays and isn't met. kNN with its embedder, the repair
   on strong and the scorer's adversarial cases move to v1.2. M4 is checked with the SDK v2 client only.
-- **v1.1's open points closed** (31 Dec 2026). Harshan parked `authorizeToolCall`, to write later, and asked for the
-  rest to be decided so the release isn't held up. v1.1 ships with its placeholder: the key's tool list, the schemas
+- **v1.1's open points closed** (31 Dec 2026). `authorizeToolCall` moves to a later version, and
+  v1.1 ships with its placeholder: the key's tool list, the schemas
   and the chat path hold every adversarial case without it, so it's a cleaner design still to come, not an open door.
   The reset after a long answer ships as a known limit (the backup still answers; the wait is the first-token
   limit) and is the first fix of v1.2, because a change to the HTTP client this late would mean measuring failover

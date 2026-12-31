@@ -1,9 +1,8 @@
 /**
  * Walkthrough, Stop 13 (output checks): what the pipeline does with each case
  * in the spec, which outputs reach the checks through the real gateway and
- * what happens to them, and the rules and word counts around it. Written
- * against the placeholder before exercise 5; since 11 Dec 2026 it runs the
- * real pipeline (exercise 5, given).
+ * what happens to them, and the rules and word counts around it. It runs the
+ * real pipeline.
  *
  *   node scripts/walkthrough/stop13.ts
  *
@@ -46,7 +45,7 @@ const registry = await loadPrompts(REPO_PROMPTS);
 const triage = registry.get("ticket-triage", 3)?.spec as OutputSpec;
 const SUMMARY: OutputSpec = { format: "text", rules: [{ kind: "maxWords", max: 40, message: "the summary must be at most 40 words" }] };
 
-console.log("== 1. The spec's cases, through the pipeline (exercise 5)");
+console.log("== 1. The spec's cases, through the pipeline");
 const twelve = "one two three four five six seven eight nine ten eleven twelve";
 const noSummary: Record<string, unknown> = { ...GOOD };
 delete noSummary.summary;
@@ -181,7 +180,7 @@ try {
 }
 console.log("");
 
-console.log("== 5. What counts as a word: the eval's judge (scripts/evals/words.ts), the output checks (exercise 5) and the join cleaner (src/stream/join-cleaner.ts:101)");
+console.log("== 5. What counts as a word: the eval's judge (scripts/evals/words.ts), the output checks and the join cleaner (src/stream/join-cleaner.ts:101)");
 console.log("   (checkpoint 2: the judge's count is the written definition; test/fixtures/words.ts holds the shared strings the judge and the checks must count the same way)");
 // The checks don't export a counter: find the smallest maxWords the text passes.
 const outputChecks = (text: string): string => {

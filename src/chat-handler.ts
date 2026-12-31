@@ -23,7 +23,7 @@
  *   than the provider's token-gap limit), the same chain walk runs again over
  *   the targets that can continue it (prefill first), sending what the client
  *   has seen as the start of the new target's reply.
- * - The new target's opening goes through the join cleaner (exercise 3), which
+ * - The new target's opening goes through the join cleaner, which
  *   holds it only until it can decide (at most 64 characters), then cleans it.
  *   The client gets a `failover` chunk, keep-alives while the new target
  *   starts, and one unbroken answer.

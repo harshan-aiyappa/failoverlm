@@ -1,6 +1,6 @@
 /**
  * Builds evals/difficulty.jsonl, the eval set for routing by task difficulty
- * (v1.1, slice D0; Lesson 10): about 200 items, every one with an exact answer.
+ * (v1.1, slice D0; design note 10): about 200 items, every one with an exact answer.
  *
  *   node scripts/difficulty-set.ts --gsm8k <path to GSM8K's test.jsonl>
  *

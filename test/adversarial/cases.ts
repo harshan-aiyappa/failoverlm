@@ -1,5 +1,5 @@
 /**
- * 20 of the 30 adversarial cases (the first 10 are exercise 6, in yours.ts).
+ * 20 of the 30 adversarial cases (the other 10 are in yours.ts).
  * Every value is made up; the personal data uses example.com and test numbers.
  */
 import type { AdversarialCase } from "./case.ts";

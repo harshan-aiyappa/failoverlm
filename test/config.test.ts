@@ -75,10 +75,10 @@ describe("config", () => {
     );
     // The example names the model that answered on the fresh-clone check: gemini-flash-latest answered 0 of 14
     // calls there and gemini-flash-lite-latest answered (21 Dec, docs/measurements/2026-12-21-fresh-clone.md;
-    // switched on Harshan's call, 22 Dec).
+    // switched on 22 Dec).
     assert.equal(resolveRoute(config, "gemini-free")?.targets[0]?.model, "gemini-flash-lite-latest");
     // Free-tier Gemini sent its first bytes after 31 to 42 s (14 Dec, docs/measurements/2026-12-14-gemini.md),
-    // so the example gives that provider 60 s and the route 120 s (Harshan, 14 Dec). Its own settings only:
+    // so the example gives that provider 60 s and the route 120 s (14 Dec). Its own settings only:
     assert.equal(config.providers.gemini?.firstTokenTimeoutMs, 60_000);
     assert.equal(config.providers.ollama?.firstTokenTimeoutMs, 30_000);
     assert.equal(resolveRoute(config, "gemini-free")?.deadlineMs, 120_000);

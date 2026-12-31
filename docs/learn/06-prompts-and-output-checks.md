@@ -70,14 +70,14 @@ changelog: First version.
 
 - **Immutable once released.** A change is a new file (`v2.yaml`), never an edit. Routes pin
   `ticket-triage@1`; a canary sends 10% to `@2`; rollback is repointing.
-- **Every ledger row records `prompt_id` and `prompt_version`** (Lesson 5), so cost, failures and
+- **Every ledger row records `prompt_id` and `prompt_version`** (design note 5), so cost, failures and
   quality can be compared per version.
 - **A version ships only after it is compared with the current one on the test set.** That's the
   `NUMBERS.md` item "a prompt with two versions whose behaviour can be compared side by side".
-- **Static text first, variables last,** so providers can cache the shared prefix (Lesson 2: a
+- **Static text first, variables last,** so providers can cache the shared prefix (design note 2: a
   repeated 1,662-token prefix took 73 ms instead of 7.8 s).
 - **Variables are declared.** A missing variable is an error, not an empty string. User text goes
-  inside a delimited block (Lesson 7 covers injection).
+  inside a delimited block (design note 7 covers injection).
 - **Files in git, not a database,** while engineers are the only editors. A prompt service with an
   editing UI earns its place when non-engineers own prompts.
 
@@ -85,10 +85,10 @@ changelog: First version.
 
 In order, cheapest first:
 
-1. **Did it finish?** Terminal event and finish reason (Lesson 2). `length` → truncated.
+1. **Did it finish?** Terminal event and finish reason (design note 2). `length` → truncated.
 2. **Empty?** Whitespace only counts as empty.
 3. **Cheap deterministic fix:** take the outermost `{…}` (first `{` to last `}`), which also covers code
-   fences; if that doesn't parse, repair. Counted, so a rise shows up. (Decided 11 Dec 2026, exercise 5:
+   fences; if that doesn't parse, repair. Counted, so a rise shows up. (Decided 11 Dec 2026, the output checks:
    a fix may make a reply parse, never choose between two answers.)
 4. **Shape:** parse, then validate against the schema (types, enums, required keys, no extras).
 5. **Rules:** deterministic checks across fields. Example: `wants_refund: true` requires
@@ -98,9 +98,9 @@ In order, cheapest first:
 7. **One repair attempt:** send the validator's exact errors back (2 of 2 fixed above). Then the
    next model in the chain, or an honest error. One attempt, because repair loops cost tokens and
    rarely converge.
-8. **Sampled quality review,** asynchronous and never blocking in v1 (Lesson 8).
+8. **Sampled quality review,** asynchronous and never blocking in v1 (design note 8).
 
-Structured outputs are **never streamed to the caller** (Lesson 4): they're buffered, checked,
+Structured outputs are **never streamed to the caller** (design note 4): they're buffered, checked,
 then returned.
 
 **Schema-constrained output is a declared capability per target,** like prefill. Hosted APIs
@@ -108,25 +108,3 @@ offer it for some models, not all. Where it's missing, steps 3–7 do the work.
 
 **Watch per prompt version and model:** cheap-fix rate, repair rate, repair success, invalid
 after repair, and accuracy on the test set. Regressions show up here first.
-
-## Questions I should be able to answer
-
-1. Schema-constrained output was 12/12 valid and 11/12 right. What does a schema guarantee, and what doesn't it?
-2. v2 "fixed" a rule and broke a different field. What process catches that before release?
-3. Why did `can_use_product` do so much worse than `product_unusable`?
-4. A ticket comes back `("account", "low", wants_refund: true)`. Which deterministic rule flags it, and what happens next?
-5. Why are prompts immutable files referenced as `id@version` instead of rows you edit?
-
-## Exercise (mine to write)
-
-The output-check pipeline as one function: `(raw text, schema, rules) → ok(value) | repair(errors) | fail`.
-Fixtures come from today's runs: `"true"` as a string, a fenced JSON block, a summary over 12 words,
-and the refund-means-billing rule. Each check has its own test.
-
-**Where it lives (given 11 Dec 2026, yours once explained back):** `src/checks/output-checks.ts`,
-the five stages with the four calls made that day; the types are in `src/checks/types.ts` and the
-schema validator in `src/checks/schema.ts`. The prompt runner calls it and does the one repair. The
-spec is `test/output-checks.test.ts`: the 20 spec cases (16 were `todo` under the placeholder) and
-11 tests for the calls the spec left open. Stop 13 (`node scripts/walkthrough/stop13.ts`) runs it
-through the gateway. The before and after: `npm run eval:prompts`, the "invalid output returned"
-column.

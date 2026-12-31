@@ -1,7 +1,7 @@
 /**
  * Holds back the unfinished last word of an answer, so that if the provider
  * dies, what the caller has seen ends on a word boundary and the next provider
- * continues from a whole word (Lesson 4: prefill at a word boundary joined
+ * continues from a whole word (design note 4: prefill at a word boundary joined
  * cleanly 6 of 6 times; mid-word, 1 of 2).
  *
  * Text goes out up to the last whitespace; the whitespace and the word after it

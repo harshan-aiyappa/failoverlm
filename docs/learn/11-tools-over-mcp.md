@@ -1,12 +1,10 @@
 # 11 · Tools over MCP
 
-v1.1, part 3. Lessons 1 to 10 are about callers that speak HTTP to `/v1/chat/completions` or
+v1.1, part 3. Design notes 1 to 10 are about callers that speak HTTP to `/v1/chat/completions` or
 `/v1/prompts/run`. This note is about a second kind of caller: an MCP client, the part of an AI app that
 finds tools on servers and calls them on a model's behalf. FailoverLM becomes one of those servers, and its
 tools are thin views over what the gateway already does. Written before the code (slice M0). The decisions
-behind it (10 to 16) were closed on 29 Dec 2026, all as proposed ([`DECISIONS.md`](../../DECISIONS.md));
-the full design is [`docs/design/v1.1-difficulty-and-mcp.md`](../design/v1.1-difficulty-and-mcp.md),
-part 2.
+behind it (10 to 16) were closed on 29 Dec 2026, all as proposed ([`DECISIONS.md`](../../DECISIONS.md)).
 
 ## The problem
 
@@ -75,7 +73,7 @@ The client's model chooses a tool and writes its arguments. Nothing it writes ca
   refused by the strict input schema.
 - **The route must be one of the key's routes.** The same 404 rules as HTTP apply, naming only the key's own routes.
 - **Unknown fields are refused,** so arguments can't smuggle `targets`, `tenant` or a retired prompt version.
-- **One function makes the call.** `authorizeToolCall` (the exercise below) turns key, tool and arguments into
+- **One function makes the call.** `authorizeToolCall` turns key, tool and arguments into
   `{ tool, route, tenant, feature, promptVersion }` or a refusal. It is pure and uses no model.
 
 That's "determinism owns authority" for agent-style callers. The model proposes; config and keys decide.
@@ -140,33 +138,6 @@ That's "determinism owns authority" for agent-style callers. The model proposes;
 - App code: call `/v1/chat/completions` directly. It streams, and MCP adds nothing there.
 - Per-user permissions inside one tenant: keys are per tenant here. That needs OAuth and grants (later).
 - Running other people's tools: that's option C, out of scope.
-
-## Questions I should be able to answer
-
-1. Why is a stateless revision of MCP a good fit for a gateway that runs as several processes?
-2. A client calls `budget_status` with `{"tenant": "acme"}`. What happens, and why does the tool take no
-   tenant at all?
-3. Why does the stdio bridge forward to the HTTP gateway instead of calling the chat handler itself?
-4. The spec says an HTTP server *should* use OAuth 2.1. What do we give up by using tenant keys, and what
-   does a leaked key let someone do?
-5. A prompt file's schema changes in a reviewed pull request. What stops a client from silently getting a
-   different tool, and what does the client see?
-6. Why is an exhausted budget an `isError: true` result rather than a JSON-RPC error?
-7. Option D would let the gateway run tool loops itself. Which rule from Lesson 7 does it break?
-
-## Exercise (mine to write)
-
-`authorizeToolCall(key, toolName, args, config, prompts)`, in `src/mcp/authorize.ts` during slice M3.
-It returns `{ tool, route, tenant, feature, promptVersion }` or `{ error, code }`. It is pure, with no
-network, clock or model:
-
-- the tool is enabled in config and in the key's tool list (none means all);
-- the route is one of the key's routes;
-- the tenant is the key's, whatever the arguments say;
-- `feature` matches the feature-name rule;
-- retired prompt versions and unknown fields are refused.
-
-Tests cover each refusal, plus one case per smuggling attempt above.
 
 ## Sources
 

@@ -1,6 +1,6 @@
 /**
  * Money for one gateway: reserve an attempt's worst case before it is sent,
- * then record and settle what it really cost (ADR 0004, Lesson 5).
+ * then record and settle what it really cost (ADR 0004, design note 5).
  *
  *   reserve ─► call ─► ledger row ─► settle      (an attempt that answered)
  *   reserve ─► call fails before any text ─► release   (no row: assumed free)

@@ -2,7 +2,7 @@
  * POST /v1/prompts/run end to end: a client → the gateway → the fake provider.
  * The output checks are injected (a scripted list of results), so these tests
  * cover the runner's orchestration: one repair at most, honest errors, usage,
- * the ledger. The checks themselves are exercise 5 (output-checks.test.ts).
+ * the ledger. The checks themselves are the output checks (output-checks.test.ts).
  */
 import assert from "node:assert/strict";
 import { once } from "node:events";

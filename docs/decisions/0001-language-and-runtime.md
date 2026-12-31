@@ -40,8 +40,7 @@ providers quickly, a LiteLLM proxy can sit *behind* it as one more provider.
 
 ## Decision
 
-**A: TypeScript, a library plus a thin HTTP service.** Decided 2026-12-08 at gate G1
-(`docs/learn/09-build-plan.md`).
+**A: TypeScript, a library plus a thin HTTP service.** Decided 2026-12-08.
 
 How it runs:
 

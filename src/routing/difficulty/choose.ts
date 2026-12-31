@@ -38,7 +38,7 @@ export function chooseTier(difficulty: ResolvedDifficulty, text: string, preset?
   const started = performance.now();
   const { score } = heuristicScore(text);
   const scorerMs = Math.round((performance.now() - started) * 1000) / 1000;
-  // Strong at or above the threshold. In D2 the exercise's decideTier makes this call.
+  // Strong at or above the threshold. In v1.2 decideTier makes this call.
   const tier: Tier = score >= difficulty.threshold ? "strong" : "fast";
   return { tier, route: difficulty[tier], scorer: "heuristic", difficulty: score, scorerMs };
 }

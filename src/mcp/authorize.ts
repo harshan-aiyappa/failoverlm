@@ -1,5 +1,5 @@
 /**
- * Exercise M3 (v1.1, ADR 0011 decision 7): authority over MCP tool calls, in
+ * ADR 0011 decision 7 (v1.1): authority over MCP tool calls, in
  * one pure function. "Determinism owns authority": what a caller may do is
  * decided here, from the key and the config, never from what the arguments,
  * the client or a model say.
@@ -11,7 +11,7 @@
  * and its spec calls it directly with hostile arguments.
  *
  * The spec is test/mcp-authorize.test.ts: its cases are marked `todo` until
- * they pass; then set `EXERCISE` to {} there.
+ * they pass; then set `PENDING` to {} there.
  *
  * Grant { ok: true, tool, route?, tenant, feature, promptVersion? }, or refuse
  * with { ok: false, code, error, status }: the code, status and message the
@@ -39,7 +39,7 @@
  *    tool serves the pin (or its canary).
  * Pure: no I/O, no clock, no randomness, and the arguments are never changed.
  *
- * PLACEHOLDER until the exercise is done: it grants every call the SDK let
+ * PLACEHOLDER until this is written: it grants every call the SDK let
  * through, with the route, feature and version taken from the arguments as
  * they are. The tools still check the route, the tenant's budget and the
  * version themselves, as M2 did, so nothing is weaker than before; what is
@@ -72,7 +72,7 @@ export interface ToolRefusal {
 
 export type ToolDecision = ToolGrant | ToolRefusal;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the placeholder ignores config and prompts; the exercise needs both
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the placeholder ignores config and prompts; the real function needs both
 export function authorizeToolCall(caller: Caller, tool: string, args: Readonly<Record<string, unknown>>, config: GatewayConfig, prompts: PromptRegistry | undefined): ToolDecision {
   // PLACEHOLDER (see above).
   return {

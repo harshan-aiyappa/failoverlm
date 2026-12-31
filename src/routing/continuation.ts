@@ -4,7 +4,7 @@
  * The chain that continues an answer isn't the chain that starts it. Targets
  * that already failed in this request are left out, targets marked "none" never
  * continue, and prefill targets go first because their joins were clean in
- * testing (Lesson 4: 6 of 6, against 0 of 6 by instruction before cleaning).
+ * testing (design note 4: 6 of 6, against 0 of 6 by instruction before cleaning).
  * Otherwise the route's order holds.
  *
  * What the caller has seen is part of the continuing target's input, so it is

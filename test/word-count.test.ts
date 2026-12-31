@@ -1,6 +1,6 @@
 /**
  * The eval judge's word count against the shared strings (test/fixtures/words.ts). The output
- * checks are held to the same strings in test/output-checks.test.ts (exercise 5).
+ * checks are held to the same strings in test/output-checks.test.ts (the output checks).
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

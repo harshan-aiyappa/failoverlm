@@ -299,7 +299,7 @@ html[data-motion="reduce"] ::after {
 }
 
 /* ---------- scrollbars ----------
- * Vertical scrollbars are hidden (Harshan's call, 22 Dec): pages and panels still scroll by wheel,
+ * Vertical scrollbars are hidden (22 Dec): pages and panels still scroll by wheel,
  * trackpad, touch and keyboard. Tables that scroll sideways keep their bar, so the cue isn't lost. */
 @utility no-scrollbar {
   scrollbar-width: none;

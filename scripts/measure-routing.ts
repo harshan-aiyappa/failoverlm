@@ -1,5 +1,5 @@
 /**
- * The per-tier table for routing by task difficulty (v1.1, slice D0; Lesson 10):
+ * The per-tier table for routing by task difficulty (v1.1, slice D0; design note 10):
  * every item of evals/difficulty.jsonl answered once by the fast tier and once
  * by the strong tier, through the real gateway, scored exactly (no judge).
  *
@@ -304,7 +304,7 @@ lines.push(
   "",
   `Right only with fast: ${onlyFast.length} (${onlyFast.map((item) => item.id).join(", ") || "none"}). Right only with strong: ${onlyStrong.length} (${onlyStrong.map((item) => item.id).join(", ") || "none"}). Exact McNemar test: p = ${mcnemar(onlyFast.length, onlyStrong.length).toFixed(4)}.`,
   "",
-  "A real scorer lands between all-fast and the oracle. The quality target (Lesson 10) is measured against all-strong on the held-out items, once a scorer exists (slices D1 and D2).",
+  "A real scorer lands between all-fast and the oracle. The quality target (design note 10) is measured against all-strong on the held-out items, once a scorer exists (slices D1 and D2).",
 );
 
 lines.push("", "## Every item", "", "| Item | Set | Kind | Fast | Strong | Fast tokens, time | Strong tokens, time |", "|---|---|---|---|---|---|---|");

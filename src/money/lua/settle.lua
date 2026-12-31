@@ -1,6 +1,6 @@
 -- Settle a hold: release it, and add what the attempt really spent.
 --
--- Exercise 4 (S4), with reserve.lua. The spec is test/budget-holds.test.ts.
+-- Works with reserve.lua. The spec is test/budget-holds.test.ts.
 --
 -- KEYS[i]  the same budget hashes the hold was reserved against
 -- ARGV[1]  hold id
@@ -17,7 +17,7 @@
 -- marker that lives as long as the day. A hold that is neither open nor
 -- marked (swept, offline, lost in a restart) adds the spend and is marked.
 --
--- Exercise 4, given 14 Dec 2026. Each scope decides on its own, from what it
+-- Each scope decides on its own, from what it
 -- stores, in one of three cases:
 --
 --   open     (in ':exp')         release the stored amount, add the spend, mark

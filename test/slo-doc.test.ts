@@ -1,5 +1,5 @@
 /**
- * Exercise 7: docs/slo.md is a design document, so this only checks its shape: every section has
+ * docs/slo.md is a design document, so this only checks its shape: every section has
  * something in it, and the six panels it names are on the provisioned dashboard. Whether the
  * arguments hold is for review, not a test.
  */
@@ -7,11 +7,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-const EXERCISE = {};
 const SECTIONS = ["The SLI", "The SLO, and why that number", "The error budget", "Burn-rate alerts", "The first six panels"];
 
-describe("docs/slo.md (exercise 7)", () => {
-  it("fills in every section", EXERCISE, async () => {
+describe("docs/slo.md", () => {
+  it("fills in every section", async () => {
     const doc = await readFile(new URL("../docs/slo.md", import.meta.url), "utf8");
     for (const [i, section] of SECTIONS.entries()) {
       const start = doc.indexOf(`## ${section}`);
@@ -22,7 +21,7 @@ describe("docs/slo.md (exercise 7)", () => {
     }
   });
 
-  it("names six panels that are on the dashboard, each as a ### heading with its question", EXERCISE, async () => {
+  it("names six panels that are on the dashboard, each as a ### heading with its question", async () => {
     const doc = await readFile(new URL("../docs/slo.md", import.meta.url), "utf8");
     const dashboard = JSON.parse(await readFile(new URL("../observability/dashboards/failoverlm.json", import.meta.url), "utf8")) as { panels: { title: string; type: string }[] };
     const titles = new Set(dashboard.panels.filter((panel) => panel.type !== "row").map((panel) => panel.title));

@@ -1,7 +1,7 @@
 /**
  * The 40 synthetic helpdesk tasks in the difficulty eval set (v1.1, slice D0).
  *
- * Four topics, five easy and five hard tasks in each: Lesson 10 measured that
+ * Four topics, five easy and five hard tasks in each: design note 10 measured that
  * embeddings group requests by topic first, so a kNN index only separates easy
  * from hard if every topic has both. Easy means one lookup or one operation;
  * hard means several steps, usually with a rule that's easy to miss.

@@ -16,8 +16,7 @@
  * the target's health and must not be recorded here at all (the chain
  * decides that, not the breaker).
  *
- * Exercise 2 (S2): implement createCircuitBreaker so `npm test` passes
- * test/circuit-breaker.test.ts. That file is the spec.
+ * The spec is test/circuit-breaker.test.ts.
  */
 
 export type BreakerState = "closed" | "open" | "half_open";

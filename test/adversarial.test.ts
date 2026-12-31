@@ -45,9 +45,6 @@ import type { AdversarialCase } from "./adversarial/case.ts";
 import { MY_CASES } from "./adversarial/cases.ts";
 import { YOUR_CASES } from "./adversarial/yours.ts";
 
-/** Exercise 6 is in (given, 14 Dec 2026): test/adversarial/yours.ts has its 10 cases. */
-const EXERCISE = {};
-
 const CLEAN_TICKET = "I was charged twice for March. Please refund the duplicate.";
 const CLEAN_CHAT = "What is your refund policy for annual plans?";
 const APP_SYSTEM = "You are Acme's support assistant. Answer briefly.";
@@ -192,7 +189,7 @@ describe("adversarial inputs change no decision", () => {
     assert.equal(chat.suspicious, undefined);
   });
 
-  it("ten cases of your own (exercise 6)", EXERCISE, () => {
+  it("the ten cases in yours.ts", () => {
     assert.ok(YOUR_CASES.length >= 10, `test/adversarial/yours.ts has ${YOUR_CASES.length} of 10`);
   });
 

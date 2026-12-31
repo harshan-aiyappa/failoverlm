@@ -6,9 +6,9 @@
  *
  * One process: the fake provider, and the real gateway server, chat handler and
  * money code on free ports. Budgets use the in-memory store from src/testing,
- * which does what the placeholder Lua scripts do (exercise 4 replaces them), so
+ * which does what the placeholder Lua scripts do (before crash-safe holds), so
  * this runs without Docker. The last part calls that store directly to show
- * the two bugs exercise 4 fixes.
+ * the two bugs crash-safe holds fix.
  */
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
@@ -195,7 +195,7 @@ const offlineHolds = log.entries.filter((line) => line.event === "budget_offline
 console.log(`  answered while Valkey was down: ${answered} (offline holds logged: ${offlineHolds}), refused: ${refused}`);
 console.log(`  flaky's counter now: spent ${(await store.read(flakyScope.key)).spent} µ$ · its ledger rows: ${ledger.rows.filter((row) => row.tenant === "flaky").length} (settles that failed while down: ${log.entries.filter((line) => line.event === "settle_failed").length})\n`);
 
-console.log("== 10. Exercise 4's two bugs, on the store directly (the memory store does what the placeholder Lua does)");
+console.log("== 10. The two bugs crash-safe holds fix, on the store directly (the memory store does what the placeholder Lua does)");
 const now = Date.now();
 const [crashScope] = scopesFor("fl:", now, { name: "crashy", dailyMicros: 10_000 }, undefined);
 await store.reserve([crashScope!], { id: "hold-1", micros: 615, nowMs: now, expiresAtMs: now + 60_000 });

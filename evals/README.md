@@ -39,7 +39,7 @@ show frustration, anger or disappointment or make demands, `positive` when they 
 (even alongside a calm problem report), `neutral` for matter-of-fact reports, questions and
 requests, however serious.
 
-**The labels are a judgement too** (Lesson 6). Where a ticket could fairly be labelled two ways,
+**The labels are a judgement too** (design note 6). Where a ticket could fairly be labelled two ways,
 the disagreement is a finding about the ticket or the rules, not only about the model. A label
 change is a reviewed change to this file, never an edit to make a number look better.
 
@@ -57,7 +57,7 @@ so the change costs each version 2 tickets and moves neither against the other.
 ## What counts as a word
 
 The `maxWords` rules count words, and three pieces of code count them: the eval's judge
-(`scripts/evals/words.ts`), the output checks (exercise 5) and the join cleaner. The definition,
+(`scripts/evals/words.ts`), the output checks and the join cleaner. The definition,
 taken from the judge at checkpoint 2:
 
 > A word is a run of characters between whitespace, as JavaScript's `\s` defines it (tabs, new
@@ -67,7 +67,7 @@ taken from the judge at checkpoint 2:
 > spaces (Chinese, Japanese, Thai) is one word per unbroken run.
 
 `test/fixtures/words.ts` holds the strings and counts that pin this down; the judge's test and
-exercise 5's test both read them. Changing the definition means changing that file and all three
+the output-check tests both read them. Changing the definition means changing that file and all three
 counters together. The judge and the checks still share no code (the judge must not inherit the
 checks' bugs); only the written definition and the test strings are shared.
 

@@ -1,15 +1,15 @@
 # ADR 0005: Prompts as locked files, output checked before the caller sees it
 
-- **Status:** Accepted, 2026-12-14 (Harshan): built, tested and measured. 0 of 360 invalid outputs
-  returned with exercise 5's checks; 3 of 3 prompt changes compared before a pin moved. Proposed
-  2026-12-09; amended at checkpoint 2 and with exercise 5.
+- **Status:** Accepted, 2026-12-14: built, tested and measured. 0 of 360 invalid outputs
+  returned with the full output checks; 3 of 3 prompt changes compared before a pin moved. Proposed
+  2026-12-09; amended at checkpoint 2 and with the output checks.
 - **Decides:** where prompts live and how they change, how a caller runs one, and what happens to
   a model's output before anyone acts on it. The measurements behind it are in
   [`docs/learn/06-prompts-and-output-checks.md`](../learn/06-prompts-and-output-checks.md).
 
 ## Context
 
-Lesson 6 measured two things on mistral: a schema guarantees shape, not truth (12/12 valid, 11/12
+Design note 6 measured two things on mistral: a schema guarantees shape, not truth (12/12 valid, 11/12
 right), and every prompt change has side effects (v2 "fixed" one ticket and broke another field).
 So prompts need versions that can be compared on a fixed set before they ship, and output needs
 checks that don't trust the model.
@@ -22,11 +22,11 @@ checks that don't trust the model.
 | 2 | **Released versions are frozen by hash** (`prompts/prompts.lock.json`). A changed released file stops the gateway; a change is a new version. `npm run prompts:lock` releases, never rewrites. | "v1" has to mean the same text in every ledger row and every comparison. | A typo fix is a new version. |
 | 3 | **Which version serves is a pin in config,** with an optional canary share; a request may name an exact version (`id@N`). | Shipping and rolling back are config changes, separate from writing a version. | — |
 | 4 | **One endpoint, `POST /v1/prompts/run`,** for every task type (summarise, extract, classify): prompt, route, variables in; the checked value out. It runs through the same chain as chat: failover, budgets, ledger. | One interface for callers; every reliability and money rule applies to prompt runs for free. | Not OpenAI-compatible: callers use plain HTTP, not an OpenAI client. |
-| 5 | **Never streamed.** The whole output is checked before the caller sees any of it. | A check can't take back text the caller already has (Lesson 4). | Time to first token is the whole answer. |
-| 6 | **The checks, cheapest first:** finished? → empty? → cheap fix (fence, prose) → schema → rules (exercise 5). Deterministic code only: the model's output is checked, never trusted to check itself. | Lesson 6: every failure seen there is caught by one of these. Determinism owns authority, models own judgement. | Rules are declared in two kinds (`requires`, `maxWords`); anything else is code in the caller. |
-| 7 | **At most one repair,** sending the exact errors back; then an honest 502 (`output_check_failed`). A cut-off answer is not repaired (`output_truncated`). | Lesson 6: one repair fixed 2 of 2; loops cost tokens and rarely converge. | A second repair might sometimes have worked. |
-| 8 | **System text has no variables; user text holds them, each declared and used.** A missing or unknown variable is a 400, never an empty string. | A static prefix is cacheable (Lesson 2: 73 ms instead of 7.8 s); silent empty strings are how prompts break quietly. | — |
-| 9 | **Every ledger row records `prompt_id` and `prompt_version`.** | Cost, failures and quality compared per version (Lesson 5's schema had the columns waiting). | — |
+| 5 | **Never streamed.** The whole output is checked before the caller sees any of it. | A check can't take back text the caller already has (design note 4). | Time to first token is the whole answer. |
+| 6 | **The checks, cheapest first:** finished? → empty? → cheap fix (fence, prose) → schema → rules (the output checks). Deterministic code only: the model's output is checked, never trusted to check itself. | Design note 6: every failure seen there is caught by one of these. Determinism owns authority, models own judgement. | Rules are declared in two kinds (`requires`, `maxWords`); anything else is code in the caller. |
+| 7 | **At most one repair,** sending the exact errors back; then an honest 502 (`output_check_failed`). A cut-off answer is not repaired (`output_truncated`). | Design note 6: one repair fixed 2 of 2; loops cost tokens and rarely converge. | A second repair might sometimes have worked. |
+| 8 | **System text has no variables; user text holds them, each declared and used.** A missing or unknown variable is a 400, never an empty string. | A static prefix is cacheable (design note 2: 73 ms instead of 7.8 s); silent empty strings are how prompts break quietly. | — |
+| 9 | **Every ledger row records `prompt_id` and `prompt_version`.** | Cost, failures and quality compared per version (design note 5's schema had the columns waiting). | — |
 | 10 | **A version is compared with the current one on a fixed, labelled test set** (`evals/`, `npm run eval:prompts`) before its pin moves: accuracy with confidence intervals, and case by case, **on every model its routes can serve it on** (amended 11 Dec 2026). | A version that moves the error elsewhere looks like a fix on a handful of examples; a version checked on one model says nothing about the model behind it in the chain. | 60 cases show direction, not proof. |
 
 ## Consequences
@@ -72,7 +72,7 @@ Decided after the walkthrough of S5 and the evaluation (Stops 12, 13 and 16), an
    that isn't a string. Each would have turned every answer that triggers the rule into a 502.
 9. **One written definition of a word** (`evals/README.md`) and shared test strings
    (`test/fixtures/words.ts`). The eval's judge and the checks stay separate code, so a bug in one
-   shows against the other; exercise 5 has a to-do that counts the shared strings.
+   shows against the other; the output-check tests have a to-do that counts the shared strings.
 10. **The 502 keeps quoting the model's output** after a failed repair (decision 7): the caller
     needs it to see what went wrong. Logs and spans keep only a count.
 11. **Checks run on the model's own text,** placeholders and all, and the caller's values are put
@@ -99,12 +99,12 @@ Decided after the walkthrough of S5 and the evaluation (Stops 12, 13 and 16), an
 the versions has been run on the models behind mistral in the routes that serve them. On the 60
 tickets (11 Dec, run twice, the same verdicts) the lead is gone: v2 leads on the 40 it was written
 against (29 vs 23) and trails on the 20 held out (9 vs 13; p = 0.79 over all 60). Three of its
-held-out misses are bare strings with the right label, which exercise 5's schema check would repair.
-With exercise 5's checks (11 Dec) it did: all five bare strings were repaired, and the three with the
+held-out misses are bare strings with the right label, which the schema check would repair.
+With the full output checks (11 Dec) it did: all five bare strings were repaired, and the three with the
 right label count. v2 is 41/60 against v1's 36/60 (+8 / −3, p = 0.23), 12 vs 13 held out. Still no
 proof, so the pins stay.
 
-**Exercise 5 (given 11 Dec 2026):** the five stages in the order above, with four calls the spec
+**The output checks (11 Dec 2026):** the five stages in the order above, with four calls the spec
 left open: the cheap fix takes the outermost braces and fails closed (two objects, or a stray `}`,
 end in a repair); no separate fence step; whitespace around clean JSON isn't a fix; a rule whose
 condition field is missing doesn't apply, and a missing value it requires breaks it. Measured on
@@ -113,5 +113,3 @@ failed checks; 0 cheap fixes. One repair moved a field it wasn't asked about: t0
 fixed (`account` → `billing`) and its priority went `medium` → `high`, so the reply is valid and
 still wrong. Checks prove a reply is well-formed, not right; that's the eval's job.
 [Record](../measurements/2026-12-11-prompts-mistral-checks.md).
-
-(Until 14 Dec 2026 this record waited on the explain-back of exercise 5. That moved to the study phase, and the record was accepted.)

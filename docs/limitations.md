@@ -1,13 +1,13 @@
 # Limitations
 
-What v1.0.0 doesn't do, doesn't promise, or wasn't measured on, and the same for v1.1 (built on a branch, not
-released yet; its own section is below). Each line points to the record or decision it comes from. **Production-ready is not claimed for any part.**
+What v1.0.0 doesn't do, doesn't promise, or wasn't measured on, and the same for v1.1 (its own
+section is below). Each line points to the record or decision it comes from. **Production-ready is not claimed for any part.**
 
 ## How far the evidence goes
 
 - **No production traffic.** v1 runs locally (`docker compose`) and every number comes from one Apple M4 on
-  loopback, with the load generator on the same machine. Evidence level: Project
-  ([checklist](../COMPLETION_CHECKLIST.md)).
+  loopback, with the load generator on the same machine. Treat it as a
+  project, not as a service proven in production.
 - **The reliability, money and security numbers are against the fake provider,** which fails on command:
   real providers can't be made to fail 2,700 times in known ways. Real failures (a 401, 503s, a first-token
   timeout) failed over the same way on a handful of requests in the fresh-clone check
@@ -111,7 +111,7 @@ released yet; its own section is below). Each line points to the record or decis
   ([SLO](slo.md)).
 - **The SLO (99.5% good over 30 days) has never met real traffic.**
 
-## v1.1 (not released yet)
+## v1.1
 
 - **The difficulty scorer misses its target.** On the 90 held-out items the heuristic at threshold 0.5 kept 83%
   of all-strong's right answers with half the requests on strong; the target is 95%. It sent none of the 60

@@ -16,8 +16,8 @@
  * SLI comes from it, or from `ask`, which knows it exactly: only tools/call
  * counts (ADR 0011, Consequences).
  *
- * Every tools/call passes authorizeToolCall (src/mcp/authorize.ts, the
- * exercise) before its tool runs, and the tool uses what it granted: the
+ * Every tools/call passes authorizeToolCall (src/mcp/authorize.ts)
+ * before its tool runs, and the tool uses what it granted: the
  * route, the feature, the prompt version. A grant for another tenant than the
  * server's is refused outright.
  *

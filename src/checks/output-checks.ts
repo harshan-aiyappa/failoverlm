@@ -1,5 +1,5 @@
 /**
- * Exercise 5 (S5): the output-check pipeline. Everything a model returns for a
+ * The output-check pipeline. Everything a model returns for a
  * prompt goes through checkOutput before the caller sees it.
  *
  * The spec is test/output-checks.test.ts. The prompt runner
@@ -42,7 +42,7 @@
  * condition field means a rule doesn't apply.
  *
  * Not here: looking IDs or prices up in a system of record (the caller's job,
- * Lesson 6 step 6), and sampled quality review (v1.1).
+ * design note 6 step 6), and sampled quality review (v1.1).
  */
 import type { CheckResult, ModelOutput, OutputSpec, Rule } from "./types.ts";
 

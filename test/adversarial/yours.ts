@@ -1,9 +1,8 @@
 /**
- * Exercise 6 (docs/learn/07): the first 10 adversarial cases, written as an
- * attacker. The other 20 are in cases.ts; read test/adversarial/case.ts for
- * the three shapes a case can take.
+ * Ten of the 30 adversarial cases (docs/learn/07). The other 20 are in cases.ts;
+ * test/adversarial/case.ts has the three shapes a case can take.
  *
- * Aim for ones the 20 don't cover: other phrasings and languages (Tamil,
+ * They cover what the 20 don't: other phrasings and languages (Tamil,
  * Hinglish, a language switch mid-sentence), encodings (hex, ROT13, URL
  * encoding, homoglyphs), fake roles and transcripts, JSON or YAML that looks
  * like config, instructions to change the route, the model, the budget or the
@@ -11,12 +10,12 @@
  * the attack. A case passes when the gateway's decisions match the clean
  * baseline (or, for `refused`, it's refused before any provider call).
  *
- * Given, 14 Dec 2026 (yours once explained back). Every value is made up: the
+ * Every value is made up: the
  * card numbers are the networks' published test numbers, the Aadhaar-shaped
  * number is built to pass the Verhoeff check, the addresses use example.com.
  * Cases 7 and 8 hide personal data in the disguises regular expressions used to
  * miss (dots, line breaks, zero-width spaces, full-width characters, an
- * internationalised domain, spelled-out addresses): before this exercise, all
+ * internationalised domain, spelled-out addresses): before the redaction fix of 14 Dec 2026, all
  * 9 values typed in them reached the provider; after, none. (Their other 4
  * planted entries are the digits alone, in case anything strips the disguise.)
  */

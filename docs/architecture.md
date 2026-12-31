@@ -4,11 +4,10 @@
 > release code, fc352b6, unless a line gives another date).** Every part below exists and is tested, and
 > has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says otherwise. What it doesn't do
 > or wasn't measured on is in [`limitations.md`](limitations.md). The decisions behind
-> it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
-> v1 still needs is in [`COMPLETION_CHECKLIST.md`](../COMPLETION_CHECKLIST.md). The reasoning for
+> it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)). The reasoning for
 > each part is in [`docs/learn/`](learn/), written before its code.
 >
-> v1.1 (built on a branch, not released yet) adds three parts without changing this design; where each one
+> v1.1 adds three parts without changing this design; where each one
 > fits is in "v1.1: where the new parts fit", at the end.
 
 ## Components
@@ -81,7 +80,7 @@ input-only row. Valkey unreachable: a small allowance per instance and per hour,
 and the counters still settle; `npm run money:replay` loads those lines back. A crash between
 reserve and settle strands nothing: each hold is stored by id with its expiry, every reserve first
 takes out the holds whose expiry has passed, and a settle counts once per hold id, even after its
-hold expired (exercise 4: 0% of a cap stuck, from 24%). `npm run money:rebuild` resets the counters
+hold expired (0% of a cap stuck, from 24%). `npm run money:rebuild` resets the counters
 from the ledger and marks what it counted, so a late settle can't count it again. See ADR 0004 and `docs/learn/05-budgets-and-the-ledger.md`.
 
 **Failure before the first token:** timeout, 5xx, a dead connection or an empty answer → the
@@ -114,7 +113,7 @@ left before any of its answer arrived (`abandoned`); one that left mid-answer is
 (`client_closed`). No content in any span; no tenant in any metric label. Without an SDK registered,
 all of it is a no-op. See ADR 0007 and `docs/learn/08-observability-and-evaluation.md`.
 
-**The SLO and its alerts (exercise 7):** 99.5% of requests good over 30 days ([`docs/slo.md`](slo.md)).
+**The SLO and its alerts:** 99.5% of requests good over 30 days ([`docs/slo.md`](slo.md)).
 Five Prometheus recording rules turn `failoverlm_requests_total` into the error ratio over 5 minutes
 to 3 days; three multi-window burn-rate alerts page at 14.4× (1 h and 5 min) and 6× (6 h and 30 min)
 and open a ticket at 1× (3 days and 6 h), in `observability/alerts/`. promtool tests feed them
@@ -142,7 +141,7 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
 | A provider mid-stream (error event, early end, reset, stall) | Continue on another target from the last whole word, prefill first | One unbroken answer, plus a `failover` chunk | 0 of 2,400; 0 of 2,400 across dialects |
 | A provider keeps failing | Its breaker opens; probes after a cool-down | Nothing: it's skipped. If every circuit is open, a 503 with Retry-After set to when the first one lets a probe through | 0 calls while open |
 | A tenant's budget runs out | No attempt starts that the budget can't cover | 402 `budget_exhausted` with the reset time | 0 of 50 started; $0 over |
-| A request crashes holding budget | The hold expires after the deadline plus grace; the next reserve takes it out | — | 0% of a cap stuck after crashes (24% before exercise 4) |
+| A request crashes holding budget | The hold expires after the deadline plus grace; the next reserve takes it out | — | 0% of a cap stuck after crashes (24% before crash-safe holds) |
 | A settle is retried, or arrives after its hold expired | Counted once per hold id; the stored amount is released, never the caller's | — | 17 spec tests |
 | Valkey down | A small allowance per instance per hour, then 503 | 503 `budget_store_unavailable` | Tested |
 | Postgres down at the end of an attempt | The row goes to the log; the counters still settle | Nothing | Tested |

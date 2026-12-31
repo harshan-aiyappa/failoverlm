@@ -1,14 +1,13 @@
 # ADR 0010: Routing by task difficulty, two tiers chosen before the first token
 
-- **Status:** Proposed, 2026-12-29 (slice D0). Decisions 1 to 9 were made on 29 Dec 2026 (Harshan, all as
-  proposed); 10 and 11 come from what D0 measured and were approved the same day. On 30 Dec 2026 Harshan
-  closed v1.1 with the heuristic scorer: decisions 1 (kNN), 8 (the repair on strong) and 11 (the embedder)
+- **Status:** Proposed, 2026-12-29 (slice D0). Decisions 1 to 9 were made on 29 Dec 2026 (all as
+  proposed); 10 and 11 come from what D0 measured and were approved the same day. On 30 Dec 2026 v1.1 was
+  closed with the heuristic scorer: decisions 1 (kNN), 8 (the repair on strong) and 11 (the embedder)
   move to v1.2 (see "Scope for v1.1"). Becomes Accepted when the rest is built, tested and measured and
-  Harshan approves it.
+  the maintainer approves it.
 - **Decides:** how one route name sends each request to a fast or a strong chain, judged from how hard the
-  request looks, without giving the judgement any authority. The teaching note is
-  [`docs/learn/10-routing-by-difficulty.md`](../learn/10-routing-by-difficulty.md); the full design is
-  [`docs/design/v1.1-difficulty-and-mcp.md`](../design/v1.1-difficulty-and-mcp.md).
+  request looks, without giving the judgement any authority. The design note is
+  [`docs/learn/10-routing-by-difficulty.md`](../learn/10-routing-by-difficulty.md).
 
 ## Context
 
@@ -30,7 +29,7 @@ starts cheap, measures against baselines, and treats "routing didn't pay" as a p
 | 1 | **The scorer is kNN over embeddings of labelled examples, with a heuristic as its fallback.** The score is the similarity-weighted share of the k nearest examples that the fast tier got wrong. An embedder error, a timeout (150 ms) or a wrong dimension scores with the heuristic instead, counted as `heuristic_fallback`. | Learns from our own "did fast get it right" labels at no cost; the fallback means the scorer can never fail a request. | A trained classifier might score better with enough labels; a hosted router needs no labels. Neither is measured here. |
 | 2 | **Two tiers, `fast` and `strong`, each an ordinary route.** A route has `targets` or `difficulty`, never both, and a tier is never itself tiered. | One threshold to defend and test. | Middle tiers. |
 | 3 | **The eval set has exact answers only:** 60 labelled tickets, 100 GSM8K test problems and 40 synthetic helpdesk tasks, split into dev and held out ([`evals/difficulty.jsonl`](../../evals/difficulty.jsonl)). | No judge to calibrate; reproducible on one machine. | Open-ended answers, which a judge would be needed for. |
-| 4 | **No purchase.** Hosted models are measured on a labelled sample only, within the free tiers. | The project's budget is 0 ([build plan](../learn/09-build-plan.md), 8 Dec 2026). | A full hosted per-tier table. |
+| 4 | **No purchase.** Hosted models are measured on a labelled sample only, within the free tiers. | The project's budget is 0. | A full hosted per-tier table. |
 | 5 | **The target, proposed:** held-out quality at least 95% of all-strong's with no more than 50% of requests on strong, and CPT(80%) no more than ⅔ of random's. | Names what "worth it" means before the numbers exist. Revisited with a dated note once the per-tier table is in. | — |
 | 6 | **Callers can't pick the tier** unless their key allows it; then the request header `x-failoverlm-tier` chooses. | Authority stays in config and keys (ADR 0006). | Callers who know better have to name the tier's route instead, if their key has it. |
 | 7 | **Budget pressure keeps skip-then-402.** A strong hold that doesn't fit is skipped like any other; nothing quietly answers with fast instead. | A silent downgrade is a silent quality loss. | Some requests get a 402 where a fast answer might have done. |
@@ -114,10 +113,10 @@ output tokens, thinking included. Records:
   all 6 Hindi and Kannada tickets where mistral got 4.
 - With thinking on, the same tickets took 325 output tokens on average, 16.2 s at p50 and 30.0 s at p95.
 
-**Embedder latency** (warm 19.2 ms at p95, cold about 1 s) is in Lesson 10, "Measured: the latency budget",
+**Embedder latency** (warm 19.2 ms at p95, cold about 1 s) is in design note 10, "Measured: the latency budget",
 and was the basis for decision 11.
 
-**Decided on 30 Dec 2026 (Harshan):** the threshold stays 0.5, as built; thinking-off Qwen3 is not added as
+**Decided on 30 Dec 2026:** the threshold stays 0.5, as built; thinking-off Qwen3 is not added as
 a tier, since on tickets it buys little over mistral; decision 5's target stays as proposed, and v1.1 doesn't
 meet it. The Consequences rule about the default scorer waits for kNN in v1.2.
 
@@ -136,7 +135,7 @@ left open:
   reasoning or code, weighted by reasoning rather than fitted; English words only, so Hindi and Kannada are
   scored on length and numbers. It reads the last user message, or a prompt run's variables (the template is
   the same every time), through a throwaway redactor so it sees placeholders. `score >= threshold` is strong;
-  the exercise's `decideTier` takes over that line in D2.
+  `decideTier` takes over that line in D2.
 - **Records.** Response headers `x-failoverlm-tier` and `x-failoverlm-route`; root-span attributes
   `failoverlm.tier`, `.tier_route`, `.scorer`, `.difficulty`, `.scorer_ms`; the counter
   `failoverlm.route_decisions` by route, tier and scorer; log fields `tieredRoute`, `tier`, `scorer`,
@@ -156,7 +155,7 @@ left open:
 
 ## Scope for v1.1 (30 Dec 2026)
 
-Harshan closed v1.1 with what is built and measured, so the release doesn't wait on the kNN slice:
+v1.1 was closed with what is built and measured, so the release doesn't wait on the kNN slice:
 
 - **Ships in v1.1:** decisions 2 to 7, 9 and 10. The heuristic is the only scorer, at threshold 0.5. The
   console reads tiered routes.

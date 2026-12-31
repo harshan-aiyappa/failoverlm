@@ -1,10 +1,9 @@
 # 10 · Routing by task difficulty
 
-v1.1, part 2. Lessons 3 and 4 cover what happens once a route is chosen. This note adds one decision
+v1.1, part 2. Design notes 3 and 4 cover what happens once a route is chosen. This note adds one decision
 before that: which of two routes, a **fast tier** or a **strong tier**, a request should start on,
 judged from how hard it looks. It was written before the code (slice D0). The 16 design decisions behind it
-were closed on 29 Dec 2026 (all as proposed, [`DECISIONS.md`](../../DECISIONS.md)); the full design is
-[`docs/design/v1.1-difficulty-and-mcp.md`](../design/v1.1-difficulty-and-mcp.md).
+were closed on 29 Dec 2026 (all as proposed, [`DECISIONS.md`](../../DECISIONS.md)).
 
 ## The problem
 
@@ -28,7 +27,7 @@ about the second part.
 | Decided | Before the first token | After the fast answer |
 | Signal | A guess from the request text | A real check on the answer |
 | A miss costs | A hard request answered by fast: silent quality loss | Strong waits behind fast: an escalated request takes twice as long |
-| Fits | Streamed chat: nothing can be checked before the stream starts | Prompt runs: the output check already exists (Lesson 6) |
+| Fits | Streamed chat: nothing can be checked before the stream starts | Prompt runs: the output check already exists (design note 6) |
 
 FailoverLM does both. Chat requests are **predicted**. Prompt runs keep their single repair, but the repair goes to
 the strong tier (decision 8): the failed check is a real signal, and FrugalGPT's cascades are built on the same
@@ -159,7 +158,7 @@ needs 80% strong to reach PGR 80%.
 on strong, and CPT(80%) no more than ⅔ of random's.
 
 **The noise:** 100 held-out items at about 85% right give a 95% interval of about ±7 points. So:
-- scorers are compared on the same items, counting only the items where they disagree (McNemar, Lesson 8);
+- scorers are compared on the same items, counting only the items where they disagree (McNemar, design note 8);
 - intervals are Wilson's;
 - if kNN doesn't beat the heuristic outside the noise, that's the finding, and the heuristic becomes the default.
 
@@ -233,31 +232,6 @@ on strong, and CPT(80%) no more than ⅔ of random's.
 - Tiers that cost and perform about the same.
 - Calls where a wrong answer costs more than the strong model: name the strong route.
 - No way to label answers as right or wrong: no labels, no kNN, and no way to know if routing works.
-
-## Questions I should be able to answer
-
-1. Why predict for streamed chat but escalate for prompt runs? What would a cascade cost on chat?
-2. Fast gets 60% right, strong 90%. A router reaches 84% with 40% strong. What are its PGR and CPT(80%)? What
-   does random score at 40%?
-3. The embedder is down for ten minutes. What happens to requests, to the strong share, and which number shows it?
-4. The nearest neighbour of a hard billing question is the easy one. Why, and how must the index be built so kNN
-   still works?
-5. A key allowed only `helpdesk` sends `x-failoverlm-tier: strong`. What happens, and why?
-6. The budget is nearly spent and the scorer says strong. Why not quietly answer with fast?
-7. Why can't the index hold real customer tickets, even on a local machine?
-
-## Exercise (mine to write)
-
-`knnScore(query, index, k)` and `decideTier(score, threshold)`, in `src/routing/difficulty/knn.ts` during slice D2,
-about 40 lines plus tests:
-
-- cosine similarity against entries `{ id, vector, fastOk }`; the k nearest; score = similarity-weighted share
-  where fast was wrong, in [0, 1];
-- ties broken by `id`; k larger than the index uses the whole index; zero vectors handled;
-- an empty index or a dimension mismatch throws, so the caller falls back to the heuristic;
-- `decideTier` returns `strong` at or above the threshold.
-
-It sits on the request path, and its scores produce the threshold curve.
 
 ## Sources
 

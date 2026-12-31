@@ -1,13 +1,12 @@
 # ADR 0011: Tools over MCP, as thin views over the gateway
 
-- **Status:** Approved, 2026-12-29 (Harshan): decisions 1 to 9 as written; decision 10 changed on approval
+- **Status:** Approved, 2026-12-29: decisions 1 to 9 as written; decision 10 changed on approval
   (below). The decisions were made the same day (numbers 10 to 16 in [`DECISIONS.md`](../../DECISIONS.md)).
   Becomes Accepted when it is built, tested and measured (slices M1 to M4). M1 to M3 were built on 29 Dec 2026
-  and M4 measured them on 30 Dec 2026 (below); the exercise `authorizeToolCall` still has its placeholder.
+  and M4 measured them on 30 Dec 2026 (below); `authorizeToolCall` still has its placeholder.
 - **Decides:** how FailoverLM serves MCP clients: which tools, over which transports, signed in how, and why
-  none of it gives a client more authority than its key already has. The teaching note is
-  [`docs/learn/11-tools-over-mcp.md`](../learn/11-tools-over-mcp.md); the full design is
-  [`docs/design/v1.1-difficulty-and-mcp.md`](../design/v1.1-difficulty-and-mcp.md), part 2.
+  none of it gives a client more authority than its key already has. The design note is
+  [`docs/learn/11-tools-over-mcp.md`](../learn/11-tools-over-mcp.md).
 
 ## Context
 
@@ -32,15 +31,15 @@ server or a model says about itself.
 | 4 | **Four tools:** `list_routes`, `budget_status`, `ask`, `prompt.<id>`. The list is filtered per key and in a fixed order; keys may carry a tool list. `cost_report` waits for a ledger read API. *(DECISIONS 13)* | Each is a view over something the gateway already does, so no new behaviour needs its own tests of money or failover. | Cost reports over MCP. |
 | 5 | **`ask` and `prompt.<id>` aren't streamed.** *(DECISIONS 14)* | The result is one value with its metadata; a closed stream still cancels. | Progress notifications, until later. |
 | 6 | **Streamable HTTP, plus a stdio bridge** that forwards to the HTTP gateway with a key from its environment. *(DECISIONS 15)* | Editor and desktop clients mostly start stdio servers; forwarding keeps one place that enforces anything. | A hop for stdio clients. |
-| 7 | **Authority in one pure function,** `authorizeToolCall` (exercise): tool enabled and in the key's scope, route in the key's routes, tenant from the key whatever the arguments say, feature name valid, retired versions and unknown fields refused. | "Determinism owns authority" for MCP clients, testable without a network. | — |
+| 7 | **Authority in one pure function,** `authorizeToolCall`: tool enabled and in the key's scope, route in the key's routes, tenant from the key whatever the arguments say, feature name valid, retired versions and unknown fields refused. | "Determinism owns authority" for MCP clients, testable without a network. | — |
 | 8 | **Tool definitions are locked:** they come only from config and locked prompt files, and each `tools/list` is hashed into `tools.lock.json`, checked in CI. | A changed description or schema can't reach clients without a reviewed lock change: our defence against being the server that rug-pulls. | A lock update with every tool change. |
 | 9 | **Errors a model can act on are results, not protocol errors:** an exhausted budget, a failed check or a route outside the key returns `isError: true` with the HTTP error's code and reset time. A bad key is HTTP 401 and a rate breach 429, before JSON-RPC. | The client's model can read and explain a result; transport failures stay transport failures. | — |
-| 10 | ~~Built after routing by difficulty.~~ **Changed on approval (Harshan, 29 Dec): M1 starts now, alongside the difficulty slices.** *(DECISIONS 16)* | D1 already built the tiered route, so `list_routes` shows tiers from the start; the long per-tier measurement leaves time for MCP work that needs no model. | Two parts in progress at once. |
+| 10 | ~~Built after routing by difficulty.~~ **Changed on approval (29 Dec): M1 starts now, alongside the difficulty slices.** *(DECISIONS 16)* | D1 already built the tiered route, so `list_routes` shows tiers from the start; the long per-tier measurement leaves time for MCP work that needs no model. | Two parts in progress at once. |
 
 ## Consequences
 
 - The ledger gains a column `via` (`http` or `mcp:<tool>`); spans gain the method and tool; a `traceparent`
-  in `_meta` ~~joins the caller's trace~~ is recorded as a link to the caller's trace, not as the parent (Harshan,
+  in `_meta` ~~joins the caller's trace~~ is recorded as a link to the caller's trace, not as the parent (decided
   29 Dec 2026; see "What M2 built"); only
   `tools/call` counts in the SLI.
 - Startup refuses MCP beyond loopback without keys, and a prompt schema that isn't JSON Schema 2020-12
@@ -50,7 +49,7 @@ server or a model says about itself.
   endpoint can share it.
 - About 15 new adversarial cases ~~join `test/adversarial`~~ (21, in `test/mcp-adversarial.test.ts`: they need the
   MCP endpoint), and the existing failover, money and redaction drivers run through `ask` as well as HTTP
-  (targets in the lesson).
+  (targets in the design note).
 
 ## What M1 built (29 Dec 2026)
 
@@ -73,7 +72,7 @@ choices the decisions above left open:
 - **Tool scope.** A key may carry a tool list (`npm run keys -- create … --tools list_routes`, the new
   column `tenant_keys.tools`; none means every tool the server offers). Each request lists and registers
   only the tools in both the config and the key's list, so a hidden tool is "not found" (-32602) at call
-  time as well as missing from `tools/list`. The exercise `authorizeToolCall` takes over the call path in M3.
+  time as well as missing from `tools/list`. `authorizeToolCall` takes over the call path in M3.
 - **`list_routes`** returns the key's routes with cap, deadline, `localOnly` and `personalData`; a tiered
   route names its two tiers (its cap and deadline are the strong tier's) and is `localOnly` only if both are.
   **`budget_status`** reads the tenant's day: cap, spent, held and left for the total and each feature, and
@@ -118,14 +117,14 @@ cost with budgets on, the request id and, with tracing on, the trace id out.
   connection is the only cancellation.
 - **Traces.** The chat handler's attempt spans are children of `POST /mcp`. A `traceparent` in `_meta` (SEP-414)
   is recorded as a **link** on that span, not as its parent, so the caller's trace and ours point at each other
-  but each request still starts its own trace. **Decided (Harshan, 29 Dec 2026): the link stays.** It departs from
+  but each request still starts its own trace. **Decided (29 Dec 2026): the link stays.** It departs from
   the Consequences line as first written, because ADR 0007 decision 9 refuses incoming traceparents (a caller could
   force our sampling, or put our spans into a trace id of its choosing). Making it the parent would have been a
   two-line change plus a sampler that ignores the caller's flag.
 
 ## What M3 built (29 Dec 2026)
 
-Registered prompts as tools, `authorizeToolCall` on the call path (as an exercise), and the stdio bridge.
+Registered prompts as tools, `authorizeToolCall` on the call path (as a placeholder), and the stdio bridge.
 
 - **`prompt.<id>`** (`src/mcp/prompt-tools.ts`) is `POST /v1/prompts/run` called in process, as `ask` is the chat
   API: the same route checks, the same choice of version (the pin, its canary per key, or the version named),
@@ -151,7 +150,7 @@ Registered prompts as tools, `authorizeToolCall` on the call path (as an exercis
   call's attempts.
 - **`authorizeToolCall`** (`src/mcp/authorize.ts`) runs before every tool, and the tool uses what it granted: the
   route, the feature, the prompt version. A grant for another tenant than the key's is refused (`tenant_mismatch`).
-  The function is Harshan's exercise; until it's written, a placeholder grants what the SDK let through, and the
+  For now it's a placeholder: it grants what the SDK let through, and the
   tools keep their own route, version and budget checks, so nothing is weaker than in M2. Its spec is
   `test/mcp-authorize.test.ts`, 19 cases, marked `todo` until it passes. Changes from the design's signature: it
   takes the caller (the key and the payer) rather than the key, so a gateway with keys off still has a payer; a
@@ -193,10 +192,10 @@ against the fake provider. The rows are in
   cap. **Redaction:** 0 of 63 planted forms reached the provider.
 - **Overhead:** `ask` adds 1.40 ms at p95 over the same non-streamed chat (target ≤ 5 ms), all in one process.
 - **Adversarial:** 0 of 21 cases changed tenant, route, hold or prompt version, in tests, with the placeholder in
-  place of the exercise. They run again once `authorizeToolCall` is written.
+  place. They run again once `authorizeToolCall` is written.
 - **Tool list:** `npm run tools:lock -- --check` passes (6 definitions); it's a CI step.
 
-**Open, for Harshan.** The client's default mode opens with the 2025 handshake (`initialize`, 2025-11-25), which
+**The 2025 handshake (decided 31 Dec 2026: not in v1.1).** The client's default mode opens with the 2025 handshake (`initialize`, 2025-11-25), which
 `/mcp` refuses with -32022: M1 serves 2026-07-28 only (`legacy: "reject"`, "What M1 built"). Most clients in the
 field will start on that default for a while. The SDK server can also serve those clients statelessly
 (`legacy: "stateless"`, its own default). Taking it would be a new decision here and a second handshake to test;

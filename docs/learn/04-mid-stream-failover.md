@@ -7,7 +7,7 @@ Three things must hold:
 2. **Every provider charge is recorded exactly once,** and the caller's total is their sum.
 3. **The budget covers what provider B will cost** before B is called.
 
-Detecting the death was Lesson 2: an error event, a stream that ends without its terminal
+Detecting the death was design note 2: an error event, a stream that ends without its terminal
 event, or the idle timer firing.
 
 ## Four strategies
@@ -124,26 +124,3 @@ the rules prevent:
 - **A's text is now B's input.** If A echoed injected instructions from retrieved text, B reads
   them too. Treat the partial like any other untrusted input.
 - **Hidden reasoning doesn't transfer.** B reasons from scratch and may take a different line.
-
-## Questions I should be able to answer
-
-1. Why cut back to a word boundary instead of handing over the exact partial? What does it cost the caller?
-2. A JSON extraction stream dies at token 80. Continue or restart? Why?
-3. A 2,000-token prompt; A produced 300 tokens; B continues for 200. Write the ledger rows. Which
-   tokens appear twice, and why isn't that a double charge?
-4. The instruction-mode join came out as "It monitors the|2. health of the API". Which two cheap
-   checks on B's first tokens would have fixed or flagged it?
-5. Newer Claude models reject prefill. How does that change the order of the chain used for continuing?
-
-## Exercise (mine to write)
-
-A join cleaner (~40 lines, in `experiments/`): given the text the caller has seen and B's first
-tokens, return the text to emit, or `broken` when it can't be fixed. Tests come straight from the
-measured joins above: the missing space, the stray list marker after an unfinished sentence, the
-"2." that isn't a sentence end, and a clean prefill join that must pass through unchanged.
-
-**Where it lives now (9 Dec 2026):** `src/stream/join-cleaner.ts`, a pass-through stub whose header
-lists the checks; the gateway already calls it at every join. The spec is
-`test/join-cleaner.test.ts` (21 cases, marked `todo` until they pass: then set `EXERCISE` to `{}`).
-The before is in NUMBERS.md (51/54 prefill, 15/54 instruction without the cleaner); `npm run
-measure:joins` gives the after.
