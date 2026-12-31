@@ -1,6 +1,6 @@
 /**
- * The types the output checks work with. Kept apart from output-checks.ts
- * (exercise 5), so the exercise file holds only the pipeline.
+ * The types the output checks work with. Kept apart from output-checks.ts,
+ * so that file holds only the pipeline.
  */
 import type { SchemaCheck } from "./schema.ts";
 

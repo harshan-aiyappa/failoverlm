@@ -1,5 +1,5 @@
 /**
- * Walkthrough, Stop 15 (observability, before exercise 7): how the gateway
+ * Walkthrough, Stop 15 (observability, before the SLO work): how the gateway
  * judges each request (good, bad or excluded), what the "Good requests" stat
  * makes of that, and which instruments have no panel.
  *
@@ -7,7 +7,7 @@
  *
  * One process, no Docker: the fake provider and the real gateway, with
  * in-memory OpenTelemetry exporters registered in place of the OTLP ones (as
- * test/telemetry.test.ts does). The SLO itself is exercise 7: nothing here
+ * test/telemetry.test.ts does). The SLO itself is in docs/slo.md: nothing here
  * proposes a number.
  */
 import { once } from "node:events";

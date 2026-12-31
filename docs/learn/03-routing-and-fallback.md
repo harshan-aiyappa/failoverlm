@@ -127,23 +127,3 @@ ignores health and tries the chain anyway (Envoy's load balancer does this below
 
 **What to measure:** attempts per request, fallback rate per route, breaker state changes, time
 spent in failed attempts (the "failover tax"), errors by class per target.
-
-## Questions I should be able to answer
-
-1. The caller's deadline is 20 s; the chain has three targets with 8 s first-token limits. Target 1
-   times out. How long do targets 2 and 3 get? What happens without a shared deadline?
-2. The app's SDK, the gateway and the adapter's SDK each retry twice. How many calls reach a dead
-   provider for one user request? What's the fix?
-3. A `local_only` route, and Ollama is down. What does the gateway return, and why not OpenRouter?
-4. OpenRouter free model X returns 429s and its breaker opens. Right or wrong? What should track
-   the 429s instead, and which other targets does it affect?
-
-## Exercise (mine to write)
-
-A circuit breaker as a pure state machine, no network (~50 lines, in `experiments/`):
-
-- `allow(now) → bool`, `record(now, success | failure)`, `state(now)`.
-- The clock is passed in, so tests never sleep.
-- Tests: it trips only at the threshold *and* the minimum volume; it stays open for the cool-down;
-  half-open lets exactly one probe through; a successful probe closes it; a failed probe reopens it
-  with double the cool-down.

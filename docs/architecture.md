@@ -4,9 +4,11 @@
 > release code, fc352b6, unless a line gives another date).** Every part below exists and is tested, and
 > has its numbers in [`NUMBERS.md`](../NUMBERS.md), except where a line says otherwise. What it doesn't do
 > or wasn't measured on is in [`limitations.md`](limitations.md). The decisions behind
-> it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)); what
-> v1 still needs is in [`COMPLETION_CHECKLIST.md`](../COMPLETION_CHECKLIST.md). The reasoning for
+> it are records in [`docs/decisions/`](decisions/) ([where each stands](decisions/README.md)). The reasoning for
 > each part is in [`docs/learn/`](learn/), written before its code.
+>
+> v1.1 adds three parts without changing this design; where each one
+> fits is in "v1.1: where the new parts fit", at the end.
 
 ## Components
 
@@ -29,7 +31,7 @@
 |---|---|---|
 | API | One request and stream format for every caller: OpenAI chat completions in and out (`POST /v1/chat/completions`), plus `POST /v1/prompts/run` for registered prompts; unknown parameters refused by name | S1 (`src/api/server.ts`, `src/api/chat-request.ts`, `src/stream/sse-encoder.ts`); S5 (`src/api/prompt-request.ts`) |
 | Request guard | Who is calling, is there budget left, personal-data hook | S4: budget per attempt in the chain (below). S6: tenant keys, route scope and rate (`src/security/keys.ts`, `src/security/rate-limit.ts`, `src/api/server.ts`); redaction and restoring (`src/security/redact.ts`, in `src/chat-handler.ts`); suspicious-input flags (`src/security/suspicious.ts`); egress rules (`src/security/egress.ts`); ADR 0006 |
-| Router | Resolve the route the caller names (the `model` field of a chat, `route` in a prompt run) to its chain of targets in config. There is no automatic choice by cost, speed or quality in v1: the operator sets up a route per kind of task, and routing by difficulty is v1.1 | S2: routes are ordered chains in config; `localOnly` checked at startup |
+| Router | Resolve the route the caller names (the `model` field of a chat, `route` in a prompt run) to its chain of targets in config. There is no automatic choice by cost, speed or quality in v1: the operator sets up a route per kind of task (v1.1 adds tiered routes, below) | S2: routes are ordered chains in config; `localOnly` checked at startup |
 | Fallback chain | Try in order; timeouts; skip providers with an open circuit | S2 (`src/chat-handler.ts`, `src/routing/`); ADR 0002 |
 | Mid-stream resume | Continue a broken stream on the next provider | S3 (`src/chat-handler.ts`, `src/routing/continuation.ts`, `src/stream/hold-back.ts`, `src/stream/join-cleaner.ts`); ADR 0003 |
 | Provider adapters | One dialect per API family: the request it builds and the stream parser it returns. Everything after them works on the same normalised events, so an answer can break on one dialect and continue on another | S1 (`src/providers/openai-compatible.ts`, `src/stream/sse-parser.ts`); S8 (`src/providers/dialect.ts`, `src/providers/gemini.ts`); ADR 0008 |
@@ -78,7 +80,7 @@ input-only row. Valkey unreachable: a small allowance per instance and per hour,
 and the counters still settle; `npm run money:replay` loads those lines back. A crash between
 reserve and settle strands nothing: each hold is stored by id with its expiry, every reserve first
 takes out the holds whose expiry has passed, and a settle counts once per hold id, even after its
-hold expired (exercise 4: 0% of a cap stuck, from 24%). `npm run money:rebuild` resets the counters
+hold expired (0% of a cap stuck, from 24%). `npm run money:rebuild` resets the counters
 from the ledger and marks what it counted, so a late settle can't count it again. See ADR 0004 and `docs/learn/05-budgets-and-the-ledger.md`.
 
 **Failure before the first token:** timeout, 5xx, a dead connection or an empty answer → the
@@ -111,7 +113,7 @@ left before any of its answer arrived (`abandoned`); one that left mid-answer is
 (`client_closed`). No content in any span; no tenant in any metric label. Without an SDK registered,
 all of it is a no-op. See ADR 0007 and `docs/learn/08-observability-and-evaluation.md`.
 
-**The SLO and its alerts (exercise 7):** 99.5% of requests good over 30 days ([`docs/slo.md`](slo.md)).
+**The SLO and its alerts:** 99.5% of requests good over 30 days ([`docs/slo.md`](slo.md)).
 Five Prometheus recording rules turn `failoverlm_requests_total` into the error ratio over 5 minutes
 to 3 days; three multi-window burn-rate alerts page at 14.4× (1 h and 5 min) and 6× (6 h and 30 min)
 and open a ticket at 1× (3 days and 6 h), in `observability/alerts/`. promtool tests feed them
@@ -139,7 +141,7 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
 | A provider mid-stream (error event, early end, reset, stall) | Continue on another target from the last whole word, prefill first | One unbroken answer, plus a `failover` chunk | 0 of 2,400; 0 of 2,400 across dialects |
 | A provider keeps failing | Its breaker opens; probes after a cool-down | Nothing: it's skipped. If every circuit is open, a 503 with Retry-After set to when the first one lets a probe through | 0 calls while open |
 | A tenant's budget runs out | No attempt starts that the budget can't cover | 402 `budget_exhausted` with the reset time | 0 of 50 started; $0 over |
-| A request crashes holding budget | The hold expires after the deadline plus grace; the next reserve takes it out | — | 0% of a cap stuck after crashes (24% before exercise 4) |
+| A request crashes holding budget | The hold expires after the deadline plus grace; the next reserve takes it out | — | 0% of a cap stuck after crashes (24% before crash-safe holds) |
 | A settle is retried, or arrives after its hold expired | Counted once per hold id; the stored amount is released, never the caller's | — | 17 spec tests |
 | Valkey down | A small allowance per instance per hour, then 503 | 503 `budget_store_unavailable` | Tested |
 | Postgres down at the end of an attempt | The row goes to the log; the counters still settle | Nothing | Tested |
@@ -168,8 +170,29 @@ the gateway, where local mistral answered inside the deadline. Free-tier latency
   attempt (0.2 ms each, one per attempt, measured one at a time), then the ledger's write rate (one row per
   answering attempt; batching it is the change). None of those three was measured under load.
 
-## Not in v1
+## v1.1: where the new parts fit
 
-Response caching, semantic routing by embeddings, multi-region deployment, a hosted dashboard, tools over MCP,
-routing by task difficulty. The last three are v1.1. Every known limit of what is built, with its source:
+Built on `feature/v1.1-web`, measured, not released. Each part reuses the request path above rather than adding
+one beside it.
+
+- **Tiered routes** ([ADR 0010](decisions/0010-routing-by-difficulty.md); `src/routing/difficulty/`). A route
+  may name a fast and a strong route instead of a chain. Between request checks and the chain walk, the scorer
+  (a heuristic in v1.1, no model call) gives the request a score from 0 to 1, and the threshold picks the tier.
+  From there it is that route's request: its chain, deadline, budget cap, redaction and checks. The tier, the
+  scorer and the score go on the ledger row and the root span; the reply headers name the tier and its route. Authority stays with the key:
+  a key that may use the tiered route reaches its tiers only through it, and a caller picks a tier only where
+  the route and the key both allow it.
+- **Tools over MCP** ([ADR 0011](decisions/0011-tools-over-mcp.md); `src/mcp/`). `POST /mcp` goes through the
+  same key check, rate limit, Origin check and body limit as the chat API before the SDK reads any JSON-RPC. `ask`
+  and `prompt.<id>` call the same chat and prompt pipelines in process, so failover, holds, redaction, checks and
+  ledger rows are the HTTP API's, marked `via: mcp:ask`. `authorizeToolCall` decides each call from the key and
+  the config. The stdio bridge is a separate process that forwards to `/mcp` over HTTP and decides nothing.
+- **The operator console** ([ADR 0009](decisions/0009-console.md); `web/`). A separate Next.js process that
+  reads the gateway's config file, Prometheus and the gateway's API from its own server, never the browser, and
+  never Postgres or Valkey. It writes nothing.
+
+## Not in v1 or v1.1
+
+Response caching, multi-region deployment, a hosted dashboard, a learned difficulty scorer (v1.2), tool calls
+through the chat API (v1.2). Every known limit of what is built, with its source:
 [`limitations.md`](limitations.md).

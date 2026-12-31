@@ -21,7 +21,7 @@ describe("redacting personal data", () => {
     }
   });
 
-  it("finds personal data in disguise, replaces exactly what was typed, and restores it unchanged (exercise 6)", () => {
+  it("finds personal data in disguise, replaces exactly what was typed, and restores it unchanged (the adversarial cases)", () => {
     for (const { kind, how, value } of DISGUISED) {
       const redactor = createRedactor();
       const text = `Hello, reach me at ${value} please.`;

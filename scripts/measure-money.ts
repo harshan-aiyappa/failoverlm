@@ -3,7 +3,7 @@
  * and Postgres (docker compose up -d). Each run uses its own Valkey key prefix
  * and Postgres schema; the schema is dropped at the end (--keep keeps it).
  *
- * Prices mirror Lesson 5, as a shadow price (the fake is free): a request is
+ * Prices mirror design note 5, as a shadow price (the fake is free): a request is
  * ~100 tokens in ($0.0003) and 20–200 out ($0.0002–0.0020); the route allows
  * 370 out, so the worst case held per request is $0.00403. Calls take
  * 0.5–1.5 s. The cap is $0.10 a day.
@@ -19,7 +19,7 @@
  *    equal the ledger.
  * 4. Attribution: every answered request in 1–3 has ledger rows naming tenant,
  *    feature and cost.
- * 5. Crash leak (exercise 4's before/after), on the budget store directly:
+ * 5. Crash leak (before and after crash-safe holds), on the budget store directly:
  *    150 requests over 15 s of simulated time, 10% crash and never settle.
  *    What is still held once every hold's expiry has passed.
  * Plus the reserve round trip on its own (it sits before every first token).

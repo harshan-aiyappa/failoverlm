@@ -1,7 +1,6 @@
 # 01 · The problem a gateway solves
 
-Design notes, written before any code. Each note in `docs/learn/` covers one topic and ends with
-questions I should be able to answer once I've understood it.
+Design notes, written before any code. Each note in `docs/learn/` covers one topic.
 
 ## What a gateway is
 
@@ -70,11 +69,3 @@ claim about any of them.)
 | One shared daily budget | Budgets per customer and per feature, checked before spending |
 | Traces with cost in analytics | A queryable cost record by day, customer and feature |
 | Output guards and a public eval page | Schema checks with one repair attempt; sampled requests sent for evaluation |
-
-## Questions I should be able to answer
-
-1. List every way a model call can **look successful but fail**. How does a gateway detect each one?
-2. An agent makes 12 calls per task and each call fails 1% of the time, with no retries. Roughly
-   what share of tasks fail? Why does retrying the same provider often not help during an outage?
-3. A company already pays for an aggregator. Give two reasons its platform team might still put its
-   own thin gateway in front.

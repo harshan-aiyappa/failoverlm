@@ -108,10 +108,10 @@ describe("money", () => {
     assert.deepEqual(tenantCounter(), { spent: 166, held: 0 });
   });
 
-  it("settles or releases a hold once, however often it's asked", async () => {
+  it("settles or releases a hold once, however often it's asked; settling says what it counted", async () => {
     const hold = await reserved();
-    await hold.settle({ usage: USAGE, outcome: "ok", detail: "stop" });
-    await hold.settle({ usage: USAGE, outcome: "ok", detail: "stop" });
+    assert.equal(await hold.settle({ usage: USAGE, outcome: "ok", detail: "stop" }), 166);
+    assert.equal(await hold.settle({ usage: USAGE, outcome: "ok", detail: "stop" }), 0, "counted once");
     await hold.release();
     assert.equal(ledger.rows.length, 1);
     assert.equal(store.settles.length, 1);

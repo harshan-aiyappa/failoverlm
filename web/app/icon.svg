@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>@media (max-width: 19.98px) { .stub { display: none } }</style>
+  <rect width="32" height="32" rx="7" fill="#1c1a18"/>
+  <path d="M6 12h8" stroke="#5ac8e0" stroke-width="2.6" stroke-linecap="round"/>
+  <path class="stub" d="M19.5 12h2" stroke="#5ac8e0" stroke-opacity=".35" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M14 12l5.5 8.5H26" stroke="#b7a0fb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="14" cy="12" r="2.1" fill="#f4f1ec"/>
+</svg>

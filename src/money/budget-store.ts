@@ -3,7 +3,7 @@
  * with `spent` and `held`, in integer micro-dollars.
  *
  * Both writes are Lua scripts, so each runs atomically on the server, in one
- * round trip (exercise 4; the spec is test/budget-holds.test.ts):
+ * round trip (crash-safe holds; the spec is test/budget-holds.test.ts):
  * - reserve.lua: take out every hold whose expiry has passed (a crashed
  *   request's), then `spent + held + hold ≤ cap` for every scope, then hold it
  *   in all of them, or in none. Each hold is stored by id with its amount and

@@ -102,6 +102,32 @@ describe("the ledger in Postgres", { skip }, () => {
     assert.deepEqual(rows, [{ trace_id: "4bf92f3577b34da6a3ce929d0e0e4736" }, { trace_id: null }]);
   });
 
+  it("records how a tiered route chose its tier (v1.1), and nulls on rows of routes without tiers", async () => {
+    const tiered = row({ route: "help-strong", tier: { tieredRoute: "help", tier: "strong", scorer: "heuristic", difficulty: 0.612 } });
+    const override = row({ route: "help-fast", tier: { tieredRoute: "help", tier: "fast", scorer: "override" } });
+    const plain = row();
+    for (const each of [tiered, override, plain]) await ledger.record(each);
+    const { rows } = await admin.query(
+      `select route, tiered_route, tier, scorer, difficulty from ${SCHEMA}.attempts where attempt_id = any($1) order by tier nulls last`,
+      [[tiered.attemptId, override.attemptId, plain.attemptId]],
+    );
+    assert.deepEqual(rows, [
+      { route: "help-fast", tiered_route: "help", tier: "fast", scorer: "override", difficulty: null },
+      { route: "help-strong", tiered_route: "help", tier: "strong", scorer: "heuristic", difficulty: 0.612 },
+      { route: plain.route, tiered_route: null, tier: null, scorer: null, difficulty: null },
+    ]);
+  });
+
+  it("records how the request came in (v1.1): http unless it says mcp:<tool>, and nothing else", async () => {
+    const viaMcp = row({ via: "mcp:ask" });
+    const viaHttp = row();
+    for (const each of [viaMcp, viaHttp]) await ledger.record(each);
+    const { rows } = await admin.query(`select via from ${SCHEMA}.attempts where attempt_id = any($1) order by via`, [[viaMcp.attemptId, viaHttp.attemptId]]);
+    assert.deepEqual(rows, [{ via: "http" }, { via: "mcp:ask" }]);
+    await assert.rejects(ledger.record(row({ via: "carrier pigeon" })));
+    await assert.rejects(ledger.record(row({ via: "mcp:" })));
+  });
+
   it("records reasoning tokens, 0 when a provider doesn't say; the never-written cached column is gone (checkpoint 2)", async () => {
     const thinking = row({ outputTokens: 400, reasoningTokens: 300 });
     await ledger.record(thinking);
@@ -124,7 +150,7 @@ describe("the ledger in Postgres", { skip }, () => {
       const columns = await admin.query("select column_name from information_schema.columns where table_schema = $1 and table_name = 'attempts'", [OLD]);
       const names = columns.rows.map((column: { column_name: string }) => column.column_name);
       assert.ok(!names.includes("cached_tokens"));
-      assert.ok(names.includes("key_id") && names.includes("suspicious"));
+      assert.ok(names.includes("key_id") && names.includes("suspicious") && names.includes("via"));
       assert.deepEqual(await old.registerPrices([{ id: "p", inputMicrosPerMTok: 1, outputMicrosPerMTok: 2 }]), [], "the prices table was made too");
     } finally {
       await old.close();

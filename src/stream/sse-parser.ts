@@ -2,8 +2,7 @@
  * Turns the bytes of an OpenAI-compatible SSE stream into normalised events,
  * and says at the end whether the stream finished properly.
  *
- * Exercise 1 (S1): implement createStreamParser so `npm test` passes
- * test/sse-parser.test.ts. That file is the spec.
+ * The spec is test/sse-parser.test.ts.
  */
 import { isTokenCount } from "../usage.ts";
 

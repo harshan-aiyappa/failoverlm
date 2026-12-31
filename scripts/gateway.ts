@@ -30,8 +30,11 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { createGatewayServer, whenIdle } from "../src/api/server.ts";
+import { MAX_BODY_BYTES, createGatewayServer, whenIdle } from "../src/api/server.ts";
 import { createChatHandler } from "../src/chat-handler.ts";
+import { createMcpEndpoint, McpConfigError, McpLockError } from "../src/mcp/endpoint.ts";
+import type { McpEndpoint } from "../src/mcp/endpoint.ts";
+import { TOOLS_LOCK_FILE } from "../src/mcp/lock.ts";
 import { ConfigError, DATABASE_URL_ENV, VALKEY_URL_ENV, loadConfig } from "../src/config.ts";
 import { jsonLogger } from "../src/log.ts";
 import { createValkeyBudgetStore } from "../src/money/budget-store.ts";
@@ -153,17 +156,33 @@ if (pins.length > 0) {
 }
 
 const chat = createChatHandler({ env: process.env, money });
+// One runner for prompt runs over HTTP and over MCP (prompt.<id>).
+const runPrompt = createPromptRunner({ chat });
+// Tools over MCP (v1.1): refused at start if a tool definition changed without a reviewed tools.lock.json,
+// or if mcp.tools names a prompt that can't be served.
+let mcp: McpEndpoint | undefined;
+if (config.mcp?.enabled === true) {
+  try {
+    const lock = JSON.parse(await readFile(`${root}${TOOLS_LOCK_FILE}`, "utf8")) as Record<string, string>;
+    mcp = await createMcpEndpoint({ config, chat, ...(money !== undefined ? { money } : {}), log, lock, maxBodyBytes: MAX_BODY_BYTES, prompts: { registry, run: runPrompt } });
+  } catch (error) {
+    const known = error instanceof McpLockError || error instanceof McpConfigError;
+    console.error(known ? error.message : `MCP can't start: ${error instanceof Error ? error.message : "unknown error"}`);
+    process.exit(1);
+  }
+}
 const server = createGatewayServer({
   config,
   log,
   chat,
-  prompts: { registry, run: createPromptRunner({ chat }), drafts: values.drafts },
+  prompts: { registry, run: runPrompt, drafts: values.drafts },
   ...(keys !== undefined ? { auth: { keys, limiter: createRateLimiter() } } : {}),
+  ...(mcp !== undefined ? { mcp } : {}),
 });
 server.listen(config.server.port, config.server.host);
 await once(server, "listening");
 const { port } = server.address() as AddressInfo;
-log("listening", { url: `http://${config.server.host}:${port}`, routes: Object.keys(config.routes).join(", "), budgets: money !== undefined, keys: keys !== undefined, telemetry: telemetry !== undefined, prompts: registry.all().filter((prompt) => prompt.released || values.drafts).length });
+log("listening", { url: `http://${config.server.host}:${port}`, routes: Object.keys(config.routes).join(", "), budgets: money !== undefined, keys: keys !== undefined, telemetry: telemetry !== undefined, prompts: registry.all().filter((prompt) => prompt.released || values.drafts).length, mcp: mcp !== undefined });
 
 const stop = (signal: string): void => {
   log("stopping", { signal });

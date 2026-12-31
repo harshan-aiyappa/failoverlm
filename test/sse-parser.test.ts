@@ -1,5 +1,5 @@
 /**
- * The spec for exercise 1: the stream parser (src/stream/sse-parser.ts).
+ * The spec for the stream parser: the stream parser (src/stream/sse-parser.ts).
  *
  * The terminal-event rule: a stream ended cleanly only if it carried a
  * finish_reason, then `data: [DONE]`, and no error on the way. Anything else

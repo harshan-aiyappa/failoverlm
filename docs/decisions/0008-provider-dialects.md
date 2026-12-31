@@ -1,11 +1,11 @@
 # ADR 0008: Provider dialects behind one seam, and Gemini as the second
 
-- **Status:** Accepted, 2026-12-14 (Harshan): built and tested against the fake's Gemini mode
+- **Status:** Accepted, 2026-12-14: built and tested against the fake's Gemini mode
   (cross-dialect failover 0 of 2,400) and checked against Google on the free tier: one recorded stream
   read unchanged, the open questions answered, and Gemini's usage on its ledger row and trace.
   Proposed 2026-12-09; amended at checkpoint 2 and on 14 Dec (the example's 60 s first-token limit).
 - **Decides:** where one provider's API stops and the gateway starts, and how the Gemini API is spoken.
-  The plan asked for "one more free hosted API with its own dialect" in v1 (`docs/learn/09-build-plan.md`, G2).
+  The plan asked for "one more free hosted API with its own dialect" in v1.
 
 ## Context
 
@@ -33,7 +33,7 @@ human reviewers. The paid tier says the opposite.
 | 5 | **Finish reasons map onto the three callers know:** STOP → stop; MAX_TOKENS and CONTINUATION → length; SAFETY, RECITATION, LANGUAGE, BLOCKLIST, PROHIBITED_CONTENT, SPII and the image ones → content_filter. **Any other reason (OTHER, MALFORMED_RESPONSE, MISSING_THOUGHT_SIGNATURE, a value added later) is an error,** so an answer cut off that way after some text fails over like any other broken stream. A refused prompt (`promptFeedback.blockReason`, no candidates) is a content-filtered empty answer, and the chain moves on. | Callers already handle stop, length and content_filter. An unknown reason treated as a finish would pass a cut answer off as complete. | A reason Google adds later fails over until it's mapped. |
 | 6 | **The stream ends cleanly only on a mapped finish reason and no error before it.** | There's no `[DONE]` in this dialect; the body just ends. | — |
 | 7 | **Output tokens are the answer's plus the thinking (`candidatesTokenCount + thoughtsTokenCount`); input adds tool-use prompt tokens. The count is taken from the finish only.** A stream that breaks gets the gateway's labelled estimate, as in the OpenAI dialect. The count is believed only if `promptTokenCount` is there and every count sent is a whole number, 0 or more; otherwise the estimate is used (amended 9 Dec 2026: a missing prompt count was read as 0, which under-bills). Thought parts are never sent to the caller. | Thinking is billed as output: leaving it out would understate cost (the README's "reasoning models spend hidden tokens you still pay for"). A running count from part way through would be presented as exact when it isn't. | A broken Gemini stream's thinking isn't in its estimate. Whether `maxOutputTokens` bounds thinking isn't stated in the reference, so a hold (which reserves `max_tokens` of output) may be short for a thinking model; checked with the first real calls. |
-| 8 | **Prefill on a gemini target is refused at startup; it continues by instruction.** | Google's reference doesn't say a closing model turn is continued, and ADR 0003 sets prefill only where it's been checked. | Gemini joins need the join cleaner (exercise 3). |
+| 8 | **Prefill on a gemini target is refused at startup; it continues by instruction.** | Google's reference doesn't say a closing model turn is continued, and ADR 0003 sets prefill only where it's been checked. | Gemini joins need the join cleaner. |
 | 9 | **Free tier, synthetic data only.** Gemini routes keep `personalData: "redact"` (the default), and nothing employer-derived or personal is sent to the free tier. | Google's free-tier terms (above). | Real-traffic numbers on Gemini wait for a paid key, which isn't in the budget (0). |
 | 10 | **The fake provider speaks the Gemini dialect on `/v1beta`, with every failure scenario,** and a scenario field for thinking tokens. | Every reliability number is measured through the fake; a second dialect without it would be untested where it matters. | The fake's Gemini is built from the same reading of the reference as the adapter: it proves the gateway is consistent with that reading, not that the reading is right. A recorded real stream closes that gap: `test/fixtures/gemini-flash-stream.sse`, 14 Dec. |
 
@@ -66,7 +66,7 @@ Decided after the walkthrough of S8 (Stop 17), and built:
 4. **The hold stays `max_tokens`** (decision 7's open question): thinking counts inside it, as both
    APIs document, and an overrun is charged at settle and logged as `hold_overrun` (ADR 0004).
    Reasoning tokens are recorded on the ledger row.
-5. **The real stream:** Harshan makes a free AI Studio key (in `.env` only, never committed), and one
+5. **The real stream:** the operator makes a free AI Studio key (in `.env` only, never committed), and one
    stream with synthetic text is recorded as a fixture for the contract test's to-do. Until then
    every Gemini number is against the fake.
 
@@ -96,7 +96,7 @@ is asked for, so checkpoint 2's "thinking is a sign of life" sees nothing before
 10 s first-token limit, `gemini-free` in the example config failed over to local mistral (a correct
 failover, but the route's first target rarely answered at that latency).
 
-**Decided (Harshan, 14 Dec):** in `config/failoverlm.gemini.example.json` only, the Gemini provider's
+**Decided (14 Dec):** in `config/failoverlm.gemini.example.json` only, the Gemini provider's
 first-token limit is 60 s and the `gemini-free` route's deadline 120 s. The defaults don't move (10 s per
 provider, 60 s per route; `test/config.test.ts` checks both). A real outage still fails over fast:
 Google's 503s came back in about 1.5 s, and a status ends the attempt at once; the longer limit only

@@ -1,5 +1,5 @@
 /**
- * Spec for exercise 3, the join cleaner (src/stream/join-cleaner.ts).
+ * The spec of the join cleaner (src/stream/join-cleaner.ts).
  *
  * The cases come from the joins measured in docs/learn/04-mid-stream-failover.md:
  * prefill joins that were already clean, the lost space, the stray list marker
@@ -8,21 +8,16 @@
  * The last group is the checkpoint 1 rule (ADR 0003): the gateway asks again as
  * the opening grows, and the cleaner says "wait" only while more text could
  * change its answer.
- *
- * While the exercise is open these run as `todo`: failures are reported but
- * don't fail the suite. When the cleaner is written, set EXERCISE to {}.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { cleanJoin } from "../src/stream/join-cleaner.ts";
 
-const EXERCISE: { todo?: string } = {};
-
 const clean = (seen: string, next: string, text: string) => assert.deepEqual(cleanJoin(seen, next), { ok: true, text });
 const broken = (seen: string, next: string, text: string) =>
   assert.deepEqual(cleanJoin(seen, next), { ok: false, reason: "restarted_sentence", text });
 
-describe("join cleaner: clean joins pass through unchanged", EXERCISE, () => {
+describe("join cleaner: clean joins pass through unchanged", () => {
   it("a prefill join that already reads well (measured: 6 of 6 like this)", () => {
     clean("It monitors the", " response and error patterns of the API calls.", " response and error patterns of the API calls.");
   });
@@ -45,7 +40,7 @@ describe("join cleaner: clean joins pass through unchanged", EXERCISE, () => {
   });
 });
 
-describe("join cleaner: whitespace at the join", EXERCISE, () => {
+describe("join cleaner: whitespace at the join", () => {
   it("adds the missing space between two words (measured: instruction joins lost it)", () => {
     clean("It monitors the", "health of the API.", " health of the API.");
   });
@@ -57,7 +52,7 @@ describe("join cleaner: whitespace at the join", EXERCISE, () => {
   });
 });
 
-describe("join cleaner: stray list markers", EXERCISE, () => {
+describe("join cleaner: stray list markers", () => {
   it("drops a list marker that opens mid-sentence, and fixes the space (measured: deepseek)", () => {
     clean("It monitors the", "2. health of the API and prevents", " health of the API and prevents");
   });
@@ -72,7 +67,7 @@ describe("join cleaner: stray list markers", EXERCISE, () => {
   });
 });
 
-describe("join cleaner: repeated words", EXERCISE, () => {
+describe("join cleaner: repeated words", () => {
   it("drops an opening that repeats the end of seen", () => {
     clean("It monitors the health", " the health of the API.", " of the API.");
   });
@@ -81,7 +76,7 @@ describe("join cleaner: repeated words", EXERCISE, () => {
   });
 });
 
-describe("join cleaner: prefaces", EXERCISE, () => {
+describe("join cleaner: prefaces", () => {
   it('strips "Sure, here\'s the rest:"', () => {
     clean("It monitors the", "Sure, here's the rest: response and error patterns.", " response and error patterns.");
   });
@@ -90,7 +85,7 @@ describe("join cleaner: prefaces", EXERCISE, () => {
   });
 });
 
-describe("join cleaner: joins it can't fix", EXERCISE, () => {
+describe("join cleaner: joins it can't fix", () => {
   it("flags a sentence restarted mid-sentence (measured: mistral after a dropped marker)", () => {
     broken("It monitors the", " 2. By continuously monitoring the API's", " By continuously monitoring the API's");
   });
@@ -105,7 +100,7 @@ describe("join cleaner: joins it can't fix", EXERCISE, () => {
   });
 });
 
-describe("join cleaner: deciding early (checkpoint 1: text flows as soon as the cleaner can decide)", EXERCISE, () => {
+describe("join cleaner: deciding early (checkpoint 1: text flows as soon as the cleaner can decide)", () => {
   it("waits while the opening could still be a preface", () => {
     assert.deepEqual(cleanJoin("It monitors the", "Sure, here", false), { wait: true });
   });

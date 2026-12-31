@@ -41,6 +41,10 @@ export interface TenantKey {
   /** Requests a minute it may send (per gateway instance); null for no limit. */
   ratePerMinute: number | null;
   label: string | null;
+  /** May pick the tier on a tiered route that allows it, with x-failoverlm-tier (ADR 0010, decision 6). */
+  mayChooseTier: boolean;
+  /** MCP tools it may see and call (ADR 0011, decision 4); null for every tool the config serves. */
+  tools: string[] | null;
   createdAt: Date;
   expiresAt: Date | null;
   revokedAt: Date | null;
@@ -51,6 +55,9 @@ export interface NewKey {
   routes?: string[] | null;
   ratePerMinute?: number | null;
   label?: string | null;
+  /** Default false. */
+  mayChooseTier?: boolean;
+  tools?: string[] | null;
   expiresAt?: Date | null;
 }
 
@@ -189,9 +196,11 @@ create table if not exists tenant_keys (
   revoked_at      timestamptz
 );
 create index if not exists tenant_keys_tenant on tenant_keys (tenant_id);
+alter table tenant_keys add column if not exists may_choose_tier boolean not null default false;
+alter table tenant_keys add column if not exists tools text[];
 `;
 
-const COLUMNS = "key_id, prefix, tenant_id, routes, rate_per_minute, label, created_at, expires_at, revoked_at";
+const COLUMNS = "key_id, prefix, tenant_id, routes, rate_per_minute, label, may_choose_tier, tools, created_at, expires_at, revoked_at";
 
 interface KeyRow {
   key_id: string;
@@ -200,6 +209,8 @@ interface KeyRow {
   routes: string[] | null;
   rate_per_minute: number | null;
   label: string | null;
+  may_choose_tier: boolean;
+  tools: string[] | null;
   created_at: Date;
   expires_at: Date | null;
   revoked_at: Date | null;
@@ -212,6 +223,8 @@ const fromRow = (row: KeyRow): TenantKey => ({
   routes: row.routes,
   ratePerMinute: row.rate_per_minute,
   label: row.label,
+  mayChooseTier: row.may_choose_tier,
+  tools: row.tools,
   createdAt: row.created_at,
   expiresAt: row.expires_at,
   revokedAt: row.revoked_at,
@@ -238,9 +251,9 @@ export function createPostgresKeyStore({ url, schema = "public", statementTimeou
     async create(spec) {
       const { key, prefix, hash } = generateKey();
       const result = await pool.query<KeyRow>(
-        `insert into tenant_keys (key_id, prefix, key_hash, tenant_id, routes, rate_per_minute, label, expires_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8) returning ${COLUMNS}`,
-        [randomUUID(), prefix, hash, spec.tenant, spec.routes ?? null, spec.ratePerMinute ?? null, spec.label ?? null, spec.expiresAt ?? null],
+        `insert into tenant_keys (key_id, prefix, key_hash, tenant_id, routes, rate_per_minute, label, expires_at, may_choose_tier, tools)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning ${COLUMNS}`,
+        [randomUUID(), prefix, hash, spec.tenant, spec.routes ?? null, spec.ratePerMinute ?? null, spec.label ?? null, spec.expiresAt ?? null, spec.mayChooseTier ?? false, spec.tools ?? null],
       );
       return { key, record: fromRow(result.rows[0] as KeyRow) };
     },

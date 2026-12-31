@@ -1,5 +1,5 @@
 /**
- * Walkthrough, Stop 14 (security, before exercise 6): what a key decides and
+ * Walkthrough, Stop 14 (security, before the adversarial cases): what a key decides and
  * what it doesn't, the order the server checks things in, where the gateway
  * may connect, and personal data on a prompt run's repair path.
  *
@@ -11,7 +11,7 @@
  *
  * One process, no Docker: the fake provider and the real gateway server, key
  * checks, rate limiter, prompt runner, registry and chat handler, with the
- * in-memory key store and money. No adversarial case of exercise 6 is in here.
+ * in-memory key store and money. None of the adversarial cases is in here.
  */
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";

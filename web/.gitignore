@@ -1,0 +1,11 @@
+# Built and generated
+.next/
+next-env.d.ts
+*.tsbuildinfo
+coverage/
+# Playwright
+playwright-report/
+test-results/
+e2e/.auth/
+# The local test stack's generated gateway config
+.local-stack/

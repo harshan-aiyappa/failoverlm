@@ -23,7 +23,7 @@
  *   than the provider's token-gap limit), the same chain walk runs again over
  *   the targets that can continue it (prefill first), sending what the client
  *   has seen as the start of the new target's reply.
- * - The new target's opening goes through the join cleaner (exercise 3), which
+ * - The new target's opening goes through the join cleaner, which
  *   holds it only until it can decide (at most 64 characters), then cleans it.
  *   The client gets a `failover` chunk, keep-alives while the new target
  *   starts, and one unbroken answer.
@@ -68,8 +68,8 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ChatRequest } from "./api/chat-request.ts";
-import type { ChatHandler, ResponseSink } from "./api/server.ts";
-import { sendError } from "./api/server.ts";
+import type { ChatContext, ChatHandler, ResponseSink } from "./api/server.ts";
+import { sendError, TIER_HEADER, TIER_ROUTE_HEADER } from "./api/server.ts";
 import type { DialectName, Env, ResolvedTarget } from "./config.ts";
 import type { LogFields } from "./log.ts";
 import type { Hold, Money } from "./money/money.ts";
@@ -77,6 +77,7 @@ import type { LimitScope } from "./providers/dialect.ts";
 import { createRedactor } from "./security/redact.ts";
 import { suspicionsIn } from "./security/suspicious.ts";
 import { startAttempt } from "./routing/attempt.ts";
+import { chooseTier } from "./routing/difficulty/choose.ts";
 import type { OpenStream } from "./routing/attempt.ts";
 import type { CircuitBreaker } from "./routing/circuit-breaker.ts";
 import { continuationCandidates, continuationRequest, targetKey } from "./routing/continuation.ts";
@@ -195,16 +196,29 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
   const budget = options.retryBudget ?? createRetryBudget();
 
   return async (context) => {
-    const { route, res, signal, payer } = context;
+    const { res, signal, payer } = context;
     // Personal data is replaced before any provider sees it; the mapping lives only in this request
     // (or in the caller's run, if it brought a redactor: then the reply stays in placeholder form).
+    // A tiered route's two tiers agree on personalData (startup checks it), so this holds whichever is chosen.
     const ownRedactor = context.redactor === undefined;
-    const redactor = context.redactor ?? (route.personalData === "redact" ? createRedactor() : undefined);
+    const redactor = context.redactor ?? (context.route.personalData === "redact" ? createRedactor() : undefined);
     const messages = redactor === undefined ? context.request.messages : context.request.messages.map((message) => ({ ...message, content: redactor.redact(message.content) }));
     const untrusted = context.untrustedText ?? context.request.messages.filter((message) => message.role === "user").map((message) => message.content);
+    const parent = context.traced?.span;
+    // A tiered route picks its tier here: after redaction, before the first hold (ADR 0010). From here on
+    // `route` is the tier's own route, so failover, money and checks run on its chain as on any route.
+    const decision = context.route.difficulty === undefined ? undefined : chooseTier(context.route.difficulty, scoredText(context), context.tier);
+    const route = decision?.route ?? context.route;
+    if (decision !== undefined) {
+      res.setHeader(TIER_HEADER, decision.tier);
+      res.setHeader(TIER_ROUTE_HEADER, route.name);
+      meters().routeDecisions.add(1, { route: context.route.name, tier: decision.tier, scorer: decision.scorer });
+      parent?.setAttributes(asAttributes({ tier: decision.tier, tierRoute: route.name, scorer: decision.scorer, difficulty: decision.difficulty, scorerMs: decision.scorerMs }));
+    }
+    /** What the ledger records about the tier choice, on every row of this request. */
+    const tierChoice = decision === undefined ? undefined : { tieredRoute: context.route.name, tier: decision.tier, scorer: decision.scorer, ...(decision.difficulty !== undefined ? { difficulty: decision.difficulty } : {}) };
     const suspicious = [...new Set(untrusted.flatMap(suspicionsIn))];
     for (const flag of suspicious) meters().suspicious.add(1, { route: route.name, flag });
-    const parent = context.traced?.span;
     /** Every ledger row of this request points at its trace. */
     const traceId = traceIdOf(parent);
     // The route's output cap bounds every call, so a budget hold is a real worst case.
@@ -222,6 +236,8 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
     /** Called once, as the request ends: the log line, and the outcome and a summary for the span above. */
     const trace = (outcome: Outcome, target: ResolvedTarget | undefined, fields: LogFields = {}) => {
       if (context.traced !== undefined) context.traced.outcome = outcome;
+      // Added, not set: a prompt run's repair shares the run's tally with its first call.
+      if (context.tally !== undefined) context.tally.attempts += attempts;
       parent?.addEvent("failoverlm.chat", asAttributes({ outcome, attempts, model: target?.model, ...securityFields(), ...fields }));
       context.log("chat", {
         requestId: context.requestId,
@@ -230,6 +246,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         model: target?.model,
         stream: streaming,
         prompt: context.prompt === undefined ? undefined : `${context.prompt.id}@${context.prompt.version}`,
+        ...(tierChoice !== undefined ? { tieredRoute: tierChoice.tieredRoute, tier: tierChoice.tier, scorer: tierChoice.scorer, difficulty: tierChoice.difficulty } : {}),
         outcome,
         totalMs: elapsed(),
         attempts,
@@ -263,6 +280,11 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
         result,
         ...fields,
       });
+    };
+    /** Writes an attempt's row and settles its hold, counting what it spent for a caller that asked (MCP's ask). */
+    const settleHold = async (hold: Hold | undefined, result: Parameters<Hold["settle"]>[0]) => {
+      const spent = (await hold?.settle(result)) ?? 0;
+      if (context.tally !== undefined) context.tally.spentMicros += spent;
     };
     /** Reports a call the breaker let through. Neutral results are only reported for a probe, which must be resolved. */
     const report = (target: ResolvedTarget, breaker: CircuitBreaker, probe: boolean, result: "success" | "failure" | "neutral", probeVerdict: "success" | "failure") => {
@@ -342,6 +364,8 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
               ...(context.prompt !== undefined ? { prompt: context.prompt } : {}),
               ...(suspicious.length > 0 ? { suspicious } : {}),
               ...(traceId !== undefined ? { traceId } : {}),
+              ...(tierChoice !== undefined ? { tier: tierChoice } : {}),
+              ...(context.via !== undefined ? { via: context.via } : {}),
             });
             if (reservation.status === "denied") {
               tried.push({ target, skipped: "budget", scope: reservation.scope, resetsAt: reservation.resetsAt });
@@ -388,7 +412,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
           const refusalIsAnswer = start.status === "refused" && route.onRefusal === "stop";
           if (start.status === "failed" && start.failure.kind === "first_token_timeout") {
             // The provider had the request and may bill its input: an estimated, input-only row.
-            await hold?.settle({ usage: { inputTokens: estimateInputTokens(sent.messages), outputTokens: 0, estimated: true }, outcome: "broken", detail: "first_token_timeout" });
+            await settleHold(hold, { usage: { inputTokens: estimateInputTokens(sent.messages), outputTokens: 0, estimated: true }, outcome: "broken", detail: "first_token_timeout" });
           } else if (start.status !== "answering" && !refusalIsAnswer) {
             await hold?.release(); // no answer, no cost
           }
@@ -711,7 +735,7 @@ export function createChatHandler(options: ChatHandlerOptions): ChatHandler {
       usages.push(result.usage);
       const { target, breaker, probe, hold } = current;
       const settle = () =>
-        hold?.settle({
+        settleHold(hold, {
           usage: result.usage,
           outcome: result.kind === "finished" ? "ok" : result.kind,
           detail: result.kind === "finished" ? result.finishReason : result.kind === "broken" ? result.outcome : "client_closed",
@@ -963,4 +987,14 @@ function sendCompletion(
       ...(answer.failovers.length > 0 ? { failovers: answer.failovers } : {}),
     }),
   );
+}
+
+/**
+ * The text a tiered route's scorer reads: a prompt run's variables (its template is the same every time),
+ * else the last user message. The scorer sees placeholders where a provider would (design doc §5); a
+ * throwaway redactor makes them, so the request's own redaction counts stay as they are.
+ */
+function scoredText(context: ChatContext): string {
+  const text = context.untrustedText !== undefined ? context.untrustedText.join("\n") : (context.request.messages.findLast((message) => message.role === "user")?.content ?? "");
+  return context.route.personalData === "redact" ? createRedactor().redact(text) : text;
 }

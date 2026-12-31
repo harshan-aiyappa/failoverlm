@@ -1,7 +1,5 @@
 /**
- * Exercise 4: crash-safe holds, in src/money/lua/reserve.lua and settle.lua.
- * This file is the spec. The tests marked EXERCISE fail with the placeholder
- * scripts; when they all pass, set EXERCISE to {} and the run counts them.
+ * The spec of crash-safe holds: src/money/lua/reserve.lua and settle.lua.
  *
  * Time is passed in (`nowMs`), so expiry is tested without waiting. Runs
  * against a real Valkey (docker compose up -d), each test under its own keys.
@@ -18,7 +16,6 @@ import { createValkeyBudgetStore } from "../src/money/budget-store.ts";
 import type { BudgetStore, Scope } from "../src/money/budget-store.ts";
 import { TEST_VALKEY_URL, skipUnlessReachable } from "./helpers/stores.ts";
 
-const EXERCISE = {};
 const skip = await skipUnlessReachable(TEST_VALKEY_URL, "Valkey");
 
 describe("budget holds in Valkey", { skip }, () => {
@@ -82,7 +79,7 @@ describe("budget holds in Valkey", { skip }, () => {
       assert.deepEqual(await store.reserve([tenant], hold(75, T0 + 20)), { ok: true });
     });
 
-    it("settling the same hold twice counts once", EXERCISE, async () => {
+    it("settling the same hold twice counts once", async () => {
       const tenant = scope(100);
       const reserved = hold(60);
       await store.reserve([tenant], reserved);
@@ -91,7 +88,7 @@ describe("budget holds in Valkey", { skip }, () => {
       assert.deepEqual(await store.read(tenant.key), { spent: 25, held: 0 });
     });
 
-    it("settling a hold the store never saw (lost when Valkey restarted) adds the spend, and held never goes below 0", EXERCISE, async () => {
+    it("settling a hold the store never saw (lost when Valkey restarted) adds the spend, and held never goes below 0", async () => {
       const tenant = scope(100);
       assert.equal(await store.settle([tenant], { id: randomUUID(), micros: 60 }, 25, T0), true);
       assert.deepEqual(await store.read(tenant.key), { spent: 25, held: 0 });
@@ -99,7 +96,7 @@ describe("budget holds in Valkey", { skip }, () => {
   });
 
   describe("crash safety: holds expire", () => {
-    it("a hold that is never settled stops counting once its expiry has passed", EXERCISE, async () => {
+    it("a hold that is never settled stops counting once its expiry has passed", async () => {
       const tenant = scope(100);
       await store.reserve([tenant], hold(60, T0, T0 + 1_000)); // the request crashes: never settled
       assert.deepEqual(await store.reserve([tenant], hold(50, T0 + 500)), { ok: false, refusedBy: tenant }, "still counts before expiry");
@@ -107,7 +104,7 @@ describe("budget holds in Valkey", { skip }, () => {
       assert.deepEqual(await store.read(tenant.key), { spent: 0, held: 50 });
     });
 
-    it("with 10% of requests crashing, nothing is stuck in holds once their expiry has passed", EXERCISE, async () => {
+    it("with 10% of requests crashing, nothing is stuck in holds once their expiry has passed", async () => {
       const tenant = scope(1_000_000);
       const feature = scope(1_000_000, "feature t/f");
       let spent = 0;
@@ -124,7 +121,7 @@ describe("budget holds in Valkey", { skip }, () => {
       assert.deepEqual(await store.read(feature.key), { spent, held: 1 });
     });
 
-    it("a settle after the expiry adds the spend exactly once, and doesn't release the hold a second time", EXERCISE, async () => {
+    it("a settle after the expiry adds the spend exactly once, and doesn't release the hold a second time", async () => {
       const tenant = scope(100);
       const slow = hold(60, T0, T0 + 1_000);
       await store.reserve([tenant], slow);
@@ -147,7 +144,7 @@ describe("budget holds in Valkey", { skip }, () => {
   });
 
   describe("decided 11 Dec 2026", () => {
-    it("every key the scripts write expires with the day: the counters, ':exp' and ':amt'", EXERCISE, async () => {
+    it("every key the scripts write expires with the day: the counters, ':exp' and ':amt'", async () => {
       const tenant = scope(100);
       const reserved = hold(60);
       await store.reserve([tenant], reserved);
@@ -158,7 +155,7 @@ describe("budget holds in Valkey", { skip }, () => {
       assert.equal(Number(await raw.call("PEXPIRETIME", `${tenant.key}:amt`)), tenant.keyExpiresAtMs, "':amt' after the settle (it holds the marker)");
     });
 
-    it("a settled marker outlives the sweep: settled, then every hold expired and swept, a repeat still counts nothing", EXERCISE, async () => {
+    it("a settled marker outlives the sweep: settled, then every hold expired and swept, a repeat still counts nothing", async () => {
       const tenant = scope(100);
       const reserved = hold(60, T0, T0 + 1_000);
       await store.reserve([tenant], reserved);
@@ -168,7 +165,7 @@ describe("budget holds in Valkey", { skip }, () => {
       assert.deepEqual(await store.read(tenant.key), { spent: 25, held: 10 });
     });
 
-    it("settle releases the amount the store holds, never the one the caller passes", EXERCISE, async () => {
+    it("settle releases the amount the store holds, never the one the caller passes", async () => {
       const tenant = scope(100);
       const reserved = hold(60);
       await store.reserve([tenant], reserved);
@@ -176,7 +173,7 @@ describe("budget holds in Valkey", { skip }, () => {
       assert.deepEqual(await store.read(tenant.key), { spent: 25, held: 0 });
     });
 
-    it("a hold still counts at the very moment of its expiry: it's expired once that moment has passed", EXERCISE, async () => {
+    it("a hold still counts at the very moment of its expiry: it's expired once that moment has passed", async () => {
       const tenant = scope(100);
       await store.reserve([tenant], hold(60, T0, T0 + 1_000));
       assert.deepEqual(await store.reserve([tenant], hold(50, T0 + 1_000)), { ok: false, refusedBy: tenant });
@@ -191,7 +188,7 @@ describe("budget holds in Valkey", { skip }, () => {
       assert.deepEqual(await store.reserve([tenant], hold(50, t + 1_001)), { ok: true }, "expired once that has passed");
     });
 
-    it("one reserve sweeps every expired hold, however many", EXERCISE, async () => {
+    it("one reserve sweeps every expired hold, however many", async () => {
       const tenant = scope(1_000);
       for (let i = 0; i < 1_000; i++) await store.reserve([tenant], hold(1, T0, T0 + 1_000)); // the cap is full, and every one crashes
       assert.deepEqual(await store.reserve([tenant], hold(1_000, T0 + 1_001)), { ok: true });

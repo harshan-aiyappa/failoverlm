@@ -2,7 +2,7 @@
  * Cleans the join when another model continues an answer the caller has
  * already partly seen (mid-stream failover).
  *
- * Exercise 3 (S3). The spec is test/join-cleaner.test.ts; its cases are the
+ * The spec is test/join-cleaner.test.ts; its cases are the
  * joins measured in docs/learn/04-mid-stream-failover.md. The clean-join rate
  * with the old pass-through placeholder is the "before" number in NUMBERS.md.
  *

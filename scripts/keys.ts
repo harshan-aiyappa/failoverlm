@@ -1,7 +1,7 @@
 /**
  * Tenant keys (S6, ADR 0006). Keys live in Postgres (FAILOVERLM_DATABASE_URL).
  *
- *   npm run keys -- create --tenant acme [--routes default,support] [--rate 60] [--label "support app"] [--expires 2027-03-31]
+ *   npm run keys -- create --tenant acme [--routes default,support] [--rate 60] [--label "support app"] [--expires 2027-03-31] [--choose-tier] [--tools list_routes,budget_status]
  *   npm run keys -- list [--tenant acme]
  *   npm run keys -- revoke <prefix or id>
  *
@@ -26,6 +26,8 @@ const { values, positionals } = parseArgs({
     routes: { type: "string" },
     rate: { type: "string" },
     label: { type: "string" },
+    "choose-tier": { type: "boolean" },
+    tools: { type: "string" },
     expires: { type: "string" },
   },
 });
@@ -47,6 +49,8 @@ const describe = (key: TenantKey): string =>
     `routes=${key.routes === null ? "all" : key.routes.join(",")}`,
     `rate=${key.ratePerMinute === null ? "none" : `${key.ratePerMinute}/min`}`,
     key.label === null ? undefined : `label="${key.label}"`,
+    key.mayChooseTier ? "may pick the tier" : undefined,
+    key.tools === null ? undefined : `mcp tools=${key.tools.join(",")}`,
     `created=${key.createdAt.toISOString()}`,
     key.expiresAt === null ? undefined : `expires=${key.expiresAt.toISOString()}`,
     key.revokedAt === null ? undefined : `REVOKED=${key.revokedAt.toISOString()}`,
@@ -64,7 +68,10 @@ try {
     if (rate !== null && (!Number.isInteger(rate) || rate < 1)) fail("--rate is requests a minute: a whole number, 1 or more");
     const expiresAt = values.expires === undefined ? null : new Date(values.expires);
     if (expiresAt !== null && Number.isNaN(expiresAt.getTime())) fail("--expires takes a date, e.g. 2027-03-31");
-    const { key, record } = await store.create({ tenant, routes, ratePerMinute: rate, label: values.label ?? null, expiresAt });
+    // MCP tool names: list_routes, budget_status, ask, prompt.<id>. Unknown names are kept (a tool built later) but must look like one.
+    const tools = values.tools === undefined ? null : values.tools.split(",").map((tool) => tool.trim()).filter((tool) => tool !== "");
+    if (tools !== null && (tools.length === 0 || tools.some((tool) => !/^[a-z][a-z0-9_]*(?:\.[a-z0-9][a-z0-9-]*)?$/.test(tool)))) fail("--tools takes MCP tool names, e.g. list_routes,budget_status,prompt.ticket-triage");
+    const { key, record } = await store.create({ tenant, routes, ratePerMinute: rate, label: values.label ?? null, expiresAt, mayChooseTier: values["choose-tier"] === true, tools });
     console.log(describe(record));
     console.log(`\nThe key (shown once, only its hash is kept):\n\n  ${key}\n`);
   } else if (command === "list") {
@@ -75,7 +82,7 @@ try {
     if (key === undefined) fail(`No key ${target ?? ""}.`);
     else console.log(`${describe(key)}\nRevoked. Gateways stop accepting it within their key cache time (5 s by default).`);
   } else {
-    fail("Usage: npm run keys -- create --tenant <name> [--routes a,b] [--rate N] [--label text] [--expires date] | list [--tenant name] | revoke <prefix or id>");
+    fail("Usage: npm run keys -- create --tenant <name> [--routes a,b] [--rate N] [--label text] [--expires date] [--choose-tier] [--tools a,b] | list [--tenant name] | revoke <prefix or id>");
   }
 } catch (error) {
   console.error(`Keys: ${error instanceof Error ? error.message : "unknown error"}`);

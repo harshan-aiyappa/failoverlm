@@ -1,14 +1,14 @@
 /**
  * The judge behind the clean-join number (scripts/joins/join-rules.ts). A judge
  * that's wrong makes the number wrong, so it's checked against the joins
- * measured in Lesson 4, good and bad.
+ * measured in design note 4, good and bad.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { joinProblems } from "../scripts/joins/join-rules.ts";
 
 describe("join rules", () => {
-  it("passes the clean prefill joins measured in Lesson 4", () => {
+  it("passes the clean prefill joins measured in design note 4", () => {
     assert.deepEqual(joinProblems("It monitors the", " response and error patterns of the API calls."), []);
     assert.deepEqual(joinProblems("It monitors the", " health of the API and prevents the service"), []);
     assert.deepEqual(joinProblems("It trips after five failures.", " Then it waits."), []);
@@ -16,7 +16,7 @@ describe("join rules", () => {
     assert.deepEqual(joinProblems("It monitors the API", "'s health."), []);
   });
 
-  it("flags the broken instruction joins measured in Lesson 4", () => {
+  it("flags the broken instruction joins measured in design note 4", () => {
     assert.deepEqual(joinProblems("It monitors the", " 2. By continuously monitoring the API's"), ["marker", "restart"]);
     assert.deepEqual(joinProblems("It monitors the", "2. health of the API"), ["space", "marker"]);
     assert.deepEqual(joinProblems("1. Count the failures.\n2.", " 3. Open the circuit."), ["marker"]);

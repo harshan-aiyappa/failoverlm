@@ -1,8 +1,8 @@
 # ADR 0003: Continuing a broken answer on another model
 
-- **Status:** Accepted, 2026-12-14 (Harshan): built, tested and measured. 0 of 2,400 failed
+- **Status:** Accepted, 2026-12-14: built, tested and measured. 0 of 2,400 failed
   mid-stream, 52 of 54 clean joins by prefill, 0 of 300 charged twice. Proposed 2026-12-09; amended at
-  checkpoint 1 and with exercise 3.
+  checkpoint 1 and with the join cleaner.
 - **Decides:** what the gateway does when an answer breaks after text has reached the caller, what
   the caller sees, and how the attempts are counted. The options and the measured joins behind them
   are in [`docs/learn/04-mid-stream-failover.md`](../learn/04-mid-stream-failover.md).
@@ -11,7 +11,7 @@
 
 Before the first token, a failure is invisible: the chain tries the next target (S2). After it, the
 caller already holds part of the answer. Restarting means the caller must throw text away; carrying
-on means another model must pick up mid-sentence. Lesson 4 measured both on this machine: prefill at
+on means another model must pick up mid-sentence. Design note 4 measured both on this machine: prefill at
 a word boundary joined cleanly 6 of 6 times, continuing by instruction 0 of 6 (a restarted list item,
 a lost space), and prefill mid-word 1 of 2.
 
@@ -22,7 +22,7 @@ a lost space), and prefill mid-word 1 of 2.
 | 1 | **Hold back the unfinished last word** when another target on the route could continue the answer, and in every single JSON reply. Text goes out up to the last whitespace. *Checkpoint 1: it was every answer.* | A failover then always lands on a word boundary, where joins were clean. On a route where nobody could continue, holding back buys nothing. | One or two token gaps before the first visible word on routes that can continue (Stop 6: +96 ms p50 on local mistral). It's logged as its own number, `firstVisibleMs`, next to `ttftMs`. Scripts without spaces go out after 48 held characters and may join mid-word. |
 | 2 | **Each target declares `continuation: prefill \| instruction \| none`** (default instruction); prefill targets continue first, then route order; targets that failed in this request never continue. | Prefill support differs by model (Claude 4.6+ rejects it; Ollama accepts it), so it's configuration, not a guess. | A wrong `prefill` setting costs one 400 and moves on (decision 3). |
 | 3 | **The same chain walk continues the answer:** rests, breakers, one retry of a transient 5xx, the shared deadline. A 400 stops a first walk but not a continuation. | One set of rules to reason about. The request was already accepted, so a 400 on a continuation means "this target can't take it". | — |
-| 4 | **The opening is cleaned before it goes out:** the join cleaner (exercise 3) sees the continuation's opening as it grows and decides as soon as more text can't change its answer, at the latest at 64 characters. A join it can't fix is shown, logged and counted. *Checkpoint 1: it was a fixed 64-character buffer.* | Cheap checks fix the measured failures (lost space, stray list marker, repeated words, prefaces). The fixed buffer added about 0.6 s at a failover on the fake and 0.8 s on warm mistral, and bought nothing while the cleaner is a pass-through. | A wait only while the cleaner can't decide yet. Restarting on a broken join needs a caller that can take back text; not in v1. |
+| 4 | **The opening is cleaned before it goes out:** the join cleaner sees the continuation's opening as it grows and decides as soon as more text can't change its answer, at the latest at 64 characters. A join it can't fix is shown, logged and counted. *Checkpoint 1: it was a fixed 64-character buffer.* | Cheap checks fix the measured failures (lost space, stray list marker, repeated words, prefaces). The fixed buffer added about 0.6 s at a failover on the fake and 0.8 s on warm mistral, and bought nothing while the cleaner is a pass-through. | A wait only while the cleaner can't decide yet. Restarting on a broken join needs a caller that can take back text; not in v1. |
 | 5 | **The caller's stream stays OpenAI-compatible.** A chunk with an empty delta carries a `failover` field (`from`, `to`, `method`, `reason`, `seenChars`); later chunks name the new model; SSE keep-alive comments every 3 s while the next target starts. A single JSON reply carries `failovers`. | Any OpenAI client keeps working unchanged; a client that cares can read what happened. | A gateway-specific event stream (`event: failover`) would be clearer but breaks unmodified clients. |
 | 6 | **Usage is settled per attempt** (the provider's count if it arrived, otherwise an estimate, marked). The caller's usage is the sum. | Both attempts were really charged: the first for its output, the second for the prompt plus the partial answer it read. One record per attempt is what the ledger (S4) stores, keyed so it can't be written twice. | The caller's `completion_tokens` is what was paid for, not the length of the answer. |
 | 7 | **No failover when the deadline runs out or the caller leaves.** When no target can continue, the caller gets everything that arrived (the held word too), then an error chunk listing what was tried, and no `[DONE]`. | The deadline is the caller's whole wait; nobody is left to answer for a caller that's gone. | — |

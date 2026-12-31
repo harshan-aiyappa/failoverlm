@@ -206,25 +206,3 @@ curl -N localhost:11434/api/chat \
 ```
 
 Press Ctrl-C halfway through one and look at the last line: that's a dead stream seen from inside.
-
-## Exercise (mine to write)
-
-A stream parser, in the language I lean towards for ADR 0001 (~40 lines, in `experiments/`, not here yet):
-
-- Input: byte chunks with arbitrary boundaries. Output: `delta(text)`, `finish(reason)`,
-  `usage(in, out)`, `error(message)`, and at the end `endedCleanly: true | false`.
-- Handles: events split across chunks, `\r\n`, `:` comments, `[DONE]`, `choices: []`, error objects.
-- Test: a saved stream fed whole and fed 7 bytes at a time must give identical results; the same
-  stream with its last two events cut off must end with `endedCleanly: false`.
-
-## Questions I should be able to answer
-
-1. A 10,000-token RAG prompt: provider A dies after 200 output tokens; provider B continues for
-   300 more. How many input and output tokens did the request cost in total, and what does that
-   say about when to fail over?
-2. A stream ends with no finish reason and no `[DONE]`, but every chunk was valid JSON. Success or
-   failure? What does the parser need to track to know?
-3. The chain is OpenRouter free model X → OpenRouter free model Y. X returns 429. Does failing
-   over to Y help? What should come after X instead?
-4. Using the measured table: why is a fixed 5-second first-token timeout wrong for the local
-   model, and how would you set it instead?

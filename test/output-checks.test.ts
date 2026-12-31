@@ -1,10 +1,7 @@
 /**
- * Exercise 5: the output-check pipeline in src/checks/output-checks.ts. This
- * file is the spec. Cases marked EXERCISE fail with the placeholder; when they
- * all pass, set EXERCISE to {} so the run counts them. The others already pass
- * and must keep passing.
+ * The spec of the output-check pipeline, src/checks/output-checks.ts.
  *
- * Fixtures from Lesson 6's runs on mistral: "true" as a string, a fenced JSON
+ * Fixtures from design note 6's runs on mistral: "true" as a string, a fenced JSON
  * block, a summary over 12 words, and the refund-means-billing rule.
  *
  * The last group holds the calls made on 11 Dec 2026 that the spec left open:
@@ -18,7 +15,6 @@ import type { CheckResult, OutputSpec } from "../src/checks/types.ts";
 import { compileSchema } from "../src/checks/schema.ts";
 import { WORD_CASES } from "./fixtures/words.ts";
 
-const EXERCISE: { todo?: string } = {};
 
 const TRIAGE: OutputSpec = {
   format: "json",
@@ -55,7 +51,7 @@ const errorsOf = (result: CheckResult): string[] => {
 
 describe("output checks", () => {
   describe("did it finish", () => {
-    it("a reply cut off at max_tokens fails as truncated: a repair would hit the same limit", EXERCISE, () => {
+    it("a reply cut off at max_tokens fails as truncated: a repair would hit the same limit", () => {
       const result = check('{"category": "billing", "priority": "hi', TRIAGE, "length");
       assert.equal(result.status, "fail");
       assert.equal(result.status === "fail" && result.reason, "truncated");
@@ -64,14 +60,14 @@ describe("output checks", () => {
       assert.equal(check("A summary that stops in the", SUMMARY, "length").status, "fail");
     });
 
-    it("a reply the provider filtered fails as filtered", EXERCISE, () => {
+    it("a reply the provider filtered fails as filtered", () => {
       const result = check("", TRIAGE, "content_filter");
       assert.deepEqual(result.status === "fail" && result.reason, "filtered");
     });
   });
 
   describe("empty", () => {
-    it("whitespace only is empty, for JSON and text: one repair, saying so", EXERCISE, () => {
+    it("whitespace only is empty, for JSON and text: one repair, saying so", () => {
       for (const spec of [TRIAGE, SUMMARY]) {
         const errors = errorsOf(check(" \n\t ", spec));
         assert.ok(errors.some((error) => /empty/i.test(error)), errors.join("; "));
@@ -84,12 +80,12 @@ describe("output checks", () => {
       assert.deepEqual(check(json(GOOD)), { status: "ok", value: GOOD, cheapFix: false });
     });
 
-    it("strips a code fence, and says it did", EXERCISE, () => {
+    it("strips a code fence, and says it did", () => {
       assert.deepEqual(check("```json\n" + json(GOOD) + "\n```"), { status: "ok", value: GOOD, cheapFix: true });
       assert.deepEqual(check("```\n" + json(GOOD) + "\n```"), { status: "ok", value: GOOD, cheapFix: true });
     });
 
-    it("takes the object out of surrounding prose", EXERCISE, () => {
+    it("takes the object out of surrounding prose", () => {
       assert.deepEqual(check(`Here is the JSON you asked for:\n${json(GOOD)}\nLet me know if you need anything else!`), {
         status: "ok",
         value: GOOD,
@@ -97,7 +93,7 @@ describe("output checks", () => {
       });
     });
 
-    it("a fixed reply still has to pass the schema", EXERCISE, () => {
+    it("a fixed reply still has to pass the schema", () => {
       const errors = errorsOf(check("```json\n" + json({ ...GOOD, wants_refund: "true" }) + "\n```"));
       assert.ok(errors.some((error) => error.includes("/wants_refund")), errors.join("; "));
     });
@@ -109,14 +105,14 @@ describe("output checks", () => {
   });
 
   describe("shape", () => {
-    it('"true" as a string asks for a repair that names the field (JSON mode did this twice in Lesson 6)', EXERCISE, () => {
+    it('"true" as a string asks for a repair that names the field (JSON mode did this twice in design note 6)', () => {
       const errors = errorsOf(check(json({ ...GOOD, wants_refund: "true" })));
       assert.deepEqual(errors.length, 1, errors.join("; "));
       assert.match(errors[0] ?? "", /\/wants_refund/);
       assert.match(errors[0] ?? "", /boolean/);
     });
 
-    it("reports every schema error at once: a missing key, a value outside the enum, a key that isn't allowed", EXERCISE, () => {
+    it("reports every schema error at once: a missing key, a value outside the enum, a key that isn't allowed", () => {
       const noSummary: Partial<typeof GOOD> = { ...GOOD };
       delete noSummary.summary;
       const errors = errorsOf(check(json({ ...noSummary, priority: "urgent", confidence: 0.9 })));
@@ -126,13 +122,13 @@ describe("output checks", () => {
       assert.ok(errors.some((error) => error.includes("confidence")));
     });
 
-    it("a list where an object belongs asks for a repair", EXERCISE, () => {
+    it("a list where an object belongs asks for a repair", () => {
       assert.ok(errorsOf(check(json([GOOD]))).length > 0);
     });
   });
 
   describe("rules", () => {
-    it("wants_refund true with a category other than billing asks for a repair, with the rule's message", EXERCISE, () => {
+    it("wants_refund true with a category other than billing asks for a repair, with the rule's message", () => {
       const errors = errorsOf(check(json({ ...GOOD, category: "account" })));
       assert.deepEqual(errors, ["wants_refund is true, so category must be billing"]);
     });
@@ -142,18 +138,18 @@ describe("output checks", () => {
       assert.deepEqual(check(json(value)), { status: "ok", value, cheapFix: false });
     });
 
-    it("a summary over 12 words asks for a repair; exactly 12 is fine", EXERCISE, () => {
+    it("a summary over 12 words asks for a repair; exactly 12 is fine", () => {
       const twelve = "one two three four five six seven eight nine ten eleven twelve";
       assert.equal(check(json({ ...GOOD, summary: twelve })).status, "ok");
       assert.deepEqual(errorsOf(check(json({ ...GOOD, summary: `${twelve} thirteen` }))), ["summary must be at most 12 words"]);
     });
 
-    it("lists every broken rule", EXERCISE, () => {
+    it("lists every broken rule", () => {
       const errors = errorsOf(check(json({ ...GOOD, category: "bug", summary: "word ".repeat(20).trim() })));
       assert.deepEqual(errors, ["wants_refund is true, so category must be billing", "summary must be at most 12 words"]);
     });
 
-    it("rules wait until the shape is right: schema errors alone come back first", EXERCISE, () => {
+    it("rules wait until the shape is right: schema errors alone come back first", () => {
       const errors = errorsOf(check(json({ ...GOOD, category: "account", priority: "urgent" })));
       assert.equal(errors.length, 1, errors.join("; "));
       assert.match(errors[0] ?? "", /\/priority/);
@@ -166,18 +162,18 @@ describe("output checks", () => {
       assert.equal(result.status, "ok");
     });
 
-    it("comes back trimmed", EXERCISE, () => {
+    it("comes back trimmed", () => {
       assert.deepEqual(check("  Charged twice; wants a refund.  \n", SUMMARY), { status: "ok", value: "Charged twice; wants a refund.", cheapFix: false });
     });
 
-    it("over its word limit asks for a repair, with the rule's message", EXERCISE, () => {
+    it("over its word limit asks for a repair, with the rule's message", () => {
       assert.deepEqual(errorsOf(check("word ".repeat(41), SUMMARY)), ["the summary must be at most 40 words"]);
       assert.equal(check("word ".repeat(40), SUMMARY).status, "ok");
     });
   });
 
   describe("what a word is (the definition in evals/README.md)", () => {
-    it("counts the shared strings in test/fixtures/words.ts as the eval's judge does", EXERCISE, () => {
+    it("counts the shared strings in test/fixtures/words.ts as the eval's judge does", () => {
       const atMost = (max: number): OutputSpec => ({ format: "text", rules: [{ kind: "maxWords", max, message: `at most ${max} words` }] });
       for (const { text, words, why } of WORD_CASES.filter((example) => example.words > 0)) {
         assert.equal(check(text, atMost(words)).status, "ok", `${why}: ${JSON.stringify(text)} is ${words} words`);

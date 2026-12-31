@@ -23,7 +23,7 @@ Like a fuel pump holding an amount on your card before you fill up:
 4. **Release** the hold if the call fails without cost.
 
 On a failover, reserve B's worst case (prompt + partial + remaining output) **before** calling B
-(Lesson 4).
+(design note 4).
 
 ## Measured: the race on a real Redis
 
@@ -73,7 +73,7 @@ Every hold gets an ID and an expiry (the route's deadline + margin). The reserve
 clears expired holds, then checks. Settling is **idempotent by hold ID**: settling twice counts
 once, and settling after expiry adds the spend without releasing the hold a second time.
 
-**Decided 11 Dec 2026 (exercise 4), measured on Valkey 9.0.3 first:**
+**Decided 11 Dec 2026 (crash-safe holds), measured on Valkey 9.0.3 first:**
 - **Layout per scope:** `<key>:exp`, a sorted set of hold ids by expiry, for the sweep; `<key>:amt`,
   a hash of id → amount, for the settle. Only in-flight holds are open, so their ~164 bytes each
   stay small.
@@ -90,7 +90,7 @@ once, and settling after expiry adds the spend without releasing the hold a seco
 - **Why per-field hash expiry (Valkey 9) doesn't do it:** a field Valkey expires by itself takes
   nothing off `held`. An expiry you can't see is an amount you can't release.
 
-**Built 14 Dec 2026 (exercise 4, given):** `src/money/lua/reserve.lua` and `settle.lua`, to the
+**Built 14 Dec 2026 (crash-safe holds):** `src/money/lua/reserve.lua` and `settle.lua`, to the
 calls above; the spec (`test/budget-holds.test.ts`) passes 17 of 17. Budget stuck after crashes,
 measured the same way as at the top of this note: **24% of a cap with the placeholder, 0% with
 the scripts**, in three runs ([record](../measurements/2026-12-14-money-exercise-4.md)). The rebuild
@@ -177,27 +177,3 @@ that didn't produce the final answer).
 | Redis lost | Rebuild counters from the ledger |
 | Estimated usage never corrected | Adjustment rows; reconciliation alert |
 | Input token estimate off (tokenizers differ) | A margin on the input estimate; the actual figure at settle |
-
-## Questions I should be able to answer
-
-1. Why does check-then-charge overspend even when Redis is fast and every operation is atomic?
-2. In the burst, worst-case holds denied 127 requests with 69% of the budget unused. Name two ways
-   to admit more without breaking the overspend target.
-3. The gateway crashes after the ledger write but before settling. What is wrong in Redis
-   afterwards, and what repairs it?
-4. Why integer micro-dollars, and why a `price_id` on every row?
-5. At ₹0 every cost is zero. How do you still test budgets and draw the cost-versus-quality chart?
-
-## Exercise (mine to write)
-
-Crash-safe holds, in Lua for Redis (`brew` Redis is installed): extend the reserve script with hold
-IDs and expiry, and write an idempotent settle. Tests: with 10% of requests crashing, nothing is
-stuck in holds once the expiry has passed; settling the same hold twice counts once; a settle after
-expiry still adds the spend exactly once.
-
-**Where it lives now (9 Dec 2026):** `src/money/lua/reserve.lua` and `settle.lua`, in Valkey (ADR
-0004; `docker compose up -d`). Both are the basic placeholder from this lesson, with the contract
-(keys, arguments, return values) in their headers; the gateway already calls them. The spec is
-`test/budget-holds.test.ts`: 5 cases marked `todo` until they pass (then set `EXERCISE` to `{}`), 5
-that already pass and must keep passing. The before: `npm run measure:money` part 5 leaves 32% of
-the cap stuck in holds; the after should be 0.

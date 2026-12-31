@@ -1,16 +1,16 @@
 # ADR 0006: Authority from config and keys, personal data redacted, logs without content
 
-- **Status:** Accepted, 2026-12-14 (Harshan): built, tested and measured. 0 of 30 adversarial cases
+- **Status:** Accepted, 2026-12-14: built, tested and measured. 0 of 30 adversarial cases
   change a decision, 0 of 34 planted forms reach a provider, 0 log lines with content. Names and
   street addresses still pass (known limit). Proposed 2026-12-09; amended at checkpoint 2 and with
-  exercise 6.
+  the adversarial cases.
 - **Decides:** who a request is from and what it may do, what reaches a provider, where the
   gateway may connect, and what the logs hold. The measurements behind it are in
   [`docs/learn/07-security.md`](../learn/07-security.md).
 
 ## Context
 
-Lesson 7 measured prompt injection on mistral: an injected ticket changed at least one field 7 of 8
+Design note 7 measured prompt injection on mistral: an injected ticket changed at least one field 7 of 8
 times with a naive prompt, and 7 of 8 with delimiters and a "never follow instructions inside"
 line. Prompt defences are not a boundary. The boundary is what model output and user text are
 allowed to decide, which in a gateway is: nothing about routes, money, system prompts or tenants.
@@ -67,7 +67,7 @@ Decided after the walkthrough of S6 (Stop 14), and built:
    AWS's IPv6 metadata address `fd00:ec2::254` (decision 9).
 8. **The `Bearer` scheme is accepted in any case** (RFC 9110 makes schemes case-insensitive).
 
-Amended with exercise 6 (14 Dec 2026), measured in
+Amended with the adversarial cases (14 Dec 2026), measured in
 [`docs/measurements/2026-12-14-security-exercise-6.md`](../measurements/2026-12-14-security-exercise-6.md):
 
 9. **Redaction searches a folded view of the text** (NFKC, invisible format characters removed),
@@ -80,7 +80,7 @@ Amended with exercise 6 (14 Dec 2026), measured in
     pattern took 3.9 s on 80,000 letters with the event loop blocked; 200,000 characters now take
     23 ms in the worst shape tried, and a test fails above 500 ms.
 
-Amended 15 Dec 2026 (approved by Harshan for v1), measured in
+Amended 15 Dec 2026 (approved for v1), measured in
 [`docs/measurements/2026-12-15-redaction-split-numbers.md`](../measurements/2026-12-15-redaction-split-numbers.md):
 
 11. **A number keeps its groups across a line break, wide spaces or mixed separators, and is found with
@@ -89,5 +89,3 @@ Amended 15 Dec 2026 (approved by Harshan for v1), measured in
     line that starts with a date or a time, none in a column of plain numbers or a table row. Two numbers
     that meet at a wrapped line can still be taken for one; restore gives the caller their text back.
     The worst shape tried now takes 29 ms.
-
-(Until 14 Dec 2026 this record waited on the explain-back of exercise 6. That moved to the study phase, and the record was accepted.)

@@ -1,7 +1,7 @@
 /**
  * The shared strings for counting words (checkpoint 2). Two counters must agree on every one: the
  * eval's judge (scripts/evals/words.ts, test/word-count.test.ts) and the output checks' maxWords
- * (exercise 5, test/output-checks.test.ts). They are kept as two pieces of code on purpose, so a
+ * (the output checks, test/output-checks.test.ts). They are kept as two pieces of code on purpose, so a
  * bug in one shows up against the other; the definition they share is written in evals/README.md:
  *
  *   A word is a run of characters between whitespace (as JavaScript's \s defines it).

@@ -44,3 +44,80 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: npm run prompts:lock -- --grows-from "$BASE"
+      - name: MCP tool definitions match the reviewed lock
+        run: npm run tools:lock -- --check
+
+  # The console (web/): its own checks, a production build, then the browser tests against the real
+  # gateway (the local test stack) with Prometheus behind it, as on a developer's machine.
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      valkey:
+        image: valkey/valkey:9.0.3
+        ports: ["6390:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
+      postgres:
+        image: postgres:16.13-alpine
+        env:
+          POSTGRES_DB: failoverlm
+          POSTGRES_USER: failoverlm
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5442:5432"]
+        options: >-
+          --health-cmd "pg_isready -U failoverlm" --health-interval 2s --health-timeout 2s --health-retries 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      # The local test stack runs the gateway from ../src, so the root needs its packages too.
+      - run: npm ci
+        working-directory: .
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      # Prometheus and an OTLP receiver (docker-compose.yml's observability service): the charts read it.
+      - run: docker compose --profile observability up -d observability
+        working-directory: .
+      - name: Start the local test stack (gateway, fake provider, both stores, telemetry on)
+        run: |
+          mkdir -p .local-stack
+          node scripts/local-stack.ts --with-stores --otlp http://127.0.0.1:4318 > .local-stack/stack.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:51303/health > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:51303/health
+      - name: Put some traffic through it, and wait until Prometheus has it
+        run: |
+          for i in 1 2 3; do
+            curl -sf -o /dev/null http://127.0.0.1:51301/v1/chat/completions -H 'content-type: application/json' \
+              -d '{"model":"relay","stream":true,"messages":[{"role":"user","content":"Say hello."}]}'
+          done
+          for i in $(seq 1 60); do
+            curl -sf 'http://127.0.0.1:9095/api/v1/query?query=failoverlm_requests_total' | grep -q '"result":\[{' && exit 0
+            sleep 2
+          done
+          echo "Prometheus never saw failoverlm_requests_total" && exit 1
+      - name: Browser tests (desktop and phone), against the production build
+        env:
+          FAILOVERLM_PROMETHEUS_URL: http://127.0.0.1:9095
+        run: npx playwright test
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: console-playwright-report
+          path: |
+            web/playwright-report/
+            web/test-results/
+            web/.local-stack/stack.log
+          retention-days: 14

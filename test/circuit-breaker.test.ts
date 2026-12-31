@@ -1,5 +1,5 @@
 /**
- * The spec for exercise 2: the circuit breaker (src/routing/circuit-breaker.ts).
+ * The spec for the circuit breaker (src/routing/circuit-breaker.ts).
  *
  * Time is a number passed in, so nothing here sleeps. Unless a test says
  * otherwise, the breaker trips at ≥ 50% failures over ≥ 10 calls in 30 s and

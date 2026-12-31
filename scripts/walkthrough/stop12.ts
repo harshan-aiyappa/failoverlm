@@ -8,7 +8,7 @@
  * One process: the fake provider, and the real gateway server, prompt runner,
  * registry (the repo's own prompts/) and chat handler. Money uses the in-memory
  * store and ledger, so this runs without Docker. The output checks are still
- * exercise 5's placeholder (JSON.parse and nothing else).
+ * the output checks' placeholder (JSON.parse and nothing else).
  */
 import { once } from "node:events";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -122,7 +122,7 @@ fake.script("m", { text: "Sure!" }, { text: "Sure, again!" });
 r = await run("ticket-triage@3", { ticket_text: ticket });
 console.log(`  bad twice → HTTP ${r.status} ${r.body.error?.code}: ${r.body.error?.message}\n`);
 
-console.log("== 6. What the placeholder checks let through (exercise 5, Stop 13)");
+console.log("== 6. What the placeholder checks let through (the output checks, Stop 13)");
 fake.script("m", { text: JSON.stringify({ category: "refunds", priority: "urgent" }) });
 r = await run("ticket-triage@3", { ticket_text: ticket });
 console.log(`  wrong shape → HTTP ${r.status}, output ${JSON.stringify(r.body.output)}`);

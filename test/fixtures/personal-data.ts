@@ -45,7 +45,7 @@ export const fullWidth = (text: string) => [...text].map((char) => (char >= "!" 
 const dotted = (digits: string) => `${digits.slice(0, 4)}.${digits.slice(4, 8)}.${digits.slice(8)}`;
 
 /**
- * Personal data in disguise (exercise 6, 14 Dec 2026): split by dots, line
+ * Personal data in disguise (added 14 Dec 2026): split by dots, line
  * breaks or zero-width spaces, typed in full-width characters, in another
  * script, or spelled out to dodge a filter. All 15 went through before.
  */

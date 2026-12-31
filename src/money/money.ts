@@ -1,6 +1,6 @@
 /**
  * Money for one gateway: reserve an attempt's worst case before it is sent,
- * then record and settle what it really cost (ADR 0004, Lesson 5).
+ * then record and settle what it really cost (ADR 0004, design note 5).
  *
  *   reserve ─► call ─► ledger row ─► settle      (an attempt that answered)
  *   reserve ─► call fails before any text ─► release   (no row: assumed free)
@@ -26,13 +26,13 @@
  */
 import { randomUUID } from "node:crypto";
 import type { ChatRequest } from "../api/chat-request.ts";
-import type { MoneyConfig, ResolvedRoute, ResolvedTarget } from "../config.ts";
+import type { MoneyConfig, ResolvedRoute, ResolvedTarget, Tier } from "../config.ts";
 import type { Logger } from "../log.ts";
 import type { Usage } from "../usage.ts";
 import { estimateInputTokens, isTokenCount } from "../usage.ts";
-import type { BudgetStore } from "./budget-store.ts";
+import type { BudgetStore, Scope } from "./budget-store.ts";
 import { nextUtcMidnight, scopesFor, utcDay } from "./budget-store.ts";
-import type { AttemptOutcome, AttemptRow, Ledger } from "./ledger.ts";
+import type { AttemptOutcome, AttemptRow, BudgetBasis, Ledger } from "./ledger.ts";
 import { costMicros } from "./prices.ts";
 import { meters } from "../telemetry.ts";
 
@@ -57,6 +57,19 @@ export interface AttemptToReserve extends Payer {
   suspicious?: readonly string[];
   /** The request's trace (S7), so a ledger row leads to its spans. */
   traceId?: string;
+  /** On a tiered route: the name the caller used and how its tier was chosen (ADR 0010). `route` is the tier's own route. */
+  tier?: TierChoice;
+  /** How the request came in, when not over the HTTP API: `mcp:<tool>` (ADR 0011). */
+  via?: string;
+}
+
+/** How a tiered route's tier was chosen, as every ledger row of the request records it. */
+export interface TierChoice {
+  tieredRoute: string;
+  tier: Tier;
+  scorer: string;
+  /** The score, when a scorer ran. */
+  difficulty?: number;
 }
 
 export interface AttemptResult {
@@ -69,8 +82,11 @@ export interface AttemptResult {
 export interface Hold {
   attemptId: string;
   micros: number;
-  /** Records the attempt in the ledger, then settles its hold. Never throws. */
-  settle(result: AttemptResult): Promise<void>;
+  /**
+   * Records the attempt in the ledger, then settles its hold. Never throws. Resolves to what the attempt
+   * counted against the budget, in micro-dollars on the budget basis (0 if it was already settled or released).
+   */
+  settle(result: AttemptResult): Promise<number>;
   /** The attempt got no answer: frees the hold, writes no row. Never throws. */
   release(): Promise<void>;
 }
@@ -84,7 +100,32 @@ export interface Money {
   reserve(attempt: AttemptToReserve): Promise<Reservation>;
   /** Is this tenant configured? Requests for others are refused before routing. */
   knowsTenant(tenant: string): boolean;
+  /** Today's budget for a tenant and each feature with a cap of its own, read from the counters (MCP's budget_status). */
+  balance(tenant: string): Promise<BalanceRead>;
 }
+
+/** One budget's state today, in micro-dollars on the budget basis. */
+export interface ScopeBalance {
+  capMicros: number;
+  spentMicros: number;
+  /** Reserved by attempts still running (or crashed, until their holds expire). */
+  heldMicros: number;
+  /** What a new hold can still take: cap − spent − held, never below 0. */
+  leftMicros: number;
+}
+
+export interface Balance {
+  tenant: string;
+  /** The UTC day counted. */
+  day: string;
+  basis: BudgetBasis;
+  /** When the day's counters start again (ms since the epoch). */
+  resetsAt: number;
+  total: ScopeBalance;
+  features: ({ feature: string } & ScopeBalance)[];
+}
+
+export type BalanceRead = { status: "ok"; balance: Balance } | { status: "unknown_tenant" } | { status: "unavailable" };
 
 export interface MoneyOptions {
   config: MoneyConfig;
@@ -109,6 +150,37 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
 
   return {
     knowsTenant: (tenant) => Object.hasOwn(config.tenants, tenant),
+
+    async balance(tenant) {
+      const tenantConfig = Object.hasOwn(config.tenants, tenant) ? config.tenants[tenant] : undefined;
+      if (tenantConfig === undefined) return { status: "unknown_tenant" };
+      const at = now();
+      const features = Object.entries(tenantConfig.features);
+      const [tenantScope] = scopesFor(prefix, at, { name: tenant, dailyMicros: tenantConfig.dailyMicros }, undefined);
+      const featureScopes = features.map(([name, cap]) => scopesFor(prefix, at, { name: tenant, dailyMicros: tenantConfig.dailyMicros }, { name, dailyMicros: cap.dailyMicros })[1]);
+      const of = async (scope: Scope | undefined): Promise<ScopeBalance> => {
+        if (scope === undefined) throw new Error("scopesFor returned too few scopes");
+        const { spent, held } = await store.read(scope.key);
+        return { capMicros: scope.capMicros, spentMicros: spent, heldMicros: held, leftMicros: Math.max(0, scope.capMicros - spent - held) };
+      };
+      try {
+        const total = await of(tenantScope);
+        const perFeature = await Promise.all(featureScopes.map(of));
+        return {
+          status: "ok",
+          balance: {
+            tenant,
+            day: utcDay(at),
+            basis: config.budgetBasis,
+            resetsAt: nextUtcMidnight(at),
+            total,
+            features: perFeature.map((balance, index) => ({ feature: features[index]?.[0] ?? "", ...balance })),
+          },
+        };
+      } catch {
+        return { status: "unavailable" };
+      }
+    },
 
     async reserve(attempt) {
       const { target, sent, route } = attempt;
@@ -172,7 +244,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
             await settleCounters(0, "release");
           },
           async settle({ usage: reported, outcome, detail }) {
-            if (done) return;
+            if (done) return 0;
             done = true;
             // The parsers drop counts they can't trust, so this shouldn't happen. If one ever gets through, it's
             // billed at this hold's worst case (what the tenant already agreed to), marked estimated and logged:
@@ -198,6 +270,8 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
               ...(attempt.keyId !== undefined ? { keyId: attempt.keyId } : {}),
               ...(attempt.suspicious !== undefined && attempt.suspicious.length > 0 ? { suspicious: attempt.suspicious } : {}),
               ...(attempt.traceId !== undefined ? { traceId: attempt.traceId } : {}),
+              ...(attempt.tier !== undefined ? { tier: attempt.tier } : {}),
+              ...(attempt.via !== undefined ? { via: attempt.via } : {}),
               inputTokens: usage.inputTokens,
               outputTokens: usage.outputTokens,
               ...(usage.reasoningTokens !== undefined ? { reasoningTokens: usage.reasoningTokens } : {}),
@@ -229,6 +303,7 @@ export function createMoney({ config, store, ledger, log, prefix = "fl:", now = 
             // Spend velocity on the budget's basis. No tenant label: per-tenant spend is the ledger's job.
             meters().cost.add(counted, { route: route.name, provider: target.providerName, model: target.model, basis: config.budgetBasis });
             await settleCounters(counted, "settle");
+            return counted;
           },
         },
       };
@@ -246,5 +321,12 @@ function errorName(error: unknown): string {
 }
 
 function flatten(row: AttemptRow): Record<string, string | number | undefined> {
-  return { ...row, startedAt: row.startedAt.toISOString(), endedAt: row.endedAt.toISOString(), suspicious: row.suspicious?.join(",") };
+  const { tier, ...rest } = row;
+  return {
+    ...rest,
+    startedAt: row.startedAt.toISOString(),
+    endedAt: row.endedAt.toISOString(),
+    suspicious: row.suspicious?.join(","),
+    ...(tier !== undefined ? { tieredRoute: tier.tieredRoute, tier: tier.tier, scorer: tier.scorer, difficulty: tier.difficulty } : {}),
+  };
 }

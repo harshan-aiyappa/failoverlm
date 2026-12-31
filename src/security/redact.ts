@@ -15,7 +15,7 @@
  * and go through. A look-alike that fails its checksum (an order number with
  * 16 digits) is left alone.
  *
- * Disguises (exercise 6, 14 Dec 2026): the detectors search a folded view of
+ * Disguises (added 14 Dec 2026): the detectors search a folded view of
  * the text, NFKC-normalised (full-width ４１１１ and ＠ become 4111 and @) with
  * invisible format characters removed (zero-width spaces and joiners, bidi
  * controls, soft hyphens). Digits may be split by spaces or dashes anywhere, and
