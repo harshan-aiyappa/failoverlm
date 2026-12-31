@@ -7,6 +7,3 @@ coverage/
 .DS_Store
 *.log
 
-# Built by npm run handbook; the sources are in docs/handbook/src/
-docs/handbook/FailoverLM-handbook.pdf
-docs/handbook/FailoverLM-handbook.html

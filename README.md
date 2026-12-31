@@ -8,7 +8,7 @@ what happens when one fails, what each request costs, and who is allowed to spen
 > **Status: v1.0.0, released 22 December 2026** (tag `v1.0.0`): built, measured and frozen. Every "done" line
 > below is measured on the code being released. What's in it: [`RELEASE_NOTES.md`](RELEASE_NOTES.md); what it
 > doesn't do: [`docs/limitations.md`](docs/limitations.md). Every requirement, line by line with its evidence:
-> [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md) (48 of 49; the last one is the ship post). After the
+> [`COMPLETION_CHECKLIST.md`](COMPLETION_CHECKLIST.md) (48 of 49; the last one is the announcement). After the
 > release: [`docs/handover.md`](docs/handover.md).
 > The problem, the targets and the decisions were written down first ([`docs/learn/`](docs/learn/)), then
 > built in measured slices.
@@ -162,11 +162,11 @@ a gateway other apps can use.
 | S0 | Skeleton, CI, the fake provider | Done (PR #1, 8 Dec 2026) |
 | S1 | One call end to end: streaming API, OpenRouter and Ollama adapters | Done (PR #2, 8 Dec 2026) |
 | S2 | Before the first token: routes, timers, error classes, circuit breaker | Done (PR #3 and #4, 8 Dec 2026; PR #5, 9 Dec; Retry-After fix PR #13, 10 Dec) |
-| S3 | Mid-stream failover | Done (PR #6, 9 Dec 2026); checkpoint 1's eight calls (PR #14) and exercise 3, the join cleaner (PR #15), 10 Dec |
-| S4 | Cost ledger and budgets | Done (PR #7, 9 Dec 2026; usage fix PR #12); exercise 4, crash-safe holds in Lua: contract and spec (PR #18), scripts and the rebuild fix (PR #20, 14 Dec) |
-| S5 | Prompt registry and output checks | Done (PR #8, 9 Dec 2026); exercise 5, the output-check pipeline (PR #17, 11 Dec) |
-| S6 | Security: keys, redaction, adversarial tests | Done (PR #9, 9 Dec 2026); exercise 6, ten more adversarial cases and redaction of disguised forms (PR #19, 14 Dec) |
-| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Done (PR #10, 9 Dec 2026); exercise 7, the SLO, abandoned requests counted bad and the burn-rate alerts (PR #21, 14 Dec) |
+| S3 | Mid-stream failover | Done (PR #6, 9 Dec 2026); checkpoint 1's eight calls (PR #14) and the join cleaner (PR #15), 10 Dec |
+| S4 | Cost ledger and budgets | Done (PR #7, 9 Dec 2026; usage fix PR #12); crash-safe holds in Lua: contract and spec (PR #18), scripts and the rebuild fix (PR #20, 14 Dec) |
+| S5 | Prompt registry and output checks | Done (PR #8, 9 Dec 2026); the output-check pipeline (PR #17, 11 Dec) |
+| S6 | Security: keys, redaction, adversarial tests | Done (PR #9, 9 Dec 2026); ten more adversarial cases and redaction of disguised forms (PR #19, 14 Dec) |
+| S7 | Tracing, metrics, evaluation, the cost-versus-quality chart | Done (PR #10, 9 Dec 2026); the SLO, abandoned requests counted bad and the burn-rate alerts (PR #21, 14 Dec) |
 | S8 | Ship: measured README, final architecture, decisions; the second dialect (Gemini); overhead under load | Built (PR #11, 9 Dec 2026); checkpoint 2's 36 calls (PR #16, 11 Dec); first real Gemini calls (PR #23, 14 Dec); release checks: the fresh clone (PR #36), every number on the release code (PR #37) and the history scan (PR #38), 21 Dec; release notes, limitations and test results, 22 Dec. The tag is left |
 
 **v1.1, on the branch `feature/v1.1-web` (not merged yet):**
@@ -176,7 +176,7 @@ a gateway other apps can use.
 | Console | The operator console, `web/` ([ADR 0009](docs/decisions/0009-console.md)) | Built and reviewed, 22–30 Dec 2026; three pages wait for gateway endpoints and say so |
 | D0 | Both tiers measured on 200 labelled items, through the gateway | Done, 29 Dec |
 | D1 | Tiered routes, the heuristic scorer, `reasoning` on a target ([ADR 0010](docs/decisions/0010-routing-by-difficulty.md)) | Done, 29 Dec; the console reads tiered routes, 30 Dec |
-| M1–M3 | `/mcp`: `list_routes`, `budget_status`, `ask`, `prompt.<id>`, tool scope, the lock, the stdio bridge ([ADR 0011](docs/decisions/0011-tools-over-mcp.md)) | Done, 29 Dec; `authorizeToolCall`, the exercise, still has its placeholder |
+| M1–M3 | `/mcp`: `list_routes`, `budget_status`, `ask`, `prompt.<id>`, tool scope, the lock, the stdio bridge ([ADR 0011](docs/decisions/0011-tools-over-mcp.md)) | Done, 29 Dec; `authorizeToolCall` is a placeholder in v1.1 ([limitations](docs/limitations.md)) |
 | M4 | A real client, parity, failover, budget, redaction and overhead through `ask` | Measured, 30 Dec |
 | D2, D3 | The kNN scorer, and its measured runs | Moved to v1.2 (30 Dec) |
 
@@ -241,7 +241,7 @@ FAILOVERLM_KEY=flm_live_... node scripts/mcp-stdio.ts   # v1.1: MCP over stdin a
 docker compose --profile observability up -d                          # S7: OpenTelemetry collector, Prometheus, Tempo, Grafana (loopback)
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run gateway    # traces and metrics on; Grafana at http://127.0.0.1:3300
 npm run measure:telemetry  # S7's numbers: 180 prompt runs (60 tickets on three local models) + failing chats, checked in the ledger, Tempo, Prometheus and the logs
-node --test test/alerts.test.ts   # exercise 7: the burn-rate alerts against synthetic traffic, with promtool from Docker (docs/slo.md)
+node --test test/alerts.test.ts   # the burn-rate alerts against synthetic traffic, with promtool from Docker (docs/slo.md)
 ```
 
 Without Docker, the tests that need Valkey or Postgres are skipped with a reason; CI runs them
@@ -365,7 +365,7 @@ nothing real behind it: `cd web && npm ci && npm run stack` starts the gateway w
 | [`docs/learn/`](docs/learn/) | Design notes, one per topic, written before the code they explain |
 | [`docs/design/`](docs/design/) | The v1.1 design: routing by difficulty and tools over MCP, with their targets and slices |
 | [`docs/console/`](docs/console/) | What the console can't show yet, and the gateway endpoints it would need |
-| [`docs/handbook/`](docs/handbook/) | A study handbook that walks the code one stop at a time: `npm run handbook` builds it as a PDF and an HTML page (needs Chrome). Demos for most stops are in [`scripts/walkthrough/`](scripts/walkthrough/) |
+| [`scripts/walkthrough/`](scripts/walkthrough/) | Small demos of each stage a request goes through |
 | [`docs/architecture.md`](docs/architecture.md) | Components, request lifecycle, failure modes, measured limits |
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records, and [where each one stands](docs/decisions/README.md) |
 | [`docs/measurements/`](docs/measurements/) | Dated records behind the numbers: each run, its method and what it shows |

@@ -170,7 +170,7 @@ Nothing here is merged, so nothing counts as Complete yet.
 | V7 | `prompt.<id>`, the stdio bridge, the adversarial cases (M3) | Awaiting merge | `test/mcp-prompts.test.ts` 20, `mcp-stdio` 11, `mcp-adversarial` 24 (21 attacks, 0 got through) | — |
 | V8 | `authorizeToolCall`, the exercise ([ADR 0011](docs/decisions/0011-tools-over-mcp.md), decision 7) | Moved to a later version (31 Dec) | A placeholder on the call path; its spec, `test/mcp-authorize.test.ts`, has 19 cases marked to-do. The key's tool list, the schemas and the chat path hold the 21 adversarial cases without it | Harshan writes it later; then the adversarial cases run again |
 | V9 | MCP measured (M4): interop, parity, failover, budget, redaction, overhead | Awaiting merge | 7 of 8 rows met ([NUMBERS](NUMBERS.md), "Tools over MCP"). Parity 81 of 100: every miss is a reset after a long answer, the same over HTTP; open in [FAILURES](FAILURES.md). The official client connects only when set to negotiate | Decided 31 Dec: the reset is a known limit in v1.1 and the first fix of v1.2; `/mcp` stays on 2026-07-28 only |
-| V10 | Release documents: README, release notes, limitations, architecture, NUMBERS, ADRs 0009 to 0011, handbook chapters 25 to 27 | Awaiting merge | Updated 30 Dec on the branch | Status lines move to "released" when it's tagged |
+| V10 | Release documents: README, release notes, limitations, architecture, NUMBERS, ADRs 0009 to 0011 | Awaiting merge | Updated 30 Dec on the branch | Status lines move to "released" when it's tagged |
 | V11 | Every check green on the branch | Awaiting merge | `npm run check` with the stores required: 804 tests, 785 pass, 0 fail, 0 skipped, 19 to-do (V8's spec); Vitest 186 of 186; Playwright as in V1 | CI on the pull request, then on `main` |
 | V12 | Merged, CI green, tagged `v1.1.0` | Pending | — | Harshan: "push", the pull request, the merge, the tag |
 
@@ -183,7 +183,8 @@ the post.
   v1.1's count, now 11 lines. V9's two open questions are decided ([`DECISIONS.md`](DECISIONS.md)): **10 awaiting
   merge, 1 pending.** Two tests and one script failed when the folder's path has a space in it; fixed. Two packages
   used only by the linters updated for a moderate advisory; `npm audit` 0 in both. `CONTRIBUTING.md` and
-  `SECURITY.md` added. **v1's count doesn't change: 48 of 49 (98%).**
+  `SECURITY.md` added. The study handbook (D2) moved out of this repo: it's the author's own study notes, not
+  something the gateway needs; v1.0.0's tag keeps its copy. **v1's count doesn't change: 48 of 49 (98%).**
 
 - **30 Dec 2026 (v1.1 closed):** a v1.1 section added: 12 lines, 9 awaiting merge, 1 in progress, 2 pending.
   The kNN scorer and its runs moved to v1.2 (Harshan). **v1's count doesn't change: 48 of 49 (98%).**
